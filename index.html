@@ -49,6 +49,27 @@
         </div>
       </div>
 
+      <section class="workspace" id="workspace" hidden aria-label="Встроенный браузер LEDERG NET">
+        <div class="workspace-toolbar">
+          <button class="workspace-home" id="workspace-home" type="button" data-i18n="workspaceBack">← К ПОРТАЛУ</button>
+          <div class="workspace-heading">
+            <span>LEDERG / INTERNAL VIEW</span>
+            <strong id="workspace-title">LEDERG MAIL</strong>
+          </div>
+          <form class="browser-address-form" id="browser-address-form" autocomplete="off">
+            <input id="browser-address" type="url" inputmode="url" placeholder="Адрес сайта (https://example.com)" aria-label="Адрес сайта" required>
+            <button type="submit" data-i18n="workspaceGo">ПЕРЕЙТИ</button>
+          </form>
+          <div class="workspace-actions">
+            <button class="workspace-icon-button" id="workspace-reload" type="button" aria-label="Перезагрузить сайт">↻</button>
+            <a class="workspace-external" id="workspace-external" href="https://ledmail.cc.cd/" target="_blank" rel="noopener noreferrer" data-i18n="workspaceOpen">↗ ОТКРЫТЬ ОТДЕЛЬНО</a>
+            <button class="workspace-icon-button" id="workspace-close" type="button" aria-label="Закрыть встроенный браузер">✕</button>
+          </div>
+        </div>
+        <p class="workspace-hint" id="workspace-hint" data-i18n="workspaceHint">Сервис открыт внутри LEDERG NET. Если сайт запрещает встроенный просмотр, открой его отдельно.</p>
+        <iframe class="service-frame" id="service-frame" title="Встроенный сайт LEDERG" loading="eager" referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-popups allow-popups-to-escape-sandbox" allow="clipboard-read; clipboard-write"></iframe>
+      </section>
+
       <div class="content">
         <section class="hero" aria-labelledby="hero-title">
           <div class="eyebrow"><i class="pulse"></i><span data-i18n="networkPortal">ЕДИНЫЙ ПОРТАЛ LEDERG</span></div>
