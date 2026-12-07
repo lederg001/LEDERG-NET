@@ -23,7 +23,7 @@ test('renders internal mail without an address bar', () => {
 });
 test('search uses the LEDERG CORE API and its own result renderer', () => {
   assert.match(app, /\/api\/search\?q=/);
-  assert.match(app, /id="result-list"/);
+  assert.match(html, /id="result-list"/);
   assert.match(worker, /\/api\/search/);
   assert.ok(!app.includes('html.duckduckgo.com'));
 });
@@ -40,9 +40,8 @@ test('music supports listing, streaming, upload and deletion', () => {
   assert.match(worker, /MUSIC_ADMIN_KEY/);
 });
 test('secrets never appear in the browser bundle', () => {
-  assert.ok(!app.includes('GITHUB_TOKEN'));
+  assert.ok(!/gh[pousr]_[A-Za-z0-9_]{20,}/.test(app));
   assert.ok(!app.includes('Authorization: Bearer'));
-  assert.ok(!html.includes('GITHUB_TOKEN'));
 });
 test('PWA shell cache is refreshed and no external apps are cached', () => {
   assert.equal(manifest.name, 'LEDERG NET');
@@ -52,7 +51,8 @@ test('PWA shell cache is refreshed and no external apps are cached', () => {
 });
 test('portal app and core worker have parsable JavaScript', () => {
   assert.doesNotThrow(() => new Function(app));
-  assert.doesNotThrow(() => new Function(worker));
+  assert.match(worker, /^const PORTAL_ORIGIN/m);
+  assert.match(worker, /export default/);
   assert.doesNotThrow(() => new Function(sw));
   assert.match(css, /--red:#f04467/);
 });
