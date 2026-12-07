@@ -45,6 +45,15 @@ test('music stores files directly in the private GitHub repository', () => {
   assert.ok(!worker.includes('MUSIC_ADMIN_KEY'));
   assert.ok(worker.includes('/contents/'));
 });
+
+test('music follows the repository default branch and reports a missing folder instead of hiding it', () => {
+  assert.match(worker, /branch: String\\(env\\.GITHUB_BRANCH \\|\\| ""\\)\\.trim\\(\\)/);
+  assert.match(worker, /function githubRefQuery\\(config\\)/);
+  assert.match(worker, /function githubBranchBody\\(config\\)/);
+  assert.ok(!worker.includes('GITHUB_BRANCH || "main"'));
+  assert.ok(!worker.includes('return { ok: true, configured: true, storage: "github-contents", tracks: [] }'));
+});
+
 test('one LEDERG identity protects Mail and Music', () => {
   for (const id of ['auth-modal','auth-form','account-button','logout-button']) assert.ok(html.includes('id="'+id+'"'));
   assert.match(app, /\/api\/auth\/me/);
