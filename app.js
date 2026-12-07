@@ -36,11 +36,25 @@
   }
   function openAuth(mode='login') {
     authMode = mode;
-    $('auth-title').textContent = mode === 'register' ? 'СОЗДАТЬ АККАУНТ' : 'ЕДИНЫЙ АККАУНТ';
-    $('auth-submit').textContent = mode === 'register' ? 'СОЗДАТЬ АККАУНТ' : 'ВОЙТИ В LEDERG';
-    $('auth-switch').textContent = mode === 'register' ? 'У меня уже есть аккаунт' : 'Создать новый аккаунт';
-    $('auth-confirm-row').hidden = mode !== 'register';
-    $('auth-password').setAttribute('autocomplete', mode === 'register' ? 'new-password' : 'current-password');
+    const isRegister = mode === 'register';
+    const passwordField = $('auth-password');
+    const confirmField = $('auth-confirm');
+    $('auth-title').textContent = isRegister ? 'СОЗДАТЬ АККАУНТ' : 'ЕДИНЫЙ АККАУНТ';
+    $('auth-submit').textContent = isRegister ? 'СОЗДАТЬ АККАУНТ' : 'ВОЙТИ В LEDERG';
+    $('auth-switch').textContent = isRegister ? 'У меня уже есть аккаунт' : 'Создать новый аккаунт';
+    $('auth-confirm-row').hidden = !isRegister;
+    passwordField.setAttribute('autocomplete', isRegister ? 'new-password' : 'current-password');
+    if (isRegister) {
+      passwordField.setAttribute('minlength','10');
+      confirmField.required = true;
+      $('auth-rules').hidden = false;
+      $('auth-rules').textContent = 'Логин: 3–32 символа, только латиница, цифры, точка, дефис или подчёркивание. Пароль: 10–128 символов.';
+    } else {
+      passwordField.removeAttribute('minlength');
+      confirmField.required = false;
+      $('auth-rules').hidden = true;
+      $('auth-rules').textContent = '';
+    }
     $('auth-status').textContent = '';
     $('auth-modal').hidden = false;
     $('auth-login').focus();
@@ -71,11 +85,28 @@
   $('auth-form').addEventListener('submit', async event => {
     event.preventDefault();
     const login = $('auth-login').value.trim();
+    const normalizedLogin = login.toLowerCase();
     const password = $('auth-password').value;
     const confirm = $('auth-confirm').value;
-    if (authMode === 'register' && password !== confirm) {
-      $('auth-status').textContent = 'Пароли не совпадают.';
-      return;
+    if (authMode === 'register') {
+      const loginValid = normalizedLogin.length >= 3 && normalizedLogin.length <= 32 &&
+        /^[a-z0-9][a-z0-9._-]*$/.test(normalizedLogin) &&
+        !normalizedLogin.endsWith('.') && !normalizedLogin.includes('..');
+      if (!loginValid) {
+        $('auth-status').textContent = 'Логин должен содержать 3–32 символа: латиница, цифры, точка, дефис или подчёркивание. Не используй @ и пробелы.';
+        $('auth-login').focus();
+        return;
+      }
+      if (password.length < 10 || password.length > 128) {
+        $('auth-status').textContent = 'Пароль должен содержать от 10 до 128 символов.';
+        $('auth-password').focus();
+        return;
+      }
+      if (password !== confirm) {
+        $('auth-status').textContent = 'Пароли не совпадают.';
+        $('auth-confirm').focus();
+        return;
+      }
     }
     $('auth-submit').disabled = true;
     $('auth-status').textContent = authMode === 'register' ? 'СОЗДАЁМ АККАУНТ...' : 'ПРОВЕРЯЕМ УЧЁТНУЮ ЗАПИСЬ...';
@@ -83,7 +114,7 @@
       const data = await api('/api/auth/'+authMode, {
         method:'POST',
         headers:{'Content-Type':'application/json','Accept':'application/json'},
-        body:JSON.stringify({login,password})
+        body:JSON.stringify({login:authMode === 'register' ? normalizedLogin : login,password})
       });
       authUser = data.user || null;
       updateAccountUI();
