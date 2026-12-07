@@ -35,3 +35,18 @@ test('is installable and caches the shell for offline startup', () => {
   assert.match(css, /--red:#f04467/);
   assert.match(sw, /addAll/);
 });
+
+test('opens LEDERG services in the built-in browser workspace', () => {
+  assert.match(html, /id=["']workspace["']/);
+  assert.match(html, /id=["']service-frame["']/);
+  assert.match(html, /id=["']browser-address-form["']/);
+  assert.match(app, /function openWorkspace/);
+  assert.match(app, /internalServices/);
+  assert.match(css, /workspace-open/);
+});
+
+test('provides a safe external fallback for sites that block embedding', () => {
+  assert.match(html, /id=["']workspace-external["']/);
+  assert.match(html, /id=["']workspace-hint["']/);
+  assert.match(app, /https?:/);
+});
