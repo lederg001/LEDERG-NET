@@ -247,7 +247,7 @@ async function listTracks(env) {
   const config = githubConfig(env);
   const path = githubContentsPath(config, "music") + githubRefQuery(config);
   const files = await githubJson(path, env);
-  if (!Array.isArray(files)) return { ok: true, configured: true, storage: "github-contents", tracks: [] };
+  if (!Array.isArray(files)) throw new Error("GitHub returned an unexpected response while reading the music/ folder.");
   const tracks = files.filter(file => file && file.type === "file" && AUDIO_EXTENSIONS.test(file.name || ""))
     .map(musicFile).sort((a,b) => a.name.localeCompare(b.name));
   return { ok: true, configured: true, storage: "github-contents", tracks: tracks };
