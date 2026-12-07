@@ -350,7 +350,7 @@ async function netLogin(request) {
   const body = await request.json();
   const login = String(body.login || "").trim();
   const password = String(body.password || "");
-  if (!login || password.length < 10 || password.length > 128) return fail("INVALID_CREDENTIALS", "Проверь логин и пароль (10–128 символов).", 422, PORTAL_ORIGIN);
+  if (!login || password.length < 1 || password.length > 128) return fail("INVALID_CREDENTIALS", "Проверь логин и пароль (10–128 символов).", 422, PORTAL_ORIGIN);
   const challengeResult = await mailJson("/api/auth/challenge", {
     method: "POST",
     headers: { "Content-Type": "application/json", "Origin": MAIL_ORIGIN, "Accept": "application/json" },
@@ -391,8 +391,8 @@ async function getNetSession(request) {
   if (NET_SESSION_CACHE.size > 1500) NET_SESSION_CACHE.clear();
   return result;
 }
-async function authMe() {
-  const session = await getNetSession(arguments[0]);
+async function authMe(request) {
+  const session = await getNetSession(request);
   if (!session) return fail("AUTH_REQUIRED", "Войди в LEDERG NET.", 401, PORTAL_ORIGIN);
   return json({ ok: true, user: session.user }, 200, corsHeaders(PORTAL_ORIGIN));
 }
