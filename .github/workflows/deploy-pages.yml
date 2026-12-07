@@ -1,6 +1,9 @@
 name: Publish LEDERG NET
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -13,14 +16,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
 
       - name: Validate and prepare site
         shell: bash
@@ -29,15 +32,23 @@ jobs:
           test -s index.html
           test -s styles.css
           test -s app.js
+          test -s manifest.webmanifest
           grep -Fx 'lederg-net.cc.cd' CNAME
           mkdir -p public
           cp index.html styles.css app.js manifest.webmanifest favicon.svg 404.html CNAME sw.js public/
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v4
         with:
           path: public
 
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
