@@ -185,7 +185,13 @@ function githubHeaders(env, accept) {
 function githubConfig(env) {
   if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is not configured.");
   if (!env.GITHUB_OWNER || !env.GITHUB_REPO) throw new Error("GITHUB_OWNER or GITHUB_REPO is missing.");
-  return { owner: env.GITHUB_OWNER, repo: env.GITHUB_REPO, branch: String(env.GITHUB_BRANCH || "main") };
+  return { owner: env.GITHUB_OWNER, repo: env.GITHUB_REPO, branch: String(env.GITHUB_BRANCH || "").trim() };
+}
+function githubRefQuery(config) {
+  return config.branch ? "?ref=" + encodeURIComponent(config.branch) : "";
+}
+function githubBranchBody(config) {
+  return config.branch ? { branch: config.branch } : {};
 }
 function githubContentsPath(config, path) {
   return "/repos/" + encodeURIComponent(config.owner) + "/" + encodeURIComponent(config.repo) + "/contents/" +
@@ -239,13 +245,8 @@ function bytesToBase64(bytes) {
 }
 async function listTracks(env) {
   const config = githubConfig(env);
-  const path = githubContentsPath(config, "music") + "?ref=" + encodeURIComponent(config.branch);
-  let files;
-  try { files = await githubJson(path, env); }
-  catch (error) {
-    if (error.status === 404) return { ok: true, configured: true, storage: "github-contents", tracks: [] };
-    throw error;
-  }
+  const path = githubContentsPath(config, "music") + githubRefQuery(config);
+  const files = await githubJson(path, env);
   if (!Array.isArray(files)) return { ok: true, configured: true, storage: "github-contents", tracks: [] };
   const tracks = files.filter(file => file && file.type === "file" && AUDIO_EXTENSIONS.test(file.name || ""))
     .map(musicFile).sort((a,b) => a.name.localeCompare(b.name));
@@ -263,11 +264,10 @@ async function uploadTrack(request, env) {
   const path = "music/" + crypto.randomUUID() + "__" + filename;
   const created = await githubJson(githubContentsPath(config, path), env, {
     method: "PUT",
-    body: {
+    body: Object.assign({
       message: "LEDERG MUSIC: add " + filename,
-      branch: config.branch,
       content: bytesToBase64(bytes)
-    }
+    }, githubBranchBody(config))
   });
   return json({ ok: true, track: musicFile(created.content || { path:path, name:filename, size:file.size, sha:null }) }, 201, corsHeaders(PORTAL_ORIGIN));
 }
@@ -275,11 +275,11 @@ async function deleteTrack(request, env, rawId) {
   const config = githubConfig(env);
   const path = safeTrackPath(rawId);
   if (!path) return fail("INVALID_TRACK_ID", "Некорректный идентификатор трека.", 400, PORTAL_ORIGIN);
-  const target = await githubJson(githubContentsPath(config, path) + "?ref=" + encodeURIComponent(config.branch), env);
+  const target = await githubJson(githubContentsPath(config, path) + githubRefQuery(config), env);
   if (!target || !target.sha) return fail("TRACK_NOT_FOUND", "Трек не найден.", 404, PORTAL_ORIGIN);
   await githubJson(githubContentsPath(config, path), env, {
     method: "DELETE",
-    body: { message: "LEDERG MUSIC: delete " + target.name, sha: target.sha, branch: config.branch }
+    body: Object.assign({ message: "LEDERG MUSIC: delete " + target.name, sha: target.sha }, githubBranchBody(config))
   });
   return json({ ok: true, deleted: path }, 200, corsHeaders(PORTAL_ORIGIN));
 }
@@ -290,7 +290,7 @@ async function playTrack(request, env, rawId) {
   const headers = githubHeaders(env, "application/vnd.github.raw+json");
   const range = request.headers.get("Range");
   if (range) headers.set("Range", range);
-  const upstream = await fetch(GH_API + githubContentsPath(config, path) + "?ref=" + encodeURIComponent(config.branch), {
+  const upstream = await fetch(GH_API + githubContentsPath(config, path) + githubRefQuery(config), {
     method: "GET", headers: headers, redirect: "follow"
   });
   if (!upstream.ok) return fail("TRACK_NOT_FOUND", "Трек не найден или недоступен (" + upstream.status + ").", upstream.status === 404 ? 404 : 502, PORTAL_ORIGIN);
