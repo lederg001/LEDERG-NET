@@ -21,7 +21,9 @@
 .auth-close{position:absolute;top:13px;right:14px;width:32px;height:32px;border:1px solid #3a303b;border-radius:9px;background:#15121a;color:#aaa1ae;font-size:22px;cursor:pointer}
 .auth-kicker{color:#ed7e99;font-size:8px;font-weight:950;letter-spacing:.22em}
 .auth-card h2{margin:9px 0 4px;font-size:24px;letter-spacing:-.04em}
-.auth-subtitle{margin:0 0 20px;color:#918a98;font-size:10px}
+.auth-subtitle{margin:0 0 12px;color:#918a98;font-size:10px}
+.auth-rules{margin:0 0 14px;padding:9px 10px;border-left:2px solid #d13b60;border-radius:0 7px 7px 0;background:#171018;color:#d4abb6;font-size:9px;line-height:1.55}
+.auth-rules[hidden]{display:none}
 .auth-card form>label,.auth-card #auth-confirm-row label{display:block;margin:12px 0 6px;color:#aaa1af;font-size:8px;font-weight:950;letter-spacing:.14em}
 .auth-card input{width:100%;height:43px;padding:0 12px;border:1px solid #39313e;border-radius:10px;outline:0;background:#0b0a10;color:#f6f1f5;font-size:12px}
 .auth-card input:focus{border-color:#a34361;box-shadow:0 0 0 3px #f0446714}
