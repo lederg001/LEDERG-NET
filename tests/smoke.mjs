@@ -32,12 +32,37 @@ test('DoH has an independently testable endpoint', () => {
   assert.match(worker, /\/dns-query/);
   assert.match(worker, /application\/dns-message/);
 });
-test('music supports listing, streaming, upload and deletion', () => {
+test('music stores files directly in the private GitHub repository', () => {
   for (const route of ['/api/music/tracks','/api/music/play/','/api/music/upload']) assert.ok(app.includes(route));
   assert.match(app, /\/api\/music\/tracks\//);
   for (const route of ['/api/music/tracks','/api/music/play/','/api/music/upload']) assert.ok(worker.includes(route));
   assert.match(worker, /GITHUB_TOKEN/);
-  assert.match(worker, /MUSIC_ADMIN_KEY/);
+  assert.match(worker, /GITHUB_OWNER/);
+  assert.match(worker, /GITHUB_REPO/);
+  assert.match(worker, /githubContentsPath/);
+  assert.match(worker, /application\/vnd\.github\.raw\+json/);
+  assert.ok(!worker.includes('/releases/'));
+  assert.ok(!worker.includes('MUSIC_ADMIN_KEY'));
+  assert.match(worker, /"Contents"/);
+});
+test('one LEDERG identity protects Mail and Music', () => {
+  for (const id of ['auth-modal','auth-form','account-button','logout-button']) assert.ok(html.includes('id="'+id+'"'));
+  assert.match(app, /\/api\/auth\/me/);
+  assert.match(app, /\/api\/auth\/bridge-token/);
+  assert.match(app, /\/api\/auth\/\+authMode/);
+  assert.match(app, /credentials:'include'/);
+  assert.match(worker, /\/api\/auth\/register/);
+  assert.match(worker, /\/api\/auth\/login/);
+  assert.match(worker, /\/internal\/net-auth\/verify/);
+  assert.match(worker, /\/internal\/net-auth\/bridge/);
+  assert.match(worker, /SameSite=None; Secure; HttpOnly; Partitioned/);
+  assert.match(app, /LEDERG_MAIL_READY/);
+});
+test('music management is controlled by the shared account role', () => {
+  assert.match(app, /\['owner','admin'\]/);
+  assert.ok(!app.includes('music-admin-key'));
+  assert.ok(!html.includes('music-admin-key'));
+  assert.ok(!app.includes('X-LEDERG-MUSIC-ADMIN'));
 });
 test('secrets never appear in the browser bundle', () => {
   assert.ok(!/gh[pousr]_[A-Za-z0-9_]{20,}/.test(app));
@@ -46,7 +71,7 @@ test('secrets never appear in the browser bundle', () => {
 test('PWA shell cache is refreshed and no external apps are cached', () => {
   assert.equal(manifest.name, 'LEDERG NET');
   assert.equal(manifest.start_url, './');
-  assert.match(sw, /lederg-net-shell-v3/);
+  assert.match(sw, /lederg-net-shell-v4/);
   assert.match(sw, /new URL\(request.url\)\.origin !== self.location.origin/);
 });
 test('portal app and core worker have parsable JavaScript', () => {
