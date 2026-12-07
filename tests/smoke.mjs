@@ -43,7 +43,7 @@ test('music stores files directly in the private GitHub repository', () => {
   assert.match(worker, /application\/vnd\.github\.raw\+json/);
   assert.ok(!worker.includes('/releases/'));
   assert.ok(!worker.includes('MUSIC_ADMIN_KEY'));
-  assert.match(worker, /"Contents"/);
+  assert.match(worker, /\\/contents\\//);
 });
 test('one LEDERG identity protects Mail and Music', () => {
   for (const id of ['auth-modal','auth-form','account-button','logout-button']) assert.ok(html.includes('id="'+id+'"'));
