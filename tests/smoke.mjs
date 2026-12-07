@@ -49,7 +49,7 @@ test('one LEDERG identity protects Mail and Music', () => {
   for (const id of ['auth-modal','auth-form','account-button','logout-button']) assert.ok(html.includes('id="'+id+'"'));
   assert.match(app, /\/api\/auth\/me/);
   assert.match(app, /\/api\/auth\/bridge-token/);
-  assert.match(app, /\/api\/auth\/\+authMode/);
+  assert.ok(app.includes("'/api/auth/'+authMode"));
   assert.match(app, /credentials:'include'/);
   assert.match(worker, /\/api\/auth\/register/);
   assert.match(worker, /\/api\/auth\/login/);
