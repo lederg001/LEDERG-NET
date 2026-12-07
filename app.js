@@ -263,7 +263,8 @@
   $('track-list').addEventListener('click', async event => {
     const play = event.target.closest('[data-play]');
     if (play) {
-      const playId = decodeURIComponent(play.dataset.play);\n      const track = tracks.find(x => String(x.id) === playId);
+      const playId = decodeURIComponent(play.dataset.play);
+      const track = tracks.find(x => String(x.id) === playId);
       if (!track) return;
       const audio = $('audio-player');
       audio.dataset.trackId = String(track.id);
@@ -277,7 +278,8 @@
       if (!window.confirm(t('confirmDelete'))) return;
       showMusic(t('deleting'));
       try {
-        const removeId = decodeURIComponent(remove.dataset.delete);\n        await api('/api/music/tracks/'+encodeURIComponent(removeId),{method:'DELETE'});
+        const removeId = decodeURIComponent(remove.dataset.delete);
+        await api('/api/music/tracks/'+encodeURIComponent(removeId),{method:'DELETE'});
         const audio = $('audio-player');
         if (audio.dataset.trackId === removeId) { audio.pause(); audio.removeAttribute('src'); audio.load(); audio.dataset.trackId=''; $('now-playing-title').textContent=t('nothing'); }
         showMusic(t('deleted'));
