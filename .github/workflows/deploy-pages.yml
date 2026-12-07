@@ -18,6 +18,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Run syntax checks and smoke tests
+        run: |
+          node --check app.js
+          node --check sw.js
+          node --test tests/smoke.mjs
+
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
