@@ -3,11 +3,11 @@
   const CORE = 'https://lederg-core.lederg.workers.dev';
   const MAIL = 'https://ledmail.cc.cd/';
   const $ = (id) => document.getElementById(id);
-  let mailLoaded = false, tracks = [], chosenFile = null;
+  let mailLoaded = false, tracks = [], chosenFile = null, authUser = null, pendingModule = null, authMode = 'login';
   const languages = {
-    ru:{searchPlaceholder:'Что будем искать?',searchButton:'ИСКАТЬ',online:'АКТИВНА',offline:'ОФЛАЙН',checking:'ПРОВЕРКА DNS',dohOn:'DOH ДОСТУПЕН',dohOff:'DOH НЕДОСТУПЕН',searchStart:'Введи запрос, чтобы начать поиск.',searching:'Ищем в сети LEDERG...',empty:'По этому запросу ничего не найдено.',searchError:'Поиск временно недоступен.',musicLoading:'Загрузка библиотеки...',musicNotReady:'Музыка ещё не настроена. Создай приватный репозиторий LEDERG-MUSIC-DATA и добавь секрет GITHUB_TOKEN в Cloudflare Worker.',musicError:'Не удалось загрузить библиотеку.',libraryEmpty:'Библиотека пуста. Добавь первый трек через управление библиотекой.',play:'СЛУШАТЬ',delete:'УДАЛИТЬ',nothing:'Ничего не выбрано',fileNone:'Файл не выбран',upload:'ЗАГРУЗИТЬ В БИБЛИОТЕКУ',chooseFile:'Сначала выбери аудиофайл.',adminKey:'Введи ключ администратора музыки.',uploading:'Загружаем трек...',uploaded:'Трек добавлен.',uploadError:'Ошибка загрузки:',deleting:'Удаляем трек...',deleted:'Трек удалён.',deleteError:'Ошибка удаления:',confirmDelete:'Удалить этот трек?',noTrack:'Трек недоступен.'},
-    uk:{searchPlaceholder:'Що будемо шукати?',searchButton:'ШУКАТИ',online:'АКТИВНА',offline:'ОФЛАЙН',checking:'ПЕРЕВІРКА DNS',dohOn:'DOH ДОСТУПНИЙ',dohOff:'DOH НЕДОСТУПНИЙ',searchStart:'Введи запит, щоб почати пошук.',searching:'Шукаємо в мережі LEDERG...',empty:'За цим запитом нічого не знайдено.',searchError:'Пошук тимчасово недоступний.',musicLoading:'Завантаження бібліотеки...',musicNotReady:'Музика ще не налаштована. Створи приватний репозиторій LEDERG-MUSIC-DATA і додай секрет GITHUB_TOKEN у Cloudflare Worker.',musicError:'Не вдалося завантажити бібліотеку.',libraryEmpty:'Бібліотека порожня. Додай перший трек через керування бібліотекою.',play:'СЛУХАТИ',delete:'ВИДАЛИТИ',nothing:'Нічого не вибрано',fileNone:'Файл не вибрано',upload:'ЗАВАНТАЖИТИ ДО БІБЛІОТЕКИ',chooseFile:'Спочатку вибери аудіофайл.',adminKey:'Введи ключ адміністратора музики.',uploading:'Завантажуємо трек...',uploaded:'Трек додано.',uploadError:'Помилка завантаження:',deleting:'Видаляємо трек...',deleted:'Трек видалено.',deleteError:'Помилка видалення:',confirmDelete:'Видалити цей трек?',noTrack:'Трек недоступний.'},
-    en:{searchPlaceholder:'What are you looking for?',searchButton:'SEARCH',online:'ONLINE',offline:'OFFLINE',checking:'CHECKING DNS',dohOn:'DOH AVAILABLE',dohOff:'DOH UNAVAILABLE',searchStart:'Enter a query to start searching.',searching:'Searching the LEDERG network...',empty:'No results found.',searchError:'Search is temporarily unavailable.',musicLoading:'Loading library...',musicNotReady:'Music is not configured. Create a private LEDERG-MUSIC-DATA repository and add the GITHUB_TOKEN secret to the Cloudflare Worker.',musicError:'Unable to load the library.',libraryEmpty:'The library is empty. Add the first track in Library Management.',play:'PLAY',delete:'DELETE',nothing:'Nothing selected',fileNone:'No file selected',upload:'UPLOAD TO LIBRARY',chooseFile:'Choose an audio file first.',adminKey:'Enter the music administrator key.',uploading:'Uploading track...',uploaded:'Track added.',uploadError:'Upload error:',deleting:'Deleting track...',deleted:'Track deleted.',deleteError:'Delete error:',confirmDelete:'Delete this track?',noTrack:'Track unavailable.'}
+    ru:{searchPlaceholder:'Что будем искать?',searchButton:'ИСКАТЬ',online:'АКТИВНА',offline:'ОФЛАЙН',checking:'ПРОВЕРКА DNS',dohOn:'DOH ДОСТУПЕН',dohOff:'DOH НЕДОСТУПЕН',searchStart:'Введи запрос, чтобы начать поиск.',searching:'Ищем в сети LEDERG...',empty:'По этому запросу ничего не найдено.',searchError:'Поиск временно недоступен.',musicLoading:'Загрузка библиотеки...',musicNotReady:'GitHub хранилище недоступно. Проверь GITHUB_TOKEN и права Contents в приватном репозитории.',musicError:'Не удалось загрузить библиотеку.',libraryEmpty:'Библиотека пуста. Добавь первый трек через управление библиотекой.',play:'СЛУШАТЬ',delete:'УДАЛИТЬ',nothing:'Ничего не выбрано',fileNone:'Файл не выбран',upload:'ЗАГРУЗИТЬ В БИБЛИОТЕКУ',chooseFile:'Сначала выбери аудиофайл.',adminKey:'Введи ключ администратора музыки.',uploading:'Загружаем трек...',uploaded:'Трек добавлен.',uploadError:'Ошибка загрузки:',deleting:'Удаляем трек...',deleted:'Трек удалён.',deleteError:'Ошибка удаления:',confirmDelete:'Удалить этот трек?',noTrack:'Трек недоступен.'},
+    uk:{searchPlaceholder:'Що будемо шукати?',searchButton:'ШУКАТИ',online:'АКТИВНА',offline:'ОФЛАЙН',checking:'ПЕРЕВІРКА DNS',dohOn:'DOH ДОСТУПНИЙ',dohOff:'DOH НЕДОСТУПНИЙ',searchStart:'Введи запит, щоб почати пошук.',searching:'Шукаємо в мережі LEDERG...',empty:'За цим запитом нічого не знайдено.',searchError:'Пошук тимчасово недоступний.',musicLoading:'Завантаження бібліотеки...',musicNotReady:'Сховище GitHub недоступне. Перевір GITHUB_TOKEN та права Contents у приватному репозиторії.',musicError:'Не вдалося завантажити бібліотеку.',libraryEmpty:'Бібліотека порожня. Додай перший трек через керування бібліотекою.',play:'СЛУХАТИ',delete:'ВИДАЛИТИ',nothing:'Нічого не вибрано',fileNone:'Файл не вибрано',upload:'ЗАВАНТАЖИТИ ДО БІБЛІОТЕКИ',chooseFile:'Спочатку вибери аудіофайл.',adminKey:'Введи ключ адміністратора музики.',uploading:'Завантажуємо трек...',uploaded:'Трек додано.',uploadError:'Помилка завантаження:',deleting:'Видаляємо трек...',deleted:'Трек видалено.',deleteError:'Помилка видалення:',confirmDelete:'Видалити цей трек?',noTrack:'Трек недоступний.'},
+    en:{searchPlaceholder:'What are you looking for?',searchButton:'SEARCH',online:'ONLINE',offline:'OFFLINE',checking:'CHECKING DNS',dohOn:'DOH AVAILABLE',dohOff:'DOH UNAVAILABLE',searchStart:'Enter a query to start searching.',searching:'Searching the LEDERG network...',empty:'No results found.',searchError:'Search is temporarily unavailable.',musicLoading:'Loading library...',musicNotReady:'GitHub storage is unavailable. Check GITHUB_TOKEN and Contents permissions in the private repository.',musicError:'Unable to load the library.',libraryEmpty:'The library is empty. Add the first track in Library Management.',play:'PLAY',delete:'DELETE',nothing:'Nothing selected',fileNone:'No file selected',upload:'UPLOAD TO LIBRARY',chooseFile:'Choose an audio file first.',adminKey:'Enter the music administrator key.',uploading:'Uploading track...',uploaded:'Track added.',uploadError:'Upload error:',deleting:'Deleting track...',deleted:'Track deleted.',deleteError:'Delete error:',confirmDelete:'Delete this track?',noTrack:'Track unavailable.'}
   };
   let lang = localStorage.getItem('lederg-net-language') || 'ru';
   if (!languages[lang]) lang = 'ru';
@@ -16,18 +16,95 @@
   const sizeText = (bytes) => bytes < 1048576 ? Math.round(bytes/1024)+' KB' : (bytes/1048576).toFixed(1)+' MB';
 
   async function api(path, options={}) {
-    const response = await fetch(CORE + path, {cache:'no-store', credentials:'omit', ...options});
+    const response = await fetch(CORE + path, {cache:'no-store', credentials:'include', ...options});
     const type = response.headers.get('content-type') || '';
     if (type.includes('json')) {
       const data = await response.json();
-      if (!response.ok || data.ok === false) throw new Error(data.error?.message || ('HTTP '+response.status));
+      if (!response.ok || data.ok === false) { const error = new Error(data.error?.message || ('HTTP '+response.status)); error.code = data.error?.code || ''; throw error; }
       return data;
     }
     if (!response.ok) throw new Error('HTTP '+response.status);
     return response;
   }
 
+
+  function updateAccountUI() {
+    $('account-name').textContent = authUser ? '@'+(authUser.login || authUser.first_name || 'USER') : 'ГОСТЬ';
+    $('account-button').hidden = Boolean(authUser);
+    $('logout-button').hidden = !authUser;
+    $('music-admin').hidden = !authUser || !['owner','admin'].includes(String(authUser.role||'').toLowerCase());
+  }
+  function openAuth(mode='login') {
+    authMode = mode;
+    $('auth-title').textContent = mode === 'register' ? 'СОЗДАТЬ АККАУНТ' : 'ЕДИНЫЙ АККАУНТ';
+    $('auth-submit').textContent = mode === 'register' ? 'СОЗДАТЬ АККАУНТ' : 'ВОЙТИ В LEDERG';
+    $('auth-switch').textContent = mode === 'register' ? 'У меня уже есть аккаунт' : 'Создать новый аккаунт';
+    $('auth-confirm-row').hidden = mode !== 'register';
+    $('auth-password').setAttribute('autocomplete', mode === 'register' ? 'new-password' : 'current-password');
+    $('auth-status').textContent = '';
+    $('auth-modal').hidden = false;
+    $('auth-login').focus();
+  }
+  function closeAuth() { $('auth-modal').hidden = true; }
+  async function checkAuth() {
+    try {
+      const data = await api('/api/auth/me', {headers:{Accept:'application/json'}});
+      authUser = data.user || null;
+    } catch (_) { authUser = null; }
+    updateAccountUI();
+  }
+  $('account-button').addEventListener('click', () => openAuth('login'));
+  $('logout-button').addEventListener('click', async () => {
+    try { await api('/api/auth/logout', {method:'POST'}); } catch (_) {}
+    if ($('mail-frame').contentWindow) $('mail-frame').contentWindow.postMessage({type:'LEDERG_NET_LOGOUT'}, MAIL);
+    authUser = null;
+    updateAccountUI();
+    tracks = [];
+    $('audio-player').pause();
+    $('audio-player').removeAttribute('src');
+    $('now-playing-title').textContent = t('nothing');
+    selectView('search');
+  });
+  $('auth-close').addEventListener('click', closeAuth);
+  $('auth-modal').addEventListener('click', event => { if (event.target === $('auth-modal')) closeAuth(); });
+  $('auth-switch').addEventListener('click', () => openAuth(authMode === 'login' ? 'register' : 'login'));
+  $('auth-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const login = $('auth-login').value.trim();
+    const password = $('auth-password').value;
+    const confirm = $('auth-confirm').value;
+    if (authMode === 'register' && password !== confirm) {
+      $('auth-status').textContent = 'Пароли не совпадают.';
+      return;
+    }
+    $('auth-submit').disabled = true;
+    $('auth-status').textContent = authMode === 'register' ? 'СОЗДАЁМ АККАУНТ...' : 'ПРОВЕРЯЕМ УЧЁТНУЮ ЗАПИСЬ...';
+    try {
+      const data = await api('/api/auth/'+authMode, {
+        method:'POST',
+        headers:{'Content-Type':'application/json','Accept':'application/json'},
+        body:JSON.stringify({login,password})
+      });
+      authUser = data.user || null;
+      updateAccountUI();
+      closeAuth();
+      const next = pendingModule;
+      pendingModule = null;
+      if (next) selectView(next);
+      else if (mailLoaded) sendMailBridgeToken();
+    } catch (error) {
+      $('auth-status').textContent = error.message || 'Не удалось войти.';
+    } finally {
+      $('auth-submit').disabled = false;
+    }
+  });
+
   function selectView(name) {
+    if ((name === 'mail' || name === 'music') && !authUser) {
+      pendingModule = name;
+      openAuth('login');
+      return;
+    }
     document.querySelectorAll('.nav-button').forEach(b => b.classList.toggle('active', b.dataset.view === name));
     document.querySelectorAll('.view').forEach(v => {
       const active = v.id === 'view-'+name;
@@ -106,11 +183,28 @@
   });
 
   function loadMail() {
-    if (mailLoaded) return;
-    mailLoaded = true;
-    $('mail-frame').src = MAIL;
+    if (!authUser) { pendingModule = 'mail'; openAuth('login'); return; }
+    if (!mailLoaded) {
+      mailLoaded = true;
+      $('mail-frame').src = MAIL;
+    } else sendMailBridgeToken();
   }
-  $('mail-frame').addEventListener('load', () => $('mail-loading').classList.add('loaded'));
+  async function sendMailBridgeToken() {
+    if (!authUser || !mailLoaded || !$('mail-frame').contentWindow) return;
+    try {
+      const data = await api('/api/auth/bridge-token', {headers:{Accept:'application/json'}});
+      $('mail-frame').contentWindow.postMessage({type:'LEDERG_NET_AUTH',token:data.token},MAIL);
+    } catch (_) {}
+  }
+  $('mail-frame').addEventListener('load', () => {
+    $('mail-loading').classList.add('loaded');
+    sendMailBridgeToken();
+  });
+  window.addEventListener('message', event => {
+    if (event.origin !== new URL(MAIL).origin || event.source !== $('mail-frame').contentWindow) return;
+    if (event.data?.type === 'LEDERG_MAIL_READY') sendMailBridgeToken();
+  });
+  setInterval(() => { if (authUser && mailLoaded) sendMailBridgeToken(); }, 240000);
 
   function showMusic(message, error=false) {
     $('music-message').textContent = message;
@@ -118,14 +212,18 @@
   }
   function renderTracks() {
     $('track-count').textContent = tracks.length+' '+(lang==='en'?'TRACKS':'ТРЕКОВ');
+    const isAdmin = Boolean(authUser && ['owner','admin'].includes(String(authUser.role||'').toLowerCase()));
+    $('music-admin').hidden = !isAdmin;
     if (!tracks.length) {
       $('track-list').innerHTML = '';
       if (!$('music-message').textContent) $('music-message').textContent = t('libraryEmpty');
       return;
     }
-    $('track-list').innerHTML = tracks.map((track,i) =>
-      '<article class="track-row"><span class="track-number">'+String(i+1).padStart(2,'0')+'</span><span class="track-info"><b>'+escapeHtml(track.name)+'</b><small>'+escapeHtml(sizeText(track.size||0))+' · '+escapeHtml(track.contentType||'audio')+'</small></span><span class="track-controls"><button type="button" data-play="'+Number(track.id)+'">'+t('play')+'</button><button type="button" data-delete="'+Number(track.id)+'">'+t('delete')+'</button></span></article>'
-    ).join('');
+    $('track-list').innerHTML = tracks.map((track,i) => {
+      const id = encodeURIComponent(String(track.id));
+      const removeButton = isAdmin ? '<button type="button" data-delete="'+escapeHtml(id)+'">'+t('delete')+'</button>' : '';
+      return '<article class="track-row"><span class="track-number">'+String(i+1).padStart(2,'0')+'</span><span class="track-info"><b>'+escapeHtml(track.name)+'</b><small>'+escapeHtml(sizeText(track.size||0))+' · '+escapeHtml(track.contentType||'audio')+'</small></span><span class="track-controls"><button type="button" data-play="'+escapeHtml(id)+'">'+t('play')+'</button>'+removeButton+'</span></article>';
+    }).join('');
   }
   async function loadMusic() {
     showMusic(t('musicLoading'));
@@ -141,11 +239,6 @@
       showMusic((detail.includes('GITHUB_TOKEN') || detail.includes('GITHUB_REPO')) ? t('musicNotReady') : t('musicError')+' '+detail, true);
     }
   }
-  function adminHeaders() {
-    const key = $('music-admin-key').value.trim();
-    if (!key) throw new Error(t('adminKey'));
-    return {'X-LEDERG-MUSIC-ADMIN':key};
-  }
   $('music-file').addEventListener('change', event => {
     chosenFile = event.target.files?.[0] || null;
     $('selected-file').textContent = chosenFile ? chosenFile.name+' · '+sizeText(chosenFile.size) : t('fileNone');
@@ -158,7 +251,7 @@
     body.append('file',chosenFile,chosenFile.name);
     showMusic(t('uploading'));
     try {
-      await api('/api/music/upload',{method:'POST',headers:adminHeaders(),body});
+      await api('/api/music/upload',{method:'POST',body});
       chosenFile = null;
       $('music-file').value = '';
       $('selected-file').textContent = t('fileNone');
@@ -170,7 +263,7 @@
   $('track-list').addEventListener('click', async event => {
     const play = event.target.closest('[data-play]');
     if (play) {
-      const track = tracks.find(x => String(x.id) === play.dataset.play);
+      const playId = decodeURIComponent(play.dataset.play);\n      const track = tracks.find(x => String(x.id) === playId);
       if (!track) return;
       const audio = $('audio-player');
       audio.dataset.trackId = String(track.id);
@@ -184,9 +277,9 @@
       if (!window.confirm(t('confirmDelete'))) return;
       showMusic(t('deleting'));
       try {
-        await api('/api/music/tracks/'+encodeURIComponent(remove.dataset.delete),{method:'DELETE',headers:adminHeaders()});
+        const removeId = decodeURIComponent(remove.dataset.delete);\n        await api('/api/music/tracks/'+encodeURIComponent(removeId),{method:'DELETE'});
         const audio = $('audio-player');
-        if (audio.dataset.trackId === remove.dataset.delete) { audio.pause(); audio.removeAttribute('src'); audio.load(); audio.dataset.trackId=''; $('now-playing-title').textContent=t('nothing'); }
+        if (audio.dataset.trackId === removeId) { audio.pause(); audio.removeAttribute('src'); audio.load(); audio.dataset.trackId=''; $('now-playing-title').textContent=t('nothing'); }
         showMusic(t('deleted'));
         await loadMusic();
       } catch (error) { showMusic(t('deleteError')+' '+error.message,true); }
@@ -214,6 +307,8 @@
   clock(); setInterval(clock,1000);
   $('year').textContent = new Date().getFullYear();
   updateOnline(); checkCore(); testDoh();
-  const initial = new URLSearchParams(location.search).get('module');
-  if (['search','mail','music'].includes(initial)) selectView(initial);
+  checkAuth().finally(() => {
+    const initial = new URLSearchParams(location.search).get('module');
+    if (['search','mail','music'].includes(initial)) selectView(initial);
+  });
 })();
