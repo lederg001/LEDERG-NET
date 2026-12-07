@@ -27,7 +27,7 @@
     </div>
   </aside>
   <main class="main">
-    <header class="topbar"><div class="crumb">LEDERG / <b id="current-module">SEARCH</b></div><div class="top-actions"><span class="time-pill" id="moscow-time">--:--:-- MSK</span><span class="online-pill"><i class="pulse" id="online-dot"></i><span id="online-state">АКТИВНА</span></span><button id="language-button" class="lang-button" type="button">RU</button></div></header>
+    <header class="topbar"><div class="crumb">LEDERG / <b id="current-module">SEARCH</b></div><div class="top-actions"><span class="time-pill" id="moscow-time">--:--:-- MSK</span><span class="online-pill"><i class="pulse" id="online-dot"></i><span id="online-state">АКТИВНА</span></span><span class="account-name" id="account-name">ГОСТЬ</span><button id="account-button" class="account-button" type="button">ВОЙТИ</button><button id="logout-button" class="logout-button" type="button" hidden>ВЫЙТИ</button><button id="language-button" class="lang-button" type="button">RU</button></div></header>
     <div class="views">
       <section class="view active" id="view-search">
         <div class="search-hero">
@@ -48,16 +48,36 @@
       <section class="view music-view" id="view-music" hidden>
         <div class="module-heading"><div><small>LEDERG / AUDIO LIBRARY</small><h1>LEDERG <b>MUSIC</b></h1><p>Твоя музыкальная библиотека — в одном месте.</p></div><button class="refresh-button" id="music-refresh" type="button">↻ ОБНОВИТЬ</button></div>
         <section class="music-library"><div class="library-head"><div><small>PRIVATE COLLECTION</small><h2>ТВОЯ БИБЛИОТЕКА</h2></div><span id="track-count">0 ТРЕКОВ</span></div><div class="music-message" id="music-message">Загрузка библиотеки...</div><div class="track-list" id="track-list"></div></section>
-        <section class="music-player"><div class="now-playing"><span class="vinyl">♫</span><span><small>СЕЙЧАС ИГРАЕТ</small><b id="now-playing-title">Ничего не выбрано</b></span></div><audio id="audio-player" controls preload="none"></audio></section>
-        <details class="music-admin"><summary><b>＋ УПРАВЛЕНИЕ БИБЛИОТЕКОЙ</b><small>ТОЛЬКО АДМИНИСТРАТОР</small></summary><div class="admin-body">
-          <label for="music-admin-key">Ключ администратора музыки</label><input id="music-admin-key" type="password" autocomplete="off" placeholder="MUSIC_ADMIN_KEY">
+        <section class="music-player"><div class="now-playing"><span class="vinyl">♫</span><span><small>СЕЙЧАС ИГРАЕТ</small><b id="now-playing-title">Ничего не выбрано</b></span></div><audio id="audio-player" crossorigin="use-credentials" controls preload="none"></audio></section>
+        <details id="music-admin" class="music-admin" hidden><summary><b>＋ УПРАВЛЕНИЕ БИБЛИОТЕКОЙ</b><small>ТОЛЬКО АДМИНИСТРАТОР</small></summary><div class="admin-body">
           <form id="music-upload-form"><label for="music-file" class="file-picker"><b>＋ ВЫБРАТЬ АУДИОФАЙЛ</b><small>MP3 · M4A · AAC · OGG · OPUS · WAV · FLAC · MP4 · до 15 MiB</small></label><input id="music-file" type="file" accept=".mp3,.m4a,.aac,.ogg,.opus,.wav,.flac,.mp4,audio/*,video/mp4" hidden><span id="selected-file">Файл не выбран</span><button id="music-upload" class="upload-button" type="submit" disabled>ЗАГРУЗИТЬ В БИБЛИОТЕКУ</button></form>
-          <p>GitHub Token хранится только в Cloudflare Worker. Для загрузки и удаления нужен отдельный ключ администратора.</p>
+          <p>Треки сохраняются непосредственно в приватном GitHub-репозитории. Загрузка и удаление доступны владельцу и администраторам LEDERG.</p>
         </div></details>
       </section>
     </div>
     <footer class="footer"><span>© <b id="year"></b> LEDERG NETWORK</span><span>ONE SPACE. THREE SYSTEMS.</span></footer>
   </main>
+</div>
+<div class="auth-modal" id="auth-modal" hidden>
+  <section class="auth-card" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+    <button class="auth-close" id="auth-close" type="button" aria-label="Закрыть">×</button>
+    <small class="auth-kicker">LEDERG IDENTITY SYSTEM</small>
+    <h2 id="auth-title">ЕДИНЫЙ АККАУНТ</h2>
+    <p class="auth-subtitle">Одна учётная запись для LEDERG NET, MAIL и MUSIC.</p>
+    <form id="auth-form" autocomplete="on">
+      <label for="auth-login">ЛОГИН</label>
+      <input id="auth-login" name="username" type="text" minlength="3" maxlength="32" autocomplete="username" placeholder="Твой логин LEDMAIL" required>
+      <label for="auth-password">ПАРОЛЬ</label>
+      <input id="auth-password" name="password" type="password" minlength="10" maxlength="128" autocomplete="current-password" placeholder="Не менее 10 символов" required>
+      <div id="auth-confirm-row" hidden>
+        <label for="auth-confirm">ПОВТОРИ ПАРОЛЬ</label>
+        <input id="auth-confirm" type="password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="Повтори пароль">
+      </div>
+      <div class="auth-status" id="auth-status" role="status" aria-live="polite"></div>
+      <button class="auth-submit" id="auth-submit" type="submit">ВОЙТИ В LEDERG</button>
+    </form>
+    <button class="auth-switch" id="auth-switch" type="button">Создать новый аккаунт</button>
+  </section>
 </div>
 <script src="./app.js" defer></script>
 </body>
