@@ -323,7 +323,7 @@ function netSetCookie(token, clear) {
 function encodeBase64Url(bytes) {
   let binary = "";
   for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
-  return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+  return btoa(binary).replace(/=/g, "").split("+").join("-").split("/").join("_");
 }
 async function mailJson(path, options) {
   const response = await fetch(MAIL_ORIGIN + path, options || {});
@@ -350,7 +350,7 @@ async function netLogin(request) {
   const body = await request.json();
   const login = String(body.login || "").trim();
   const password = String(body.password || "");
-  if (!login || password.length < 1 || password.length > 128) return fail("INVALID_CREDENTIALS", "Проверь логин и пароль (10–128 символов).", 422, PORTAL_ORIGIN);
+  if (!login || password.length < 1 || password.length > 128) return fail("INVALID_CREDENTIALS", "Проверь логин и пароль.", 422, PORTAL_ORIGIN);
   const challengeResult = await mailJson("/api/auth/challenge", {
     method: "POST",
     headers: { "Content-Type": "application/json", "Origin": MAIL_ORIGIN, "Accept": "application/json" },
