@@ -47,9 +47,9 @@ test('music stores files directly in the private GitHub repository', () => {
 });
 
 test('music follows the repository default branch and reports a missing folder instead of hiding it', () => {
-  assert.match(worker, /branch: String\\(env\\.GITHUB_BRANCH \\|\\| ""\\)\\.trim\\(\\)/);
-  assert.match(worker, /function githubRefQuery\\(config\\)/);
-  assert.match(worker, /function githubBranchBody\\(config\\)/);
+  assert.ok(worker.includes('branch: String(env.GITHUB_BRANCH || "").trim()'));
+  assert.ok(worker.includes('function githubRefQuery(config)'));
+  assert.ok(worker.includes('function githubBranchBody(config)'));
   assert.ok(!worker.includes('GITHUB_BRANCH || "main"'));
   assert.ok(!worker.includes('return { ok: true, configured: true, storage: "github-contents", tracks: [] }'));
 });
