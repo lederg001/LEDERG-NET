@@ -1,121 +1,64 @@
 <!doctype html>
 <html lang="ru">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#09090d">
-  <meta name="color-scheme" content="dark">
-  <meta name="description" content="LEDERG NET — единый портал сервисов LEDERG, поиск и быстрый доступ к приложениям.">
-  <meta property="og:title" content="LEDERG NET">
-  <meta property="og:description" content="Одна сеть. Все сервисы LEDERG.">
-  <meta property="og:type" content="website">
-  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <link rel="manifest" href="./manifest.webmanifest">
-  <title>LEDERG NET — One network. All systems.</title>
-  <link rel="stylesheet" href="./styles.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#09090d">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="LEDERG NET — единое цифровое пространство LEDERG.">
+<link rel="icon" href="./favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="stylesheet" href="./styles.css">
+<title>LEDERG NET — Digital Space</title>
 </head>
 <body>
-  <div class="app-shell">
-    <aside class="sidebar" aria-label="Навигация LEDERG NET">
-      <a class="brand" href="./" aria-label="LEDERG NET — главная">
-        <span class="brand-mark">L.</span>
-        <span><span class="brand-name">LEDERG <span>NET</span></span><span class="brand-sub">ONE NETWORK</span></span>
-      </a>
-      <div class="section-label" data-i18n="navigation">Навигация</div>
-      <nav class="nav-list">
-        <a class="nav-link active" href="#home"><span class="nav-icon">⌂</span><strong data-i18n="home">Главная</strong></a>
-        <a class="nav-link" href="#search"><span class="nav-icon">⌕</span><strong data-i18n="search">Поиск</strong></a>
-        <a class="nav-link" href="https://ledmail.cc.cd"><span class="nav-icon">✉</span><strong>LEDERG MAIL</strong><span class="nav-tag">MAIL</span></a>
-      </nav>
-      <div class="section-label" data-i18n="quick">Быстрый доступ</div>
-      <nav class="nav-list">
-        <a class="nav-link" href="https://lederg-box.cc.cd" target="_blank" rel="noopener"><span class="nav-icon">▣</span><strong>LEDERG BOX</strong></a>
-        <a class="nav-link" href="https://lederg-messenger.cc.cd" target="_blank" rel="noopener"><span class="nav-icon">◉</span><strong>LEDERG MESSENGER</strong></a>
-        <a class="nav-link" href="https://lederg-game.cc.cd" target="_blank" rel="noopener"><span class="nav-icon">◇</span><strong>LEDERG GAME</strong></a>
-      </nav>
-      <div class="sidebar-spacer"></div>
-      <div class="side-card"><div class="side-card-head"><i class="pulse"></i><span data-i18n="network">СОСТОЯНИЕ СЕТИ</span></div><p data-i18n="networkText">Портал загружен. Доступность внешних сервисов зависит от соединения.</p></div>
-      <div class="side-bottom"><span>LEDERG SYSTEMS</span><span>v1.0</span></div>
-      <span class="mobile-brand">NETWORK PORTAL</span>
-    </aside>
-
-    <main class="main" id="home">
-      <div class="topbar">
-        <div class="breadcrumb"><b>LEDERG</b> / NETWORK / HOME</div>
-        <div class="top-actions">
-          <div class="time-pill" title="Московское время">◷ <span id="moscow-time">--:--:-- MSK</span></div>
-          <div class="status-pill"><i class="pulse" id="connection-dot"></i><span id="connection-label" data-i18n="online">СИСТЕМА АКТИВНА</span></div>
-          <button class="lang-button" id="language-button" type="button" aria-label="Change language">RU</button>
+<div class="app-shell">
+  <aside class="sidebar">
+    <a class="brand" href="./" aria-label="LEDERG NET"><span class="brand-mark">L.</span><span><strong>LEDERG <b>NET</b></strong><small>DIGITAL SPACE</small></span></a>
+    <div class="side-label">ЕДИНАЯ СЕТЬ</div>
+    <nav class="service-nav" aria-label="Сервисы LEDERG">
+      <button class="nav-button active" type="button" data-view="search"><span class="nav-icon">⌕</span><span><b>LEDERG SEARCH</b><small>Поиск и DNS</small></span><i></i></button>
+      <button class="nav-button" type="button" data-view="mail"><span class="nav-icon">✉</span><span><b>LEDERG MAIL</b><small>Почта и отправка</small></span><i></i></button>
+      <button class="nav-button" type="button" data-view="music"><span class="nav-icon">♫</span><span><b>LEDERG MUSIC</b><small>Музыкальная библиотека</small></span><i></i></button>
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="core-card"><div><i class="pulse" id="core-dot"></i><b>LEDERG CORE</b><span id="core-state">ПРОВЕРКА</span></div><p>Поиск · DNS over HTTPS · Музыка</p></div>
+      <small>LEDERG SYSTEMS · v2.0</small>
+    </div>
+  </aside>
+  <main class="main">
+    <header class="topbar"><div class="crumb">LEDERG / <b id="current-module">SEARCH</b></div><div class="top-actions"><span class="time-pill" id="moscow-time">--:--:-- MSK</span><span class="online-pill"><i class="pulse" id="online-dot"></i><span id="online-state">АКТИВНА</span></span><button id="language-button" class="lang-button" type="button">RU</button></div></header>
+    <div class="views">
+      <section class="view active" id="view-search">
+        <div class="search-hero">
+          <div class="eyebrow"><i class="pulse"></i>ЧАСТЬ СЕТИ LEDERG</div>
+          <h1>LEDERG <b>SEARCH</b></h1>
+          <p>Найди нужное. Оставайся внутри своей сети.</p>
+          <form class="search-box" id="search-form"><span>⌕</span><input id="search-input" type="search" autocomplete="off" placeholder="Что будем искать?" aria-label="Поисковый запрос" required><button id="search-button" type="submit">ИСКАТЬ</button></form>
+          <div class="search-meta"><span><i class="pulse" id="doh-dot"></i><b>LEDERG DoH</b><small id="doh-state">ПРОВЕРКА DNS</small></span><span>Результаты — прямо в LEDERG NET</span></div>
         </div>
-      </div>
-
-      <section class="workspace" id="workspace" hidden aria-label="Встроенный браузер LEDERG NET">
-        <div class="workspace-toolbar">
-          <button class="workspace-home" id="workspace-home" type="button" data-i18n="workspaceBack">← К ПОРТАЛУ</button>
-          <div class="workspace-heading">
-            <span>LEDERG / INTERNAL VIEW</span>
-            <strong id="workspace-title">LEDERG MAIL</strong>
-          </div>
-          <form class="browser-address-form" id="browser-address-form" autocomplete="off">
-            <input id="browser-address" type="text" inputmode="url" placeholder="Адрес сайта (https://example.com)" aria-label="Адрес сайта" required>
-            <button type="submit" data-i18n="workspaceGo">ПЕРЕЙТИ</button>
-          </form>
-          <div class="workspace-actions">
-            <button class="workspace-icon-button" id="workspace-reload" type="button" aria-label="Перезагрузить сайт">↻</button>
-            <a class="workspace-external" id="workspace-external" href="https://ledmail.cc.cd/" target="_blank" rel="noopener noreferrer" data-i18n="workspaceOpen">↗ ОТКРЫТЬ ОТДЕЛЬНО</a>
-            <button class="workspace-icon-button" id="workspace-close" type="button" aria-label="Закрыть встроенный браузер">✕</button>
-          </div>
-        </div>
-        <p class="workspace-hint" id="workspace-hint" data-i18n="workspaceHint">Сервис открыт внутри LEDERG NET. Если сайт запрещает встроенный просмотр, открой его отдельно.</p>
-        <iframe class="service-frame" id="service-frame" title="Встроенный сайт LEDERG" loading="eager" referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-popups allow-popups-to-escape-sandbox" allow="clipboard-read; clipboard-write"></iframe>
+        <section class="search-results" aria-live="polite"><div class="results-status" id="search-status">Введи запрос, чтобы начать поиск.</div><div class="result-list" id="result-list"></div></section>
       </section>
 
-      <div class="content">
-        <section class="hero" aria-labelledby="hero-title">
-          <div class="eyebrow"><i class="pulse"></i><span data-i18n="networkPortal">ЕДИНЫЙ ПОРТАЛ LEDERG</span></div>
-          <h1 id="hero-title">LEDERG <span>NET</span></h1>
-          <p class="hero-sub" data-i18n="tagline">Одна сеть. Все сервисы.</p>
-          <p class="hero-desc" data-i18n="description">Точка входа в экосистему LEDERG — быстро, удобно, в одном месте.</p>
+      <section class="view mail-view" id="view-mail" hidden>
+        <div class="module-heading"><div><small>LEDERG / PRIVATE COMMUNICATION</small><h1>LEDERG <b>MAIL</b></h1><p>Почта находится внутри единого пространства LEDERG.</p></div><span class="module-state"><i class="pulse"></i>ВСТРОЕННЫЙ РЕЖИМ</span></div>
+        <div class="mail-shell"><iframe id="mail-frame" title="LEDERG MAIL" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-popups allow-popups-to-escape-sandbox" allow="clipboard-read; clipboard-write"></iframe><div class="mail-loading" id="mail-loading"><span class="spinner"></span><b>ЗАГРУЗКА LEDERG MAIL</b><small>Подключаем почтовую систему...</small></div></div>
+      </section>
 
-          <div class="search-wrap" id="search">
-            <form class="search-box" id="search-form" autocomplete="off">
-              <span class="search-symbol" aria-hidden="true">⌕</span>
-              <input id="search-input" name="q" type="search" placeholder="Найти что угодно в интернете..." aria-label="LEDERG SEARCH" required>
-              <button class="search-button" type="submit" data-i18n="searchButton">ИСКАТЬ</button>
-            </form>
-            <div class="search-hints"><span data-i18n="searchPowered">ПОИСКОВАЯ СИСТЕМА · DUCKDUCKGO</span><span><span class="kbd">Ctrl</span> + <span class="kbd">K</span></span></div>
-            <section class="results-shell" id="results-shell" aria-label="Результаты поиска" aria-live="polite">
-              <div class="results-head"><div class="results-title">LEDERG <span>SEARCH</span> <span id="results-query"></span></div><div class="results-controls"><a class="small-action" id="external-search" target="_blank" rel="noopener" href="https://duckduckgo.com/">↗ <span data-i18n="openSearch">ОТКРЫТЬ ОТДЕЛЬНО</span></a><button class="small-action" id="close-results" type="button" aria-label="Close search results">✕</button></div></div>
-              <iframe class="results-frame" id="search-results" title="DuckDuckGo search results" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-forms allow-scripts allow-same-origin allow-popups"></iframe>
-              <div class="results-fallback"><span data-i18n="searchFallback">Если поисковая выдача не загрузилась внутри портала, открой её отдельно:</span> <a id="fallback-search" href="https://duckduckgo.com/" target="_blank" rel="noopener">DuckDuckGo</a></div>
-            </section>
-          </div>
-        </section>
-
-        <section aria-labelledby="services-title">
-          <div class="section-head"><div><h2 id="services-title" data-i18n="servicesTitle">СЕРВИСЫ LEDERG</h2><p data-i18n="servicesSubtitle">Твои основные инструменты — в одном пространстве</p></div><div class="line"></div></div>
-          <div class="services">
-            <a class="service-card" href="https://ledmail.cc.cd" aria-label="Открыть LEDERG MAIL"><span class="service-icon">✉</span><span class="service-meta"><strong>LEDERG MAIL</strong><span data-i18n="mailDesc">Почта и сообщения</span></span><span class="service-arrow">↗</span></a>
-            <a class="service-card" href="https://lederg-box.cc.cd" target="_blank" rel="noopener"><span class="service-icon">▣</span><span class="service-meta"><strong>LEDERG BOX</strong><span data-i18n="boxDesc">Облачное хранилище</span></span><span class="service-arrow">↗</span></a>
-            <a class="service-card" href="https://lederg-messenger.cc.cd" target="_blank" rel="noopener"><span class="service-icon">◉</span><span class="service-meta"><strong>LEDERG MESSENGER</strong><span data-i18n="messengerDesc">Чаты и звонки</span></span><span class="service-arrow">↗</span></a>
-            <a class="service-card" href="https://lederg-game.cc.cd" target="_blank" rel="noopener"><span class="service-icon">◇</span><span class="service-meta"><strong>LEDERG GAME</strong><span data-i18n="gameDesc">Игры и игровые проекты</span></span><span class="service-arrow">↗</span></a>
-            <a class="service-card" href="#search" id="search-shortcut"><span class="service-icon">⌕</span><span class="service-meta"><strong>LEDERG SEARCH</strong><span data-i18n="searchDesc">Поиск по интернету</span></span><span class="service-arrow">↓</span></a>
-            <a class="service-card" href="https://github.com/lederg001/LEDERG-NET" target="_blank" rel="noopener"><span class="service-icon">⌘</span><span class="service-meta"><strong>LEDERG NET</strong><span data-i18n="portalSource">Исходный код портала</span></span><span class="service-arrow">↗</span></a>
-          </div>
-        </section>
-
-        <section class="host-panel" aria-label="LEDERG HOST">
-          <div class="host-copy"><span class="host-icon">⌂</span><span><strong>LEDERG HOST</strong><span data-i18n="hostDesc">Управление сайтами и публикация проектов LEDERG</span></span></div>
-          <button class="host-button" id="host-button" type="button" data-i18n="hostButton">ОТКРЫТЬ HOST</button>
-        </section>
-
-        <footer class="footer"><span>© <span id="year"></span> <strong>LEDERG NETWORK</strong></span><span>BUILT FOR THE NETWORK.</span></footer>
-      </div>
-    </main>
-  </div>
-
-  <dialog id="host-dialog"><div class="modal-inner"><div class="modal-kicker">LEDERG / HOST</div><h3 data-i18n="hostModalTitle">LEDERG HOST готовится к запуску</h3><p data-i18n="hostModalText">Раздел будет отвечать за размещение сайтов, управление проектами и настройку публикации. Сейчас эта функция ещё не подключена — кнопка не запускает несуществующие процессы.</p><button class="modal-close" id="host-close" type="button" data-i18n="close">ЗАКРЫТЬ</button></div></dialog>
-
-  <script src="./app.js" defer></script>
+      <section class="view music-view" id="view-music" hidden>
+        <div class="module-heading"><div><small>LEDERG / AUDIO LIBRARY</small><h1>LEDERG <b>MUSIC</b></h1><p>Твоя музыкальная библиотека — в одном месте.</p></div><button class="refresh-button" id="music-refresh" type="button">↻ ОБНОВИТЬ</button></div>
+        <section class="music-library"><div class="library-head"><div><small>PRIVATE COLLECTION</small><h2>ТВОЯ БИБЛИОТЕКА</h2></div><span id="track-count">0 ТРЕКОВ</span></div><div class="music-message" id="music-message">Загрузка библиотеки...</div><div class="track-list" id="track-list"></div></section>
+        <section class="music-player"><div class="now-playing"><span class="vinyl">♫</span><span><small>СЕЙЧАС ИГРАЕТ</small><b id="now-playing-title">Ничего не выбрано</b></span></div><audio id="audio-player" controls preload="none"></audio></section>
+        <details class="music-admin"><summary><b>＋ УПРАВЛЕНИЕ БИБЛИОТЕКОЙ</b><small>ТОЛЬКО АДМИНИСТРАТОР</small></summary><div class="admin-body">
+          <label for="music-admin-key">Ключ администратора музыки</label><input id="music-admin-key" type="password" autocomplete="off" placeholder="MUSIC_ADMIN_KEY">
+          <form id="music-upload-form"><label for="music-file" class="file-picker"><b>＋ ВЫБРАТЬ АУДИОФАЙЛ</b><small>MP3 · M4A · AAC · OGG · OPUS · WAV · FLAC · MP4 · до 15 MiB</small></label><input id="music-file" type="file" accept=".mp3,.m4a,.aac,.ogg,.opus,.wav,.flac,.mp4,audio/*,video/mp4" hidden><span id="selected-file">Файл не выбран</span><button id="music-upload" class="upload-button" type="submit" disabled>ЗАГРУЗИТЬ В БИБЛИОТЕКУ</button></form>
+          <p>GitHub Token хранится только в Cloudflare Worker. Для загрузки и удаления нужен отдельный ключ администратора.</p>
+        </div></details>
+      </section>
+    </div>
+    <footer class="footer"><span>© <b id="year"></b> LEDERG NETWORK</span><span>ONE SPACE. THREE SYSTEMS.</span></footer>
+  </main>
+</div>
+<script src="./app.js" defer></script>
 </body>
 </html>
