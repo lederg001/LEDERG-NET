@@ -51,7 +51,7 @@ test('music follows the repository default branch and reports a missing folder i
   assert.ok(worker.includes('function githubRefQuery(config)'));
   assert.ok(worker.includes('function githubBranchBody(config)'));
   assert.ok(!worker.includes('GITHUB_BRANCH || "main"'));
-  assert.ok(!worker.includes('return { ok: true, configured: true, storage: "github-contents", tracks: [] }'));
+  assert.ok(!worker.includes('tracks: []'));
 });
 
 test('one LEDERG identity protects Mail and Music', () => {
