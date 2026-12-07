@@ -40,6 +40,7 @@ test('opens LEDERG services in the built-in browser workspace', () => {
   assert.match(html, /id=["']workspace["']/);
   assert.match(html, /id=["']service-frame["']/);
   assert.match(html, /id=["']browser-address-form["']/);
+  assert.match(html, /id=["']browser-address["'][^>]*type=["']text["']/);
   assert.match(app, /function openWorkspace/);
   assert.match(app, /internalServices/);
   assert.match(css, /workspace-open/);
