@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lederg-net-shell-v1';
+const CACHE_NAME = 'lederg-net-shell-v2';
 const CORE_ASSETS = ['./', './index.html', './manifest.webmanifest', './favicon.svg', './styles.css', './app.js'];
 
 self.addEventListener('install', (event) => {
