@@ -49,5 +49,5 @@ test('opens LEDERG services in the built-in browser workspace', () => {
 test('provides a safe external fallback for sites that block embedding', () => {
   assert.match(html, /id=["']workspace-external["']/);
   assert.match(html, /id=["']workspace-hint["']/);
-  assert.match(app, /https?:/);
+  assert.ok(app.includes("startsWith('https://')") && app.includes("startsWith('http://')"));
 });
