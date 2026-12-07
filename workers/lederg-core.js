@@ -1,4 +1,6 @@
 const PORTAL_ORIGIN = "https://lederg-net.cc.cd";
+const MAIL_ORIGIN = "https://ledmail.cc.cd";
+const NET_COOKIE = "lederg_net_session";
 const GH_API = "https://api.github.com";
 const GH_API_VERSION = "2022-11-28";
 const AUDIO_EXTENSIONS = /\.(mp3|m4a|aac|ogg|opus|wav|flac|mp4)$/i;
@@ -9,7 +11,8 @@ function corsHeaders(origin) {
   return {
     "Access-Control-Allow-Origin": origin === PORTAL_ORIGIN ? PORTAL_ORIGIN : "null",
     "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Range, Authorization, X-LEDERG-MUSIC-ADMIN",
+    "Access-Control-Allow-Headers": "Content-Type, Accept, Range, Authorization",
+    "Access-Control-Allow-Credentials": "true",
     "Access-Control-Expose-Headers": "Accept-Ranges, Content-Length, Content-Range, Content-Type",
     "Vary": "Origin",
     "X-Content-Type-Options": "nosniff",
@@ -170,30 +173,32 @@ async function doh(request) {
   return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
 }
 
+
 function githubHeaders(env, accept) {
-  const headers = new Headers({
+  return new Headers({
     "Authorization": "Bearer " + env.GITHUB_TOKEN,
     "Accept": accept || "application/vnd.github+json",
     "X-GitHub-Api-Version": GH_API_VERSION,
     "User-Agent": "LEDERG-NET-Core"
   });
-  return headers;
 }
-
 function githubConfig(env) {
-  if (!env.GITHUB_TOKEN) throw new Error("GitHub token is not configured. Add the GITHUB_TOKEN Worker Secret.");
-  if (!env.GITHUB_OWNER || !env.GITHUB_REPO || !env.GITHUB_RELEASE_TAG) throw new Error("GitHub music repository settings are missing.");
-  return {
-    owner: env.GITHUB_OWNER,
-    repo: env.GITHUB_REPO,
-    tag: env.GITHUB_RELEASE_TAG
-  };
+  if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is not configured.");
+  if (!env.GITHUB_OWNER || !env.GITHUB_REPO) throw new Error("GITHUB_OWNER or GITHUB_REPO is missing.");
+  return { owner: env.GITHUB_OWNER, repo: env.GITHUB_REPO, branch: String(env.GITHUB_BRANCH || "main") };
 }
-
+function githubContentsPath(config, path) {
+  return "/repos/" + encodeURIComponent(config.owner) + "/" + encodeURIComponent(config.repo) + "/contents/" +
+    String(path).split("/").map(encodeURIComponent).join("/");
+}
 async function githubJson(path, env, options) {
   const init = Object.assign({ headers: githubHeaders(env) }, options || {});
   if (init.body && typeof init.body !== "string") init.body = JSON.stringify(init.body);
-  if (init.body) init.headers = new Headers(Object.assign(Object.fromEntries(init.headers.entries()), { "Content-Type": "application/json" }));
+  if (init.body) {
+    const headers = new Headers(init.headers);
+    headers.set("Content-Type", "application/json");
+    init.headers = headers;
+  }
   const response = await fetch(GH_API + path, init);
   const raw = await response.text();
   let data = {};
@@ -205,148 +210,230 @@ async function githubJson(path, env, options) {
   }
   return data;
 }
-
-async function getMusicRelease(env, create) {
-  const config = githubConfig(env);
-  const encodedOwner = encodeURIComponent(config.owner);
-  const encodedRepo = encodeURIComponent(config.repo);
-  const path = "/repos/" + encodedOwner + "/" + encodedRepo + "/releases/tags/" + encodeURIComponent(config.tag);
-  try {
-    return await githubJson(path, env);
-  } catch (error) {
-    if (error.status !== 404 || !create) throw error;
-  }
-  return await githubJson("/repos/" + encodedOwner + "/" + encodedRepo + "/releases", env, {
-    method: "POST",
-    body: {
-      tag_name: config.tag,
-      target_commitish: "main",
-      name: "LEDERG MUSIC Library",
-      body: "Private audio library managed by LEDERG NET.",
-      draft: false,
-      prerelease: true
-    }
-  });
-}
-
-function musicAsset(asset) {
-  return {
-    id: asset.id,
-    name: asset.name,
-    size: asset.size,
-    contentType: asset.content_type,
-    createdAt: asset.created_at,
-    downloadCount: asset.download_count
-  };
-}
-
-async function listTracks(env) {
-  const release = await getMusicRelease(env, false).catch(function (error) {
-    if (error.status === 404) return null;
-    throw error;
-  });
-  if (!release) return { ok: true, configured: true, tracks: [] };
-  const assets = Array.isArray(release.assets) ? release.assets : [];
-  return {
-    ok: true,
-    configured: true,
-    tracks: assets.filter(function (asset) {
-      return asset.state === "uploaded" && AUDIO_EXTENSIONS.test(asset.name);
-    }).map(musicAsset)
-  };
-}
-
 function safeFileName(name) {
-  const base = String(name || "track").split(/[\\\\/]/).pop();
+  const base = String(name || "track").split(/[\\/]/).pop();
   const normalized = base.normalize("NFKC").replace(/[^a-zA-Z0-9._ -]/g, "_").replace(/[ ]+/g, "_").replace(/_+/g, "_").slice(0, 100);
   return normalized || "track.mp3";
 }
-
-function isMusicAdmin(request, env) {
-  const expected = String(env.MUSIC_ADMIN_KEY || "");
-  const provided = String(request.headers.get("X-LEDERG-MUSIC-ADMIN") || "");
-  if (!expected || !provided || expected.length !== provided.length) return false;
-  let mismatch = 0;
-  for (let i = 0; i < expected.length; i += 1) mismatch |= expected.charCodeAt(i) ^ provided.charCodeAt(i);
-  return mismatch === 0;
+function safeTrackPath(raw) {
+  let value = "";
+  try { value = decodeURIComponent(String(raw || "")); } catch (_) { return null; }
+  if (!value.startsWith("music/") || value.split("/").length !== 2 || value.includes("..") || value.includes("\\") || !AUDIO_EXTENSIONS.test(value)) return null;
+  return value;
 }
-
+function trackContentType(name) {
+  const ext = String(name).split(".").pop().toLowerCase();
+  const types = { mp3:"audio/mpeg",m4a:"audio/mp4",aac:"audio/aac",ogg:"audio/ogg",opus:"audio/ogg",wav:"audio/wav",flac:"audio/flac",mp4:"video/mp4" };
+  return types[ext] || "application/octet-stream";
+}
+function musicFile(file) {
+  const name = String(file.name || "").replace(/^[0-9a-f-]{36}__/, "");
+  return { id: file.path, name: name, size: Number(file.size || 0), contentType: trackContentType(name), sha: file.sha };
+}
+function bytesToBase64(bytes) {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
+  }
+  return btoa(binary);
+}
+async function listTracks(env) {
+  const config = githubConfig(env);
+  const path = githubContentsPath(config, "music") + "?ref=" + encodeURIComponent(config.branch);
+  let files;
+  try { files = await githubJson(path, env); }
+  catch (error) {
+    if (error.status === 404) return { ok: true, configured: true, storage: "github-contents", tracks: [] };
+    throw error;
+  }
+  if (!Array.isArray(files)) return { ok: true, configured: true, storage: "github-contents", tracks: [] };
+  const tracks = files.filter(file => file && file.type === "file" && AUDIO_EXTENSIONS.test(file.name || ""))
+    .map(musicFile).sort((a,b) => a.name.localeCompare(b.name));
+  return { ok: true, configured: true, storage: "github-contents", tracks: tracks };
+}
 async function uploadTrack(request, env) {
-  if (!isMusicAdmin(request, env)) return fail("ADMIN_REQUIRED", "Для загрузки музыки требуется ключ администратора LEDERG.", 403, PORTAL_ORIGIN);
-  if (!env.GITHUB_TOKEN) return fail("GITHUB_NOT_CONFIGURED", "Сначала добавьте секрет GITHUB_TOKEN в Cloudflare Worker.", 503, PORTAL_ORIGIN);
   const form = await request.formData();
   const file = form.get("file");
   if (!file || typeof file.arrayBuffer !== "function" || !file.name) return fail("FILE_REQUIRED", "Выберите аудиофайл.", 400, PORTAL_ORIGIN);
   const filename = safeFileName(file.name);
   if (!AUDIO_EXTENSIONS.test(filename)) return fail("UNSUPPORTED_AUDIO", "Поддерживаются MP3, M4A, AAC, OGG, OPUS, WAV, FLAC и MP4.", 415, PORTAL_ORIGIN);
-  if (file.size < 1 || file.size > MAX_TRACK_BYTES) return fail("FILE_TOO_LARGE", "Лимит одного трека в этой версии — 15 MiB.", 413, PORTAL_ORIGIN);
+  if (file.size < 1 || file.size > MAX_TRACK_BYTES) return fail("FILE_TOO_LARGE", "Лимит одного трека — 15 MiB.", 413, PORTAL_ORIGIN);
   const config = githubConfig(env);
-  const release = await getMusicRelease(env, true);
-  const uploadUrl = "https://uploads.github.com/repos/" + encodeURIComponent(config.owner) + "/" + encodeURIComponent(config.repo) + "/releases/" + release.id + "/assets?name=" + encodeURIComponent(filename);
-  const bytes = await file.arrayBuffer();
-  const uploadHeaders = githubHeaders(env, "application/vnd.github+json");
-  uploadHeaders.set("Content-Type", file.type || "application/octet-stream");
-  const upstream = await fetch(uploadUrl, {
-    method: "POST",
-    headers: uploadHeaders,
-    body: bytes
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const path = "music/" + crypto.randomUUID() + "__" + filename;
+  const created = await githubJson(githubContentsPath(config, path), env, {
+    method: "PUT",
+    body: {
+      message: "LEDERG MUSIC: add " + filename,
+      branch: config.branch,
+      content: bytesToBase64(bytes)
+    }
   });
-  const raw = await upstream.text();
-  let asset = {};
-  try { asset = raw ? JSON.parse(raw) : {}; } catch (_) {}
-  if (!upstream.ok) return fail("GITHUB_UPLOAD_FAILED", asset.message || "GitHub не принял трек (" + upstream.status + ").", 502, PORTAL_ORIGIN);
-  return json({ ok: true, track: musicAsset(asset) }, 201, corsHeaders(PORTAL_ORIGIN));
+  return json({ ok: true, track: musicFile(created.content || { path:path, name:filename, size:file.size, sha:null }) }, 201, corsHeaders(PORTAL_ORIGIN));
 }
-
-async function deleteTrack(request, env, assetId) {
-  if (!isMusicAdmin(request, env)) return fail("ADMIN_REQUIRED", "Для удаления требуется ключ администратора LEDERG.", 403, PORTAL_ORIGIN);
+async function deleteTrack(request, env, rawId) {
   const config = githubConfig(env);
-  if (!/^\d{1,20}$/.test(assetId)) return fail("INVALID_TRACK_ID", "Некорректный идентификатор трека.", 400, PORTAL_ORIGIN);
-  const response = await fetch(GH_API + "/repos/" + encodeURIComponent(config.owner) + "/" + encodeURIComponent(config.repo) + "/releases/assets/" + assetId, {
+  const path = safeTrackPath(rawId);
+  if (!path) return fail("INVALID_TRACK_ID", "Некорректный идентификатор трека.", 400, PORTAL_ORIGIN);
+  const target = await githubJson(githubContentsPath(config, path) + "?ref=" + encodeURIComponent(config.branch), env);
+  if (!target || !target.sha) return fail("TRACK_NOT_FOUND", "Трек не найден.", 404, PORTAL_ORIGIN);
+  await githubJson(githubContentsPath(config, path), env, {
     method: "DELETE",
-    headers: githubHeaders(env)
+    body: { message: "LEDERG MUSIC: delete " + target.name, sha: target.sha, branch: config.branch }
   });
-  if (response.status !== 204) {
-    let message = "Не удалось удалить трек (" + response.status + ").";
-    try { const body = await response.json(); message = body.message || message; } catch (_) {}
-    return fail("GITHUB_DELETE_FAILED", message, 502, PORTAL_ORIGIN);
-  }
-  return json({ ok: true, deleted: Number(assetId) }, 200, corsHeaders(PORTAL_ORIGIN));
+  return json({ ok: true, deleted: path }, 200, corsHeaders(PORTAL_ORIGIN));
 }
-
-async function playTrack(request, env, assetId) {
+async function playTrack(request, env, rawId) {
   const config = githubConfig(env);
-  if (!/^\d{1,20}$/.test(assetId)) return fail("INVALID_TRACK_ID", "Некорректный идентификатор трека.", 400, PORTAL_ORIGIN);
-  const headers = githubHeaders(env, "application/octet-stream");
+  const path = safeTrackPath(rawId);
+  if (!path) return fail("INVALID_TRACK_ID", "Некорректный идентификатор трека.", 400, PORTAL_ORIGIN);
+  const headers = githubHeaders(env, "application/vnd.github.raw+json");
   const range = request.headers.get("Range");
   if (range) headers.set("Range", range);
-  const upstream = await fetch(GH_API + "/repos/" + encodeURIComponent(config.owner) + "/" + encodeURIComponent(config.repo) + "/releases/assets/" + assetId, {
-    method: "GET",
-    headers: headers,
-    redirect: "follow"
+  const upstream = await fetch(GH_API + githubContentsPath(config, path) + "?ref=" + encodeURIComponent(config.branch), {
+    method: "GET", headers: headers, redirect: "follow"
   });
   if (!upstream.ok) return fail("TRACK_NOT_FOUND", "Трек не найден или недоступен (" + upstream.status + ").", upstream.status === 404 ? 404 : 502, PORTAL_ORIGIN);
   const responseHeaders = new Headers(corsHeaders(PORTAL_ORIGIN));
-  responseHeaders.set("Content-Type", upstream.headers.get("Content-Type") || "application/octet-stream");
-  responseHeaders.set("Cache-Control", "private, no-store");
+  responseHeaders.set("Content-Type", trackContentType(path));
+  responseHeaders.set("Cache-Control", "private, max-age=60");
   responseHeaders.set("Accept-Ranges", upstream.headers.get("Accept-Ranges") || "bytes");
-  for (const name of ["Content-Length", "Content-Range"]) {
+  for (const name of ["Content-Length","Content-Range"]) {
     const value = upstream.headers.get(name);
     if (value) responseHeaders.set(name, value);
   }
   responseHeaders.set("Content-Disposition", "inline");
   return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
 }
+function readNetCookie(request) {
+  const cookie = String(request.headers.get("Cookie") || "");
+  const prefix = NET_COOKIE + "=";
+  for (const part of cookie.split(";")) {
+    const item = part.trim();
+    if (item.startsWith(prefix)) {
+      try { return decodeURIComponent(item.slice(prefix.length)); } catch (_) { return item.slice(prefix.length); }
+    }
+  }
+  return "";
+}
+function netSetCookie(token, clear) {
+  if (clear) return NET_COOKIE + "=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned";
+  return NET_COOKIE + "=" + encodeURIComponent(token) + "; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=None; Partitioned";
+}
+function encodeBase64Url(bytes) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+}
+async function mailJson(path, options) {
+  const response = await fetch(MAIL_ORIGIN + path, options || {});
+  let data = {};
+  try { data = await response.json(); } catch (_) {}
+  return { response: response, data: data };
+}
+function authReply(result, status) {
+  const token = String(result && result.netToken || "");
+  if (!token) return fail("AUTH_TOKEN_MISSING", "Почтовая система не выдала токен LEDERG NET.", 502, PORTAL_ORIGIN);
+  return json({ ok: true, user: result.user }, status || 200, Object.assign(corsHeaders(PORTAL_ORIGIN), { "Set-Cookie": netSetCookie(token, false) }));
+}
+async function netRegister(request) {
+  const body = await request.json();
+  const result = await mailJson("/api/auth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Origin": MAIL_ORIGIN, "Accept": "application/json" },
+    body: JSON.stringify({ login: body.login, password: body.password })
+  });
+  if (!result.response.ok) return json(result.data, result.response.status, corsHeaders(PORTAL_ORIGIN));
+  return authReply(result.data, result.response.status);
+}
+async function netLogin(request) {
+  const body = await request.json();
+  const login = String(body.login || "").trim();
+  const password = String(body.password || "");
+  if (!login || password.length < 10 || password.length > 128) return fail("INVALID_CREDENTIALS", "Проверь логин и пароль (10–128 символов).", 422, PORTAL_ORIGIN);
+  const challengeResult = await mailJson("/api/auth/challenge", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Origin": MAIL_ORIGIN, "Accept": "application/json" },
+    body: JSON.stringify({ login: login })
+  });
+  if (!challengeResult.response.ok) return json(challengeResult.data, challengeResult.response.status, corsHeaders(PORTAL_ORIGIN));
+  const challenge = challengeResult.data;
+  const passwordKey = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const verifier = new Uint8Array(await crypto.subtle.deriveBits({
+    name: "PBKDF2", salt: decodeBase64Url(challenge.salt), iterations: Number(challenge.iterations), hash: "SHA-256"
+  }, passwordKey, 256));
+  const proofKey = await crypto.subtle.importKey("raw", verifier, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const proof = encodeBase64Url(new Uint8Array(await crypto.subtle.sign("HMAC", proofKey, decodeBase64Url(challenge.nonce))));
+  const loginResult = await mailJson("/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Origin": MAIL_ORIGIN, "Accept": "application/json" },
+    body: JSON.stringify({ login: login, challengeId: challenge.challengeId, proof: proof, password: password })
+  });
+  if (!loginResult.response.ok) return json(loginResult.data, loginResult.response.status, corsHeaders(PORTAL_ORIGIN));
+  return authReply(loginResult.data, 200);
+}
+const NET_SESSION_CACHE = new Map();
+async function getNetSession(request) {
+  const token = readNetCookie(request);
+  if (!token) return null;
+  const cached = NET_SESSION_CACHE.get(token);
+  if (cached && cached.expires > Date.now()) return { token: token, user: cached.user };
+  const check = await mailJson("/internal/net-auth/verify", {
+    method: "GET",
+    headers: { "Authorization": "Bearer " + token, "Accept": "application/json" }
+  });
+  if (!check.response.ok || !check.data.user) {
+    NET_SESSION_CACHE.delete(token);
+    return null;
+  }
+  const result = { token: token, user: check.data.user };
+  NET_SESSION_CACHE.set(token, { user: result.user, expires: Date.now() + 20000 });
+  if (NET_SESSION_CACHE.size > 1500) NET_SESSION_CACHE.clear();
+  return result;
+}
+async function authMe() {
+  const session = await getNetSession(arguments[0]);
+  if (!session) return fail("AUTH_REQUIRED", "Войди в LEDERG NET.", 401, PORTAL_ORIGIN);
+  return json({ ok: true, user: session.user }, 200, corsHeaders(PORTAL_ORIGIN));
+}
+async function authBridge(request) {
+  const session = await getNetSession(request);
+  if (!session) return fail("AUTH_REQUIRED", "Войди в LEDERG NET.", 401, PORTAL_ORIGIN);
+  const result = await mailJson("/internal/net-auth/bridge", {
+    method: "GET",
+    headers: { "Authorization": "Bearer " + session.token, "Accept": "application/json" }
+  });
+  if (!result.response.ok || !result.data.token) return fail("MAIL_BRIDGE_ERROR", "Не удалось передать учётную запись в LEDERG MAIL.", 502, PORTAL_ORIGIN);
+  return json({ ok: true, token: result.data.token }, 200, corsHeaders(PORTAL_ORIGIN));
+}
+async function authLogout() {
+  NET_SESSION_CACHE.clear();
+  return json({ ok: true }, 200, Object.assign(corsHeaders(PORTAL_ORIGIN), { "Set-Cookie": netSetCookie("", true) }));
+}
+async function authRoute(request, url) {
+  if (url.pathname === "/api/auth/register" && request.method === "POST") return netRegister(request);
+  if (url.pathname === "/api/auth/login" && request.method === "POST") return netLogin(request);
+  if (url.pathname === "/api/auth/me" && request.method === "GET") return authMe(request);
+  if (url.pathname === "/api/auth/bridge-token" && request.method === "GET") return authBridge(request);
+  if (url.pathname === "/api/auth/logout" && request.method === "POST") return authLogout();
+  return fail("NOT_FOUND", "Auth API route not found.", 404, PORTAL_ORIGIN);
+}
+
 
 async function musicRoute(request, env, url) {
+  let session = null;
+  try { session = await getNetSession(request); }
+  catch (_) { return fail("AUTH_UPSTREAM", "Сервис учётных записей временно недоступен.", 503, PORTAL_ORIGIN); }
+  if (!session) return fail("AUTH_REQUIRED", "Войди в LEDERG NET, чтобы использовать LEDERG MUSIC.", 401, PORTAL_ORIGIN);
   const path = url.pathname;
+  const isAdmin = ["owner", "admin"].includes(String(session.user.role || "").toLowerCase());
+  if ((request.method === "POST" && path === "/api/music/upload") ||
+      (request.method === "DELETE" && path.startsWith("/api/music/tracks/"))) {
+    if (!isAdmin) return fail("ADMIN_REQUIRED", "Загрузка и удаление треков доступны только администраторам LEDERG.", 403, PORTAL_ORIGIN);
+  }
   if (request.method === "GET" && path === "/api/music/tracks") {
-    try {
-      const result = await listTracks(env);
-      return json(result, 200, corsHeaders(PORTAL_ORIGIN));
-    } catch (error) {
-      return fail("MUSIC_LIBRARY_ERROR", error.message, error.status === 404 ? 404 : 503, PORTAL_ORIGIN);
-    }
+    try { return json(await listTracks(env), 200, corsHeaders(PORTAL_ORIGIN)); }
+    catch (error) { return fail("MUSIC_LIBRARY_ERROR", error.message, error.status === 404 ? 404 : 503, PORTAL_ORIGIN); }
   }
   if (request.method === "POST" && path === "/api/music/upload") {
     try { return await uploadTrack(request, env); }
@@ -363,25 +450,31 @@ async function musicRoute(request, env, url) {
   return fail("NOT_FOUND", "Music API route not found.", 404, PORTAL_ORIGIN);
 }
 
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin") || "";
     if (request.method === "OPTIONS") {
-      if (origin !== PORTAL_ORIGIN) return new Response(null, { status: 403 });
+      if (!allowedOrigin(request)) return new Response(null, { status: 403 });
       return new Response(null, { status: 204, headers: corsHeaders(origin) });
     }
     if (url.pathname === "/health" && request.method === "GET") {
-      return json({ ok: true, service: "LEDERG CORE", version: "1.0.2", search: true, doh: true, music: true, githubMusicConfigured: Boolean(env.GITHUB_TOKEN), musicAdminConfigured: Boolean(env.MUSIC_ADMIN_KEY) }, 200, corsHeaders(origin));
+      return json({ ok: true, service: "LEDERG CORE", version: "2.0.0", search: true, doh: true, music: "github-contents", auth: "LEDERG MAIL shared identity" }, 200, corsHeaders(origin));
+    }
+    if (url.pathname.startsWith("/api/auth/")) {
+      if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "Auth API доступен только из LEDERG NET.", 403, origin);
+      try { return await authRoute(request, url); }
+      catch (error) { return fail("AUTH_UPSTREAM", "Не удалось выполнить запрос учётной записи.", 502, PORTAL_ORIGIN); }
     }
     if (url.pathname === "/dns-query") {
       try { return await doh(request); }
-      catch (error) { return fail("DOH_UPSTREAM", "DoH resolver temporarily unavailable.", 502, origin); }
+      catch (_) { return fail("DOH_UPSTREAM", "DoH resolver temporarily unavailable.", 502, origin); }
     }
     if (url.pathname === "/api/search" && request.method === "GET") {
       if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "Search доступен только из LEDERG NET.", 403, origin);
       try { return await search(request, env); }
-      catch (error) { return fail("SEARCH_ERROR", "Не удалось выполнить поиск.", 502, PORTAL_ORIGIN); }
+      catch (_) { return fail("SEARCH_ERROR", "Не удалось выполнить поиск.", 502, PORTAL_ORIGIN); }
     }
     if (url.pathname.startsWith("/api/music/")) {
       if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "Music API доступен только из LEDERG NET.", 403, origin);
