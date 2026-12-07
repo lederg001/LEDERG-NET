@@ -67,8 +67,11 @@
   function normalizeWorkspaceUrl(raw) {
     let value = String(raw || '').trim();
     if (!value) throw new Error('Введите адрес сайта.');
-    if (!/^https?:\\/\\//i.test(value)) value = 'https://' + value;
+    const lowerValue = value.toLowerCase();
+    const hasProtocol = lowerValue.startsWith('https://') || lowerValue.startsWith('http://');
+    if (!hasProtocol) value = 'https://' + value;
     const url = new URL(value);
+    if (url.hostname.toLowerCase() === location.hostname.toLowerCase()) throw new Error('Нельзя открыть сам LEDERG NET внутри себя.');
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.href.length > 2048) {
       throw new Error('Разрешены только обычные HTTP/HTTPS-адреса без логина и пароля в URL.');
     }
