@@ -54,6 +54,15 @@ test('music follows the repository default branch and reports a missing folder i
   assert.ok(!worker.includes('tracks: []'));
 });
 
+test('registration explains and validates LEDERG login and password requirements', () => {
+  assert.ok(html.includes('id="auth-rules"'));
+  assert.ok(app.includes("passwordField.setAttribute('minlength','10')"));
+  assert.ok(app.includes("confirmField.required = true"));
+  assert.ok(app.includes("const normalizedLogin = login.toLowerCase()"));
+  assert.ok(app.includes("password.length < 10 || password.length > 128"));
+  assert.ok(app.includes("!normalizedLogin.includes('..')"));
+});
+
 test('one LEDERG identity protects Mail and Music', () => {
   for (const id of ['auth-modal','auth-form','account-button','logout-button']) assert.ok(html.includes('id="'+id+'"'));
   assert.match(app, /\/api\/auth\/me/);
