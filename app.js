@@ -56,7 +56,7 @@
   $('account-button').addEventListener('click', () => openAuth('login'));
   $('logout-button').addEventListener('click', async () => {
     try { await api('/api/auth/logout', {method:'POST'}); } catch (_) {}
-    if ($('mail-frame').contentWindow) $('mail-frame').contentWindow.postMessage({type:'LEDERG_NET_LOGOUT'}, MAIL);
+    if ($('mail-frame').contentWindow) $('mail-frame').contentWindow.postMessage({type:'LEDERG_NET_LOGOUT'}, new URL(MAIL).origin);
     authUser = null;
     updateAccountUI();
     tracks = [];
@@ -193,7 +193,7 @@
     if (!authUser || !mailLoaded || !$('mail-frame').contentWindow) return;
     try {
       const data = await api('/api/auth/bridge-token', {headers:{Accept:'application/json'}});
-      $('mail-frame').contentWindow.postMessage({type:'LEDERG_NET_AUTH',token:data.token},MAIL);
+      $('mail-frame').contentWindow.postMessage({type:'LEDERG_NET_AUTH',token:data.token},new URL(MAIL).origin);
     } catch (_) {}
   }
   $('mail-frame').addEventListener('load', () => {
