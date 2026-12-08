@@ -20,6 +20,25 @@ function corsHeaders(origin) {
   };
 }
 
+function dohCorsHeaders(origin) {
+  const portal = origin === PORTAL_ORIGIN;
+  const headers = {
+    "Access-Control-Allow-Origin": portal ? PORTAL_ORIGIN : "*",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Accept, Content-Type",
+    "Access-Control-Expose-Headers": "Content-Type, Content-Length",
+    "Vary": "Origin",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer"
+  };
+  if (portal) headers["Access-Control-Allow-Credentials"] = "true";
+  return headers;
+}
+function dohFail(code, message, status, origin) {
+  return json({ ok: false, error: { code: code, message: message } }, status || 400, dohCorsHeaders(origin));
+}
+
 function json(data, status, headers) {
   return new Response(JSON.stringify(data), {
     status: status || 200,
@@ -133,8 +152,8 @@ function decodeBase64Url(value) {
 }
 
 async function doh(request) {
-  if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "DoH доступен только из LEDERG NET.", 403, request.headers.get("Origin"));
-  if (!rateLimit(request, "doh", 45, 60000)) return fail("RATE_LIMIT", "Превышен лимит DNS-запросов.", 429, PORTAL_ORIGIN);
+  const origin = request.headers.get("Origin") || "";
+  if (!rateLimit(request, "doh", 45, 60000)) return dohFail("RATE_LIMIT", "Превышен лимит DNS-запросов.", 429, origin);
   const url = new URL(request.url);
   const accept = request.headers.get("Accept") || "application/dns-message";
   let upstreamUrl = "https://cloudflare-dns.com/dns-query";
@@ -143,31 +162,31 @@ async function doh(request) {
   if (request.method === "GET") {
     if (url.searchParams.has("dns")) {
       const value = url.searchParams.get("dns");
-      if (value.length > 8192) return fail("DNS_QUERY_TOO_LARGE", "DNS-запрос слишком большой.", 413, PORTAL_ORIGIN);
+      if (value.length > 8192) return dohFail("DNS_QUERY_TOO_LARGE", "DNS-запрос слишком большой.", 413, origin);
       upstreamUrl += "?dns=" + encodeURIComponent(value);
     } else if (url.searchParams.has("name")) {
       const name = String(url.searchParams.get("name") || "").trim();
       const type = String(url.searchParams.get("type") || "A").toUpperCase();
       if (!/^[a-z0-9.-]{1,253}$/i.test(name) || !/^(A|AAAA|CNAME|MX|TXT|NS|SOA|CAA|HTTPS|SVCB)$/i.test(type)) {
-        return fail("INVALID_DNS_QUERY", "Некорректное DNS-имя или тип записи.", 400, PORTAL_ORIGIN);
+        return dohFail("INVALID_DNS_QUERY", "Некорректное DNS-имя или тип записи.", 400, origin);
       }
       upstreamUrl += "?name=" + encodeURIComponent(name) + "&type=" + encodeURIComponent(type);
       headers.set("Accept", "application/dns-json");
     } else {
-      return fail("MISSING_DNS_QUERY", "Передайте dns или name/type.", 400, PORTAL_ORIGIN);
+      return dohFail("MISSING_DNS_QUERY", "Передайте dns или name/type.", 400, origin);
     }
   } else if (request.method === "POST") {
     const contentType = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
-    if (contentType !== "application/dns-message") return fail("UNSUPPORTED_MEDIA_TYPE", "Для POST требуется application/dns-message.", 415, PORTAL_ORIGIN);
+    if (contentType !== "application/dns-message") return dohFail("UNSUPPORTED_MEDIA_TYPE", "Для POST требуется application/dns-message.", 415, origin);
     const body = await request.arrayBuffer();
-    if (body.byteLength < 12 || body.byteLength > 4096) return fail("INVALID_DNS_MESSAGE", "Некорректный размер DNS-сообщения.", 400, PORTAL_ORIGIN);
+    if (body.byteLength < 12 || body.byteLength > 4096) return dohFail("INVALID_DNS_MESSAGE", "Некорректный размер DNS-сообщения.", 400, origin);
     init.body = body;
     headers.set("Content-Type", "application/dns-message");
   } else {
-    return fail("METHOD_NOT_ALLOWED", "DoH поддерживает GET и POST.", 405, PORTAL_ORIGIN);
+    return dohFail("METHOD_NOT_ALLOWED", "DoH поддерживает GET и POST.", 405, origin);
   }
   const upstream = await fetch(upstreamUrl, init);
-  const responseHeaders = new Headers(corsHeaders(PORTAL_ORIGIN));
+  const responseHeaders = new Headers(dohCorsHeaders(origin));
   responseHeaders.set("Content-Type", upstream.headers.get("Content-Type") || "application/dns-message");
   responseHeaders.set("Cache-Control", "no-store");
   return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
@@ -455,6 +474,13 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin") || "";
+    if (url.pathname === "/dns-query" && request.method === "OPTIONS") {
+      const requestedMethod = request.headers.get("Access-Control-Request-Method");
+      if (requestedMethod && !["GET", "POST"].includes(requestedMethod.toUpperCase())) {
+        return new Response(null, { status: 405, headers: dohCorsHeaders(origin) });
+      }
+      return new Response(null, { status: 204, headers: dohCorsHeaders(origin) });
+    }
     if (request.method === "OPTIONS") {
       if (!allowedOrigin(request)) return new Response(null, { status: 403 });
       return new Response(null, { status: 204, headers: corsHeaders(origin) });
@@ -469,7 +495,7 @@ export default {
     }
     if (url.pathname === "/dns-query") {
       try { return await doh(request); }
-      catch (_) { return fail("DOH_UPSTREAM", "DoH resolver temporarily unavailable.", 502, origin); }
+      catch (_) { return dohFail("DOH_UPSTREAM", "DoH resolver temporarily unavailable.", 502, origin); }
     }
     if (url.pathname === "/api/search" && request.method === "GET") {
       if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "Search доступен только из LEDERG NET.", 403, origin);
