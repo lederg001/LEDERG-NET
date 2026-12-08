@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import core from '../workers/lederg-core.js';
 import { readFile } from 'node:fs/promises';
 
 const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
@@ -98,4 +99,65 @@ test('portal app and core worker have parsable JavaScript', () => {
   assert.match(worker, /export default/);
   assert.doesNotThrow(() => new Function(sw));
   assert.match(css, /--red:#f04467/);
+});
+
+
+test('DoH works for non-portal DNS clients without Origin', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    assert.equal(String(input), 'https://cloudflare-dns.com/dns-query?name=example.com&type=A');
+    return new Response(JSON.stringify({ Status: 0, Answer: [{ name: 'example.com', type: 1, data: '93.184.216.34' }] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/dns-json' }
+    });
+  };
+  try {
+    const request = new Request('https://lederg-core.lederg.workers.dev/dns-query?name=example.com&type=A', {
+      headers: { Accept: 'application/dns-json' }
+    });
+    const response = await core.fetch(request, {});
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Access-Control-Allow-Origin'), '*');
+    assert.equal(response.headers.get('Access-Control-Allow-Credentials'), null);
+    const data = await response.json();
+    assert.equal(data.Status, 0);
+    assert.equal(data.Answer[0].data, '93.184.216.34');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('DoH permits external DNS-message CORS preflight', async () => {
+  const request = new Request('https://lederg-core.lederg.workers.dev/dns-query', {
+    method: 'OPTIONS',
+    headers: {
+      Origin: 'https://resolver.example',
+      'Access-Control-Request-Method': 'POST',
+      'Access-Control-Request-Headers': 'content-type'
+    }
+  });
+  const response = await core.fetch(request, {});
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get('Access-Control-Allow-Origin'), '*');
+  assert.match(response.headers.get('Access-Control-Allow-Methods') || '', /POST/);
+  assert.match(response.headers.get('Access-Control-Allow-Headers') || '', /content-type/i);
+});
+
+test('DoH keeps credentialed CORS restricted to the LEDERG NET portal', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ Status: 0, Answer: [{ name: 'example.com', type: 1, data: '93.184.216.34' }] }), {
+    status: 200,
+    headers: { 'Content-Type': 'application/dns-json' }
+  });
+  try {
+    const request = new Request('https://lederg-core.lederg.workers.dev/dns-query?name=example.com&type=A', {
+      headers: { Origin: 'https://lederg-net.cc.cd', Accept: 'application/dns-json' }
+    });
+    const response = await core.fetch(request, {});
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Access-Control-Allow-Origin'), 'https://lederg-net.cc.cd');
+    assert.equal(response.headers.get('Access-Control-Allow-Credentials'), 'true');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
