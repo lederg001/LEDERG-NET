@@ -439,6 +439,34 @@ async function authRoute(request, url) {
 }
 
 
+async function adminRoute(request, url) {
+  const session = await getNetSession(request);
+  if (!session) return fail("AUTH_REQUIRED", "Войди в LEDERG NET.", 401, PORTAL_ORIGIN);
+  const adminPath = url.pathname.slice("/api/admin".length);
+  if (!/^\/[a-zA-Z0-9_\-/]*$/.test(adminPath)) return fail("INVALID_ADMIN_PATH", "Некорректный адрес панели.", 400, PORTAL_ORIGIN);
+  if (!["GET", "POST", "DELETE"].includes(request.method)) return fail("METHOD_NOT_ALLOWED", "Метод не поддерживается.", 405, PORTAL_ORIGIN);
+  const headers = new Headers({
+    "Authorization": "Bearer " + session.token,
+    "Accept": "application/json"
+  });
+  let body;
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    body = await request.arrayBuffer();
+    if (body.byteLength > 128 * 1024) return fail("ADMIN_PAYLOAD_TOO_LARGE", "Слишком большой запрос панели.", 413, PORTAL_ORIGIN);
+    const contentType = request.headers.get("Content-Type");
+    if (contentType) headers.set("Content-Type", contentType);
+  }
+  const upstream = await fetch(MAIL_ORIGIN + "/internal/net-admin" + adminPath + url.search, {
+    method: request.method,
+    headers: headers,
+    body: body
+  });
+  const responseHeaders = new Headers(corsHeaders(PORTAL_ORIGIN));
+  responseHeaders.set("Content-Type", upstream.headers.get("Content-Type") || "application/json; charset=utf-8");
+  responseHeaders.set("Cache-Control", "no-store");
+  return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
+}
+
 async function musicRoute(request, env, url) {
   let session = null;
   try { session = await getNetSession(request); }
@@ -501,6 +529,11 @@ export default {
       if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "Search доступен только из LEDERG NET.", 403, origin);
       try { return await search(request, env); }
       catch (_) { return fail("SEARCH_ERROR", "Не удалось выполнить поиск.", 502, PORTAL_ORIGIN); }
+    }
+    if (url.pathname.startsWith("/api/admin/")) {
+      if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "Admin API доступен только из LEDERG NET.", 403, origin);
+      try { return await adminRoute(request, url); }
+      catch (_) { return fail("ADMIN_UPSTREAM", "Панель администрирования временно недоступна.", 503, PORTAL_ORIGIN); }
     }
     if (url.pathname.startsWith("/api/music/")) {
       if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "Music API доступен только из LEDERG NET.", 403, origin);
