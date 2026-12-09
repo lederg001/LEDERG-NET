@@ -509,7 +509,7 @@
   async function loadAdminModels() {
     try {
       const data = await adminApi('ai/models');
-      const models = data.models || [];
+      const models = (data.models || []).filter(model => model && typeof model.id === 'string' && model.id !== '@cf/qwen/qwen3.8-27b');
       if (models.length) {
         const selected = $('admin-ai-model').value;
         $('admin-ai-model').innerHTML = models.map(model => '<option value="'+escapeHtml(model.id)+'">'+escapeHtml(model.name||model.id)+'</option>').join('');
