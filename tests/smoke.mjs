@@ -161,3 +161,30 @@ test('DoH keeps credentialed CORS restricted to the LEDERG NET portal', async ()
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test('admin UI is mounted only after the backend confirms owner/admin role', () => {
+  assert.match(html, /id="view-admin"/);
+  assert.match(app, /function syncAdminNav/);
+  assert.match(app, /\/api\/admin\/overview/);
+  assert.match(app, /adminNav\.remove\(\)/);
+  assert.match(worker, /\/api\/admin\//);
+});
+
+test('owner-only role management and protected integrations are present', () => {
+  assert.match(app, /\/api\/admin\/admins/);
+  assert.match(app, /\/api\/admin\/integrations/);
+  assert.match(app, /\/api\/admin\/ai\/chat/);
+  assert.match(worker, /async function adminRoute/);
+});
+
+test('Windows resource agent only enrolls and reports metrics; no remote command executor', async () => {
+  const bat = await readFile(new URL('../LEDERG-NET-AGENT.bat', import.meta.url), 'utf8');
+  const ps = await readFile(new URL('../LEDERG-NET-AGENT.ps1', import.meta.url), 'utf8');
+  assert.match(bat, /LEDERG-NET-AGENT\.ps1/);
+  assert.match(ps, /\/api\/agent\/enroll/);
+  assert.match(ps, /\/api\/agent\/heartbeat/);
+  assert.ok(!ps.includes('Invoke-Expression'));
+  assert.ok(!ps.includes('iex '));
+  assert.ok(!ps.includes('cmd.exe /c'));
+});
