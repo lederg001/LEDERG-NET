@@ -65,7 +65,7 @@ if (-not $AgentToken) {
     $auto = Read-Host 'Добавить запуск агента при входе в Windows? (Y/N)'
     if ($auto -match '^(Y|YES|Д|ДА)$') {
       $scriptPath = Join-Path $StateDir 'LEDERG-NET-AGENT.ps1'
-      if (-not (Test-Path $scriptPath)) { Copy-Item -Force $PSCommandPath $scriptPath }
+      if ([IO.Path]::GetFullPath($PSCommandPath) -ne [IO.Path]::GetFullPath($scriptPath)) { Copy-Item -Force $PSCommandPath $scriptPath }
       $action = 'powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $scriptPath + '" -Background'
       & schtasks.exe /Create /SC ONLOGON /TN $TaskName /TR $action /F | Out-Null
       Write-Host 'Автозапуск текущего пользователя зарегистрирован.' -ForegroundColor Green
