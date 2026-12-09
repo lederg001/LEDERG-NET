@@ -178,6 +178,11 @@ test('owner-only role management and protected integrations are present', () => 
   assert.match(worker, /async function adminRoute/);
 });
 
+test('admin panel labels Windows node data as telemetry until compute dispatch exists', () => {
+  assert.match(html, /пока передают только телеметрию CPU\/RAM\/GPU/);
+  assert.match(html, /мониторинг, а не как уже доступная вычислительная мощность/);
+});
+
 test('Windows resource agent only enrolls and reports metrics; no remote command executor', async () => {
   const bat = await readFile(new URL('../LEDERG-NET-AGENT.bat', import.meta.url), 'utf8');
   const ps = await readFile(new URL('../LEDERG-NET-AGENT.ps1', import.meta.url), 'utf8');
