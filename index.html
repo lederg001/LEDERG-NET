@@ -78,11 +78,11 @@
             <article class="admin-stat"><small>АКТИВНЫЕ СЕССИИ</small><b id="admin-stat-sessions">—</b><span>Незавершённые входы</span></article>
             <article class="admin-stat"><small>API ПОДКЛЮЧЕНИЯ</small><b id="admin-stat-integrations">—</b><span>Проверенные интеграции</span></article>
             <article class="admin-stat"><small>ONLINE NODES</small><b id="admin-stat-nodes">—</b><span>Подключённые Windows-узлы</span></article>
-            <article class="admin-stat"><small>RAM В ПУЛЕ</small><b id="admin-stat-ram">—</b><span>Доступная память узлов</span></article>
+            <article class="admin-stat"><small>FREE RAM · METRICS</small><b id="admin-stat-ram">—</b><span>Доступная память узлов</span></article>
           </div>
           <div class="admin-two-col">
             <article class="admin-card"><div class="admin-card-head"><div><small>CORE STATUS</small><h3>СИСТЕМНЫЕ МОДУЛИ</h3></div><span class="admin-live-dot">● LIVE</span></div><div id="admin-service-status" class="admin-service-list"><p class="admin-muted">Загрузка состояния…</p></div></article>
-            <article class="admin-card"><div class="admin-card-head"><div><small>RESOURCE ORCHESTRATOR</small><h3>РАСПРЕДЕЛЕНИЕ МОЩНОСТИ</h3></div></div><p class="admin-muted">AI-запросы распределяются между активными Cloudflare Workers AI подключениями по принципу наименее недавно использованного ресурса. GitHub API используется отдельно для репозиториев и автоматизации.</p><div id="admin-orchestrator-status" class="admin-callout">Проверяем пул ресурсов…</div></article>
+            <article class="admin-card"><div class="admin-card-head"><div><small>RESOURCE ORCHESTRATOR</small><h3>РАСПРЕДЕЛЕНИЕ МОЩНОСТИ</h3></div></div><p class="admin-muted">AI-запросы уже распределяются между активными Cloudflare Workers AI подключениями по принципу наименее недавно использованного ресурса. GitHub API используется для доступных репозиториев и автоматизации. Windows-узлы пока передают только телеметрию CPU/RAM/GPU и наличие Ollama: запуск вычислительных заданий на них ещё не включён.</p><div id="admin-orchestrator-status" class="admin-callout">Проверяем пул ресурсов…</div></article>
           </div>
         </section>
 
@@ -129,7 +129,7 @@
           <div class="admin-section-head"><div><small>EDGE COMPUTE POOL</small><h2>WINDOWS RESOURCE NODES</h2></div><button id="admin-create-pair" class="admin-primary-button" type="button">＋ ПОДКЛЮЧИТЬ УСТРОЙСТВО</button></div>
           <article class="admin-card admin-pair-card" id="admin-pair-card" hidden><div class="admin-card-head"><div><small>ONE-TIME ENROLLMENT</small><h3>КОД ПОДКЛЮЧЕНИЯ</h3></div><span class="admin-role-pill">ДЕЙСТВУЕТ 15 МИНУТ</span></div><div id="admin-pair-code" class="admin-pair-code">—</div><p class="admin-muted">Скачай BAT и запусти на Windows-устройстве. Код вводится локально и используется один раз.</p><div class="admin-download-row"><a href="./LEDERG-NET-AGENT.bat" download>СКАЧАТЬ BAT-УСТАНОВЩИК</a><a href="./LEDERG-NET-AGENT.ps1" download>СКАЧАТЬ POWERSHELL AGENT</a></div></article>
           <article class="admin-card"><div class="admin-card-head"><div><small>CONNECTED DEVICES</small><h3>ПОДКЛЮЧЁННЫЕ УЗЛЫ</h3></div><span id="admin-node-count" class="admin-muted">0</span></div><div id="admin-agents-list" class="admin-node-list"><p class="admin-muted">Пока нет подключённых устройств.</p></div></article>
-          <article class="admin-card"><div class="admin-card-head"><div><small>SECURITY MODEL</small><h3>БЕЗОПАСНОСТЬ WINDOWS AGENT</h3></div></div><p class="admin-muted">Агент регистрирует устройство, сообщает CPU/RAM/GPU и периодически отправляет heartbeat. Он не принимает произвольные shell-команды, PowerShell-скрипты или исполняемые файлы от сервера. Подключение устройства само по себе не даёт ему доступ к пользовательским данным.</p></article>
+          <article class="admin-card"><div class="admin-card-head"><div><small>SECURITY MODEL</small><h3>БЕЗОПАСНОСТЬ WINDOWS AGENT</h3></div></div><p class="admin-muted">Текущий агент регистрирует устройство, сообщает CPU/RAM/GPU, обнаружение Ollama и периодически отправляет heartbeat. Эти показатели отображаются в панели как мониторинг, а не как уже доступная вычислительная мощность. Агент не принимает произвольные shell-команды, PowerShell-скрипты или исполняемые файлы от сервера.</p></article>
         </section>
 
         <section class="admin-panel" data-admin-panel="audit" hidden>
