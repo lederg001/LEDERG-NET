@@ -43,7 +43,7 @@ jobs:
           test -s workers/lederg-core.js
           grep -Fx 'lederg-net.cc.cd' CNAME
           mkdir -p public
-          cp index.html styles.css app.js manifest.webmanifest favicon.svg 404.html CNAME sw.js public/
+          cp index.html styles.css app.js manifest.webmanifest favicon.svg 404.html CNAME sw.js LEDERG-NET-AGENT.bat LEDERG-NET-AGENT.ps1 public/
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4
