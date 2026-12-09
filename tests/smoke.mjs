@@ -90,7 +90,7 @@ test('secrets never appear in the browser bundle', () => {
 test('PWA shell cache is refreshed and no external apps are cached', () => {
   assert.equal(manifest.name, 'LEDERG NET');
   assert.equal(manifest.start_url, './');
-  assert.match(sw, /lederg-net-shell-v5/);
+  assert.match(sw, /lederg-net-shell-v6/);
   assert.match(sw, /new URL\(request.url\)\.origin !== self.location.origin/);
 });
 test('portal app and core worker have parsable JavaScript', () => {
@@ -166,15 +166,15 @@ test('DoH keeps credentialed CORS restricted to the LEDERG NET portal', async ()
 test('admin UI is mounted only after the backend confirms owner/admin role', () => {
   assert.match(html, /id="view-admin"/);
   assert.match(app, /function syncAdminNav/);
-  assert.match(app, /\/api\/admin\/overview/);
+  assert.match(app, /adminApi\('overview'\)/);
   assert.match(app, /adminNav\.remove\(\)/);
   assert.match(worker, /\/api\/admin\//);
 });
 
 test('owner-only role management and protected integrations are present', () => {
-  assert.match(app, /\/api\/admin\/admins/);
-  assert.match(app, /\/api\/admin\/integrations/);
-  assert.match(app, /\/api\/admin\/ai\/chat/);
+  assert.match(app, /adminApi\('admins'/);
+  assert.match(app, /adminApi\('integrations'/);
+  assert.match(app, /adminApi\('ai\/chat'/);
   assert.match(worker, /async function adminRoute/);
 });
 
