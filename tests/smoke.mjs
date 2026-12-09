@@ -178,6 +178,10 @@ test('owner-only role management and protected integrations are present', () => 
   assert.match(worker, /async function adminRoute/);
 });
 
+test('LEDERG NEIRO does not offer unverified fallback model IDs', () => {
+  assert.ok(app.includes("model.id !== '@cf/qwen/qwen3.8-27b'"));
+});
+
 test('admin panel labels Windows node data as telemetry until compute dispatch exists', () => {
   assert.match(html, /пока передают только телеметрию CPU\/RAM\/GPU/);
   assert.match(html, /мониторинг, а не как уже доступная вычислительная мощность/);
