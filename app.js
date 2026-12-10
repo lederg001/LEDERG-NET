@@ -96,6 +96,8 @@
     try { await api('/api/auth/logout', {method:'POST'}); } catch (_) {}
     if ($('mail-frame').contentWindow) $('mail-frame').contentWindow.postMessage({type:'LEDERG_NET_LOGOUT'}, new URL(MAIL).origin);
     authUser = null;
+    neiroHistory = [];
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
     updateAccountUI();
     tracks = [];
     $('audio-player').pause();
@@ -605,6 +607,143 @@
   $('admin-ai-input').addEventListener('keydown',event => {
     if (event.key==='Enter' && !event.shiftKey) { event.preventDefault(); $('admin-ai-form').requestSubmit(); }
   });
+
+
+  let neiroHistory = [];
+  let neiroBusy = false;
+  let neiroRecognition = null;
+  let neiroVoiceMode = false;
+
+  function neiroStatus(message, error=false) {
+    const node = $('neiro-status');
+    if (!node) return;
+    node.textContent = message;
+    node.classList.toggle('error', Boolean(error));
+  }
+  function addNeiroMessage(role, content) {
+    const node = document.createElement('div');
+    node.className = 'neiro-message ' + role;
+    node.textContent = String(content || '');
+    $('neiro-messages').appendChild(node);
+    $('neiro-messages').scrollTop = $('neiro-messages').scrollHeight;
+  }
+  function resetNeiroConversation() {
+    neiroHistory = [];
+    $('neiro-messages').innerHTML = '<div class="neiro-welcome"><b>Привет. Я LEDERG NEIRO.</b><p>Задай вопрос или начни голосовой разговор.</p></div>';
+    neiroStatus('История диалога очищена.');
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+  }
+  function speakNeiro(text) {
+    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(String(text || ''));
+    const voiceLocale = lang === 'uk' ? 'uk' : lang === 'en' ? 'en' : 'ru';
+    utterance.lang = lang === 'uk' ? 'uk-UA' : lang === 'en' ? 'en-US' : 'ru-RU';
+    const voice = window.speechSynthesis.getVoices().find(item => String(item.lang || '').toLowerCase().startsWith(voiceLocale));
+    if (voice) utterance.voice = voice;
+    utterance.rate = 1;
+    utterance.pitch = 1;
+    window.speechSynthesis.speak(utterance);
+  }
+  async function sendNeiroMessage(rawText) {
+    const message = String(rawText || '').trim().slice(0, 6000);
+    if (!message || neiroBusy) return;
+    if (!authUser) {
+      neiroStatus('Сначала войди в единую учётную запись LEDERG NET.', true);
+      openAuth('login');
+      return;
+    }
+    neiroBusy = true;
+    $('neiro-send').disabled = true;
+    $('neiro-voice').disabled = true;
+    neiroHistory.push({ role: 'user', content: message });
+    neiroHistory = neiroHistory.slice(-12);
+    addNeiroMessage('user', message);
+    neiroStatus('LEDERG NEIRO думает…');
+    try {
+      const data = await api('/api/neiro/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ history: neiroHistory })
+      });
+      const answer = String(data.answer || '').trim();
+      if (!answer) throw new Error('NEIRO вернула пустой ответ.');
+      neiroHistory.push({ role: 'assistant', content: answer });
+      neiroHistory = neiroHistory.slice(-12);
+      addNeiroMessage('assistant', answer);
+      neiroStatus((data.model || 'Workers AI') + ' · узел ' + (data.node || 'LEDERG'));
+      if (neiroVoiceMode) speakNeiro(answer);
+    } catch (error) {
+      neiroHistory.pop();
+      neiroStatus(error.message || 'Не удалось связаться с LEDERG NEIRO.', true);
+    } finally {
+      neiroBusy = false;
+      $('neiro-send').disabled = false;
+      $('neiro-voice').disabled = false;
+      $('neiro-input').focus({ preventScroll: true });
+    }
+  }
+  function startNeiroVoice() {
+    if (!authUser) {
+      neiroStatus('Для голосового общения войди в LEDERG NET.', true);
+      openAuth('login');
+      return;
+    }
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Recognition) {
+      neiroStatus('Этот браузер не поддерживает распознавание речи. Используй текстовый ввод.', true);
+      return;
+    }
+    if (neiroRecognition) {
+      try { neiroRecognition.stop(); } catch (_) {}
+      return;
+    }
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    neiroVoiceMode = true;
+    const recognition = new Recognition();
+    recognition.lang = lang === 'uk' ? 'uk-UA' : lang === 'en' ? 'en-US' : 'ru-RU';
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.onstart = () => {
+      $('neiro-voice').classList.add('listening');
+      $('neiro-voice').setAttribute('aria-pressed', 'true');
+      neiroStatus('Слушаю. Говори…');
+    };
+    recognition.onresult = event => {
+      const transcript = event.results && event.results[0] && event.results[0][0] ? event.results[0][0].transcript : '';
+      if (transcript) sendNeiroMessage(transcript);
+      else neiroStatus('Не удалось распознать речь. Попробуй ещё раз.', true);
+    };
+    recognition.onerror = event => neiroStatus('Ошибка микрофона: ' + String(event.error || 'unknown'), true);
+    recognition.onend = () => {
+      neiroRecognition = null;
+      $('neiro-voice').classList.remove('listening');
+      $('neiro-voice').setAttribute('aria-pressed', 'false');
+    };
+    neiroRecognition = recognition;
+    try { recognition.start(); }
+    catch (error) {
+      neiroRecognition = null;
+      neiroStatus('Не удалось включить микрофон: ' + error.message, true);
+    }
+  }
+  $('neiro-fab').addEventListener('click', () => {
+    $('neiro-panel').hidden = !$('neiro-panel').hidden;
+    if (!$('neiro-panel').hidden) {
+      if (!authUser) neiroStatus('Войди в LEDERG NET, чтобы начать общение.', true);
+      $('neiro-input').focus({ preventScroll: true });
+    }
+  });
+  $('neiro-close').addEventListener('click', () => { $('neiro-panel').hidden = true; });
+  $('neiro-clear').addEventListener('click', resetNeiroConversation);
+  $('neiro-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const value = $('neiro-input').value;
+    $('neiro-input').value = '';
+    sendNeiroMessage(value);
+  });
+  $('neiro-voice').addEventListener('click', startNeiroVoice);
 
   function updateOnline() {
     $('online-state').textContent = navigator.onLine ? t('online') : t('offline');
