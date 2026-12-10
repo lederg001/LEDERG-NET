@@ -36,6 +36,7 @@
           <p>Найди нужное. Оставайся внутри своей сети.</p>
           <form class="search-box" id="search-form"><span>⌕</span><input id="search-input" type="search" autocomplete="off" placeholder="Что будем искать?" aria-label="Поисковый запрос" required><button id="search-button" type="submit">ИСКАТЬ</button></form>
           <div class="search-meta"><span><i class="pulse" id="doh-dot"></i><b>LEDERG DoH</b><small id="doh-state">ПРОВЕРКА DNS</small></span><span>Результаты — прямо в LEDERG NET</span></div>
+          <a class="ru-connector" href="./LEDERG-NET-RU.bat" download>↓ ПОДКЛЮЧИТЬ В РФ · BAT</a>
         </div>
         <section class="search-results" aria-live="polite"><div class="results-status" id="search-status">Введи запрос, чтобы начать поиск.</div><div class="result-list" id="result-list"></div></section>
       </section>
@@ -164,5 +165,31 @@
   </section>
 </div>
 <script src="./app.js" defer></script>
+
+<div class="neiro-widget">
+  <button id="neiro-fab" class="neiro-fab" type="button" aria-label="Открыть LEDERG NEIRO">
+    <span class="neiro-fab-orbit"></span><b>AI</b><small>NEIRO</small>
+  </button>
+  <section id="neiro-panel" class="neiro-panel" aria-label="LEDERG NEIRO" hidden>
+    <header class="neiro-header">
+      <div><small>LEDERG INTELLIGENCE</small><b>LEDERG <em>NEIRO</em></b></div>
+      <div class="neiro-header-actions">
+        <button id="neiro-clear" type="button" aria-label="Очистить диалог">↻</button>
+        <button id="neiro-close" type="button" aria-label="Закрыть">×</button>
+      </div>
+    </header>
+    <div id="neiro-messages" class="neiro-messages" aria-live="polite">
+      <div class="neiro-welcome"><b>Привет. Я LEDERG NEIRO.</b><p>Задай вопрос или начни голосовой разговор.</p></div>
+    </div>
+    <div class="neiro-controls">
+      <button id="neiro-voice" class="neiro-voice" type="button" aria-label="Начать голосовой разговор" aria-pressed="false"><span>🎙</span></button>
+      <form id="neiro-form" class="neiro-form">
+        <input id="neiro-input" type="text" maxlength="6000" autocomplete="off" placeholder="Напиши сообщение…" aria-label="Сообщение для LEDERG NEIRO">
+        <button id="neiro-send" type="submit" aria-label="Отправить">➤</button>
+      </form>
+    </div>
+    <div id="neiro-status" class="neiro-status">Голосовой ввод и озвучивание используют возможности браузера.</div>
+  </section>
+</div>
 </body>
 </html>
