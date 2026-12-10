@@ -207,6 +207,8 @@ test('LEDERG NEIRO is available to regular signed-in users with voice controls',
   assert.match(worker, /\/internal\/net-auth\/verify/);
   assert.equal((worker.match(/lederg-neiro-edge\./g) || []).length, 9);
   assert.match(css, /\.neiro-fab/);
+  assert.ok(html.includes('id="neiro-nodes-state"'));
+  assert.match(app, /\/api\/neiro\/health/);
 });
 
 test('LEDERG NEIRO chat authenticates through the shared NET session and reaches an AI node', async () => {
@@ -275,10 +277,11 @@ test('Russia BAT configures per-domain direct-first HTTP proxy fallback only for
 test('publishes the Russia fallback launcher and limits proxy routing to LEDERG hosts', async () => {
   const bat = await readFile(new URL('../LEDERG-NET-RU.bat', import.meta.url), 'utf8');
   const workflow = await readFile(new URL('../.github/workflows/deploy-pages.yml', import.meta.url), 'utf8');
-  assert.match(bat, /176\\.111\\.37\\.5:39811/);
+  assert.match(bat, /176\.111\.37\.5:39811/);
   assert.match(bat, /DIRECT; PROXY %PROXY%/);
   for (const host of ['lederg-net.cc.cd','ledmail.cc.cd','lederg-core.lederg.workers.dev']) assert.ok(bat.includes(host));
   assert.match(bat, /return "DIRECT"/);
   assert.match(bat, /goto disable/);
-  assert.match(workflow, /LEDERG-NET-RU\\.bat/);\n  assert.ok(html.includes('class="ru-connect-link"'));
+  assert.match(workflow, /LEDERG-NET-RU\.bat/);
+  assert.ok(html.includes('class="ru-connect-link"'));
 });
