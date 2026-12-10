@@ -846,6 +846,10 @@
     }
     if (window.speechSynthesis) window.speechSynthesis.cancel();
     neiroVoiceMode = true;
+    if (lang === 'uk' && (window.SpeechRecognition || window.webkitSpeechRecognition)) {
+      startNeiroBrowserSpeech();
+      return;
+    }
     if (window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
       startNeiroRecorder().then(started => { if (!started) startNeiroBrowserSpeech(); });
       return;
