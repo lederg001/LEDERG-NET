@@ -17,6 +17,7 @@ const NEIRO_NODES = [
   { name: "dns7", url: "https://lederg-neiro-edge.ledergdns7.workers.dev" },
   { name: "dns8", url: "https://lederg-neiro-edge.ledergdns8.workers.dev" }
 ];
+const NEIRO_STT_MODEL = "@cf/deepgram/nova-3";
 let NEIRO_NEXT_NODE = 0;
 
 
@@ -511,7 +512,7 @@ async function neiroRoute(request, url) {
         return { name: node.name, online: false, model: null };
       }
     }));
-    return json({ ok: true, online: nodes.filter(node => node.online).length, total: nodes.length, nodes: nodes }, 200, corsHeaders(PORTAL_ORIGIN));
+    return json({ ok: true, online: nodes.filter(node => node.online).length, total: nodes.length, sttModel: NEIRO_STT_MODEL, nodes: nodes }, 200, corsHeaders(PORTAL_ORIGIN));
   }
 
 
