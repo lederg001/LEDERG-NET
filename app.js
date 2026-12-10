@@ -620,6 +620,28 @@
     node.textContent = message;
     node.classList.toggle('error', Boolean(error));
   }
+  async function checkNeiroHealth() {
+    const state = $('neiro-nodes-state');
+    if (!state) return;
+    if (!authUser) {
+      state.textContent = 'AI NODES · ВОЙДИ В LEDERG NET';
+      state.classList.remove('online', 'degraded');
+      return;
+    }
+    state.textContent = 'AI NODES · ПРОВЕРКА';
+    state.classList.remove('online', 'degraded');
+    try {
+      const data = await api('/api/neiro/health', { headers: { Accept: 'application/json' } });
+      const online = Number(data.online || 0);
+      const total = Number(data.total || 0);
+      state.textContent = 'AI NODES · ' + online + '/' + total + ' ONLINE';
+      state.classList.toggle('online', total > 0 && online === total);
+      state.classList.toggle('degraded', online < total);
+    } catch (_) {
+      state.textContent = 'AI NODES · НЕДОСТУПНЫ';
+      state.classList.add('degraded');
+    }
+  }
   function addNeiroMessage(role, content) {
     const node = document.createElement('div');
     node.className = 'neiro-message ' + role;
