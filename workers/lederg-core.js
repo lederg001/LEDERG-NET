@@ -514,6 +514,48 @@ async function neiroRoute(request, url) {
     return json({ ok: true, online: nodes.filter(node => node.online).length, total: nodes.length, nodes: nodes }, 200, corsHeaders(PORTAL_ORIGIN));
   }
 
+
+  if (url.pathname === "/api/neiro/transcribe" && request.method === "POST") {
+    if (!rateLimit(request, "neiro-stt:" + String(session.user.login || session.user.chat_id || "user"), 20, 60000)) {
+      return fail("NEIRO_RATE_LIMIT", "Слишком много голосовых запросов. Подожди немного.", 429, PORTAL_ORIGIN);
+    }
+    const mime = String(request.headers.get("Content-Type") || "audio/webm").split(";")[0].trim().toLowerCase();
+    if (!["audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav", "audio/x-wav", "audio/flac"].includes(mime)) {
+      return fail("NEIRO_AUDIO_TYPE", "Формат аудио не поддерживается.", 415, PORTAL_ORIGIN);
+    }
+    let audio;
+    try { audio = await request.arrayBuffer(); }
+    catch (_) { return fail("NEIRO_AUDIO_INVALID", "Не удалось прочитать аудиозапись.", 400, PORTAL_ORIGIN); }
+    if (audio.byteLength < 1200 || audio.byteLength > 5 * 1024 * 1024) {
+      return fail("NEIRO_AUDIO_SIZE", "Аудиозапись должна быть короче и занимать не более 5 МБ.", 413, PORTAL_ORIGIN);
+    }
+    let language = String(url.searchParams.get("lang") || "multi").toLowerCase();
+    if (language === "uk" || !["en", "ru", "es", "fr", "de", "hi", "pt", "ja", "it", "nl", "multi"].includes(language)) language = "multi";
+    const start = NEIRO_NEXT_NODE % NEIRO_NODES.length;
+    NEIRO_NEXT_NODE = (NEIRO_NEXT_NODE + 1) % NEIRO_NODES.length;
+    for (let offset = 0; offset < NEIRO_NODES.length; offset += 1) {
+      const node = NEIRO_NODES[(start + offset) % NEIRO_NODES.length];
+      try {
+        const upstream = await fetch(node.url + "/v1/transcribe?lang=" + encodeURIComponent(language), {
+          method: "POST",
+          headers: {
+            "Authorization": "Bearer " + session.token,
+            "Content-Type": mime,
+            "Accept": "application/json"
+          },
+          body: audio,
+          cf: { cacheTtl: 0 }
+        });
+        let data = {};
+        try { data = await upstream.json(); } catch (_) {}
+        if (upstream.ok && data.ok === true && typeof data.transcript === "string" && data.transcript.trim()) {
+          return json({ ok: true, transcript: data.transcript, language: data.language || language, node: node.name }, 200, corsHeaders(PORTAL_ORIGIN));
+        }
+      } catch (_) {}
+    }
+    return fail("NEIRO_TRANSCRIPTION_UNAVAILABLE", "Не удалось распознать речь. Попробуй ещё раз или напиши сообщение.", 503, PORTAL_ORIGIN);
+  }
+
   if (url.pathname !== "/api/neiro/chat" || request.method !== "POST") {
     return fail("NOT_FOUND", "LEDERG NEIRO route not found.", 404, PORTAL_ORIGIN);
   }
