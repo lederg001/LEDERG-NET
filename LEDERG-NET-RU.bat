@@ -37,22 +37,26 @@ if exist "%STATE%" (
 if not "%LAST_ROUTE%"=="" echo [INFO] Предыдущий маршрут: %LAST_ROUTE%
 
 echo.
-echo Проверяем прямой доступ к LEDERG CORE...
+echo Проверяем прямой доступ к LEDERG NET и CORE...
+set "DIRECT_OK=1"
+curl.exe -fsS -L --connect-timeout 4 --max-time 8 -o NUL "https://lederg-net.cc.cd/"
+if errorlevel 1 set "DIRECT_OK=0"
 curl.exe -fsS -L --connect-timeout 4 --max-time 8 -o NUL "https://lederg-core.lederg.workers.dev/health"
-if errorlevel 1 (
-  set "DIRECT_OK=0"
-  echo [WARN] Прямой маршрут недоступен. Проверяем HTTP-прокси...
+if errorlevel 1 set "DIRECT_OK=0"
+if "%DIRECT_OK%"=="0" (
+  echo [WARN] Один из прямых маршрутов недоступен. Проверяем прокси для обоих адресов...
+  set "PROXY_OK=1"
+  curl.exe --proxy "http://%PROXY%" -fsS -L --connect-timeout 5 --max-time 12 -o NUL "https://lederg-net.cc.cd/"
+  if errorlevel 1 set "PROXY_OK=0"
   curl.exe --proxy "http://%PROXY%" -fsS -L --connect-timeout 5 --max-time 12 -o NUL "https://lederg-core.lederg.workers.dev/health"
-  if errorlevel 1 (
-    set "PROXY_OK=0"
-    echo [WARN] Прокси тоже не ответил. Сохраняем резервный порядок PROXY - DIRECT.
+  if errorlevel 1 set "PROXY_OK=0"
+  if "%PROXY_OK%"=="1" (
+    echo [OK] Оба адреса LEDERG доступны через прокси.
   ) else (
-    set "PROXY_OK=1"
-    echo [OK] Прокси доступен.
+    echo [WARN] Прокси не прошёл обе проверки. Маршрут сохранён с резервом DIRECT.
   )
 ) else (
-  set "DIRECT_OK=1"
-  echo [OK] Прямой маршрут работает.
+  echo [OK] Прямой доступ к LEDERG NET и CORE работает.
 )
 
 if "%DIRECT_OK%"=="1" (
