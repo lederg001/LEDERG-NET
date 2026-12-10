@@ -28,6 +28,7 @@ jobs:
           node --check sw.js
           node --check workers/lederg-core.js
           node --test tests/smoke.mjs
+          node --check workers/lederg-neiro-edge.mjs
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
