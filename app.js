@@ -613,6 +613,10 @@
   let neiroBusy = false;
   let neiroRecognition = null;
   let neiroVoiceMode = false;
+  let neiroRecorder = null;
+  let neiroStream = null;
+  let neiroChunks = [];
+  let neiroRecordTimer = null;
 
   function neiroStatus(message, error=false) {
     const node = $('neiro-status');
@@ -705,23 +709,85 @@
       $('neiro-input').focus({ preventScroll: true });
     }
   }
-  function startNeiroVoice() {
-    if (!authUser) {
-      neiroStatus('Для голосового общения войди в LEDERG NET.', true);
-      openAuth('login');
-      return;
+
+  async function uploadNeiroAudio(blob) {
+    neiroStatus('Распознаю речь через LEDERG NEIRO…');
+    try {
+      const language = lang === 'en' ? 'en' : lang === 'uk' ? 'multi' : 'ru';
+      const data = await api('/api/neiro/transcribe?lang=' + language, {
+        method: 'POST',
+        headers: { 'Content-Type': blob.type || 'audio/webm', 'Accept': 'application/json' },
+        body: blob
+      });
+      const transcript = String(data.transcript || '').trim();
+      if (!transcript) throw new Error('Не удалось распознать речь. Попробуй ещё раз.');
+      await sendNeiroMessage(transcript);
+    } catch (error) {
+      neiroStatus(error.message || 'Ошибка распознавания речи.', true);
     }
+  }
+  async function startNeiroRecorder() {
+    if (neiroRecorder && neiroRecorder.state === 'recording') {
+      if (neiroRecordTimer) clearTimeout(neiroRecordTimer);
+      neiroRecordTimer = null;
+      neiroRecorder.stop();
+      return true;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) return false;
+    try {
+      neiroStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+      const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus'
+        : MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+      neiroRecorder = mime ? new MediaRecorder(neiroStream, { mimeType: mime }) : new MediaRecorder(neiroStream);
+      const recorder = neiroRecorder;
+      neiroChunks = [];
+      recorder.ondataavailable = event => { if (event.data && event.data.size) neiroChunks.push(event.data); };
+      recorder.onerror = event => neiroStatus('Ошибка записи: ' + String(event.error || 'unknown'), true);
+      recorder.onstop = async () => {
+        if (neiroRecordTimer) clearTimeout(neiroRecordTimer);
+        neiroRecordTimer = null;
+        const blob = new Blob(neiroChunks, { type: recorder.mimeType || 'audio/webm' });
+        neiroChunks = [];
+        neiroRecorder = null;
+        if (neiroStream) neiroStream.getTracks().forEach(track => track.stop());
+        neiroStream = null;
+        $('neiro-voice').classList.remove('listening');
+        $('neiro-voice').setAttribute('aria-pressed', 'false');
+        if (blob.size < 1200) {
+          neiroStatus('Запись слишком короткая. Удержи кнопку дольше.', true);
+          return;
+        }
+        await uploadNeiroAudio(blob);
+      };
+      recorder.start(250);
+      neiroVoiceMode = true;
+      $('neiro-voice').classList.add('listening');
+      $('neiro-voice').setAttribute('aria-pressed', 'true');
+      neiroStatus('Запись включена. Нажми круг ещё раз, чтобы отправить. Лимит — 18 секунд.');
+      neiroRecordTimer = setTimeout(() => {
+        if (recorder.state === 'recording') recorder.stop();
+      }, 18000);
+      return true;
+    } catch (error) {
+      if (neiroStream) neiroStream.getTracks().forEach(track => track.stop());
+      neiroStream = null;
+      neiroRecorder = null;
+      neiroStatus('Не удалось получить доступ к микрофону: ' + String(error.message || error), true);
+      return false;
+    }
+  }
+  function startNeiroBrowserSpeech() {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) {
-      neiroStatus('Этот браузер не поддерживает распознавание речи. Используй текстовый ввод.', true);
+      neiroStatus('В этом браузере нет распознавания речи. Используй текстовый ввод.', true);
       return;
     }
     if (neiroRecognition) {
       try { neiroRecognition.stop(); } catch (_) {}
       return;
     }
-    if (window.speechSynthesis) window.speechSynthesis.cancel();
-    neiroVoiceMode = true;
     const recognition = new Recognition();
     recognition.lang = lang === 'uk' ? 'uk-UA' : lang === 'en' ? 'en-US' : 'ru-RU';
     recognition.continuous = false;
@@ -737,7 +803,7 @@
       if (transcript) sendNeiroMessage(transcript);
       else neiroStatus('Не удалось распознать речь. Попробуй ещё раз.', true);
     };
-    recognition.onerror = event => neiroStatus('Ошибка микрофона: ' + String(event.error || 'unknown'), true);
+    recognition.onerror = event => neiroStatus('Ошибка распознавания: ' + String(event.error || 'unknown'), true);
     recognition.onend = () => {
       neiroRecognition = null;
       $('neiro-voice').classList.remove('listening');
@@ -749,6 +815,27 @@
       neiroRecognition = null;
       neiroStatus('Не удалось включить микрофон: ' + error.message, true);
     }
+  }
+  function startNeiroVoice() {
+    if (!authUser) {
+      neiroStatus('Для голосового общения войди в LEDERG NET.', true);
+      openAuth('login');
+      return;
+    }
+    if (neiroBusy) return;
+    if (neiroRecorder && neiroRecorder.state === 'recording') {
+      if (neiroRecordTimer) clearTimeout(neiroRecordTimer);
+      neiroRecordTimer = null;
+      neiroRecorder.stop();
+      return;
+    }
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    neiroVoiceMode = true;
+    if (window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      startNeiroRecorder().then(started => { if (!started) startNeiroBrowserSpeech(); });
+      return;
+    }
+    startNeiroBrowserSpeech();
   }
   $('neiro-fab').addEventListener('click', () => {
     $('neiro-panel').hidden = !$('neiro-panel').hidden;
