@@ -271,7 +271,12 @@ test('LEDERG NEIRO rejects guests without a LEDERG NET session', async () => {
 test('Russia BAT configures per-domain direct-first HTTP proxy fallback only for LEDERG endpoints', async () => {
   const bat = await readFile(new URL('../LEDERG-NET-RU.bat', import.meta.url), 'utf8');
   assert.match(bat, /set "PROXY=176\.111\.37\.5:39811"/);
-  assert.match(bat, /return "DIRECT; PROXY %PROXY%"/);
+  assert.match(bat, /return "%ROUTE%"/);
+  assert.match(bat, /set "ROUTE=DIRECT; PROXY %PROXY%"/);
+  assert.match(bat, /set "ROUTE=PROXY %PROXY%; DIRECT"/);
+  assert.match(bat, /curl\.exe --proxy/);
+  assert.match(bat, /proxy-backup\.json/);
+  assert.match(bat, /ConvertFrom-Json/);
   assert.match(bat, /lederg-net\.cc\.cd/);
   assert.match(bat, /ledmail\.cc\.cd/);
   assert.match(bat, /AutoConfigURL/);
@@ -283,7 +288,7 @@ test('publishes the Russia fallback launcher and limits proxy routing to LEDERG 
   const bat = await readFile(new URL('../LEDERG-NET-RU.bat', import.meta.url), 'utf8');
   const workflow = await readFile(new URL('../.github/workflows/deploy-pages.yml', import.meta.url), 'utf8');
   assert.match(bat, /176\.111\.37\.5:39811/);
-  assert.match(bat, /DIRECT; PROXY %PROXY%/);
+  assert.match(bat, /PROXY %PROXY%; DIRECT/);
   for (const host of ['lederg-net.cc.cd','ledmail.cc.cd','lederg-core.lederg.workers.dev']) assert.ok(bat.includes(host));
   assert.match(bat, /return "DIRECT"/);
   assert.match(bat, /goto disable/);
