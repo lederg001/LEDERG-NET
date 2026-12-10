@@ -90,7 +90,7 @@ test('secrets never appear in the browser bundle', () => {
 test('PWA shell cache is refreshed and no external apps are cached', () => {
   assert.equal(manifest.name, 'LEDERG NET');
   assert.equal(manifest.start_url, './');
-  assert.match(sw, /lederg-net-shell-v8/);
+  assert.match(sw, /lederg-net-shell-v9/);
   assert.match(sw, /new URL\(request.url\)\.origin !== self.location.origin/);
 });
 test('portal app and core worker have parsable JavaScript', () => {
@@ -202,6 +202,10 @@ test('LEDERG NEIRO is available to regular signed-in users with voice controls',
   assert.match(html, /id="neiro-fab"/);
   assert.match(html, /id="neiro-voice"/);
   assert.match(app, /webkitSpeechRecognition/);
+  assert.match(app, /MediaRecorder/);
+  assert.match(app, /\/api\/neiro\/transcribe/);
+  assert.match(worker, /\/api\/neiro\/transcribe/);
+  assert.match(worker, /@cf\/deepgram\/nova-3/);
   assert.match(app, /speechSynthesis/);
   assert.match(worker, /\/api\/neiro\/chat/);
   assert.match(worker, /\/internal\/net-auth\/verify/);
@@ -285,4 +289,47 @@ test('publishes the Russia fallback launcher and limits proxy routing to LEDERG 
   assert.match(bat, /goto disable/);
   assert.match(workflow, /LEDERG-NET-RU\.bat/);
   assert.ok(html.includes('class="ru-connect-link"'));
+});
+
+test('LEDERG NEIRO voice transcription uses the authenticated Nova-3 edge pool', async () => {
+  const originalFetch = globalThis.fetch;
+  let nodeUrl = '';
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url === 'https://ledmail.cc.cd/internal/net-auth/verify') {
+      assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer neiro-stt-session-token');
+      return new Response(JSON.stringify({ user: { login: 'regular-user', role: 'user' } }), {
+        status: 200, headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    if (url.includes('lederg-neiro-edge.') && url.includes('/v1/transcribe?lang=ru')) {
+      nodeUrl = url;
+      assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer neiro-stt-session-token');
+      assert.equal(new Headers(init.headers).get('Content-Type'), 'audio/webm');
+      assert.ok(init.body instanceof ArrayBuffer);
+      return new Response(JSON.stringify({ ok: true, transcript: 'Проверка голоса', language: 'ru', node: 'dns' }), {
+        status: 200, headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    throw new Error('Unexpected upstream: ' + url);
+  };
+  try {
+    const audio = new Uint8Array(2048);
+    const request = new Request('https://lederg-core.lederg.workers.dev/api/neiro/transcribe?lang=ru', {
+      method: 'POST',
+      headers: {
+        Origin: 'https://lederg-net.cc.cd',
+        Cookie: 'lederg_net_session=neiro-stt-session-token',
+        'Content-Type': 'audio/webm'
+      },
+      body: audio
+    });
+    const response = await core.fetch(request, {});
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.transcript, 'Проверка голоса');
+    assert.match(nodeUrl, /lederg-neiro-edge\./);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
