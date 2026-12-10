@@ -122,3 +122,42 @@
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 @media(max-width:900px){.admin-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-policy-grid{grid-template-columns:1fr}}
 @media(max-width:650px){.admin-two-col{grid-template-columns:1fr}.admin-form-grid{grid-template-columns:1fr}.admin-form-grid label{grid-column:1/-1}.admin-inline-form,.admin-ai-form{grid-template-columns:1fr}.admin-section-head{align-items:flex-start}.admin-stat{min-height:106px;padding:13px}.admin-stat b{font-size:26px}.admin-card{padding:14px}.admin-integration-row,.admin-node-row{flex-direction:column}.admin-row-actions{width:100%}.admin-row-actions button{flex:1}.admin-tab{padding:10px 12px}.admin-pair-code{font-size:17px}.admin-download-row{display:grid}.admin-download-row a{text-align:center}}
+
+/* LEDERG NEIRO voice assistant */
+.neiro-widget{position:fixed;right:24px;bottom:24px;z-index:1200;font-family:inherit}
+.neiro-fab{position:relative;width:70px;height:70px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border:1px solid #8e344d;border-radius:50%;background:radial-gradient(circle at 50% 35%,#3b1828,#120d15 72%);color:#fff;box-shadow:0 10px 38px #0009,0 0 24px #e83c6330;cursor:pointer;overflow:hidden}
+.neiro-fab b{position:relative;font-size:19px;line-height:20px;letter-spacing:.04em}
+.neiro-fab small{position:relative;color:#f28ba3;font-size:7px;font-weight:950;letter-spacing:.2em}
+.neiro-fab-orbit{position:absolute;inset:5px;border:1px solid #e34b6b66;border-radius:50%;box-shadow:inset 0 0 18px #e34b6b18;animation:neiro-orbit 8s linear infinite}
+.neiro-panel{position:absolute;right:0;bottom:84px;width:min(390px,calc(100vw - 28px));height:min(570px,calc(100vh - 125px));display:flex;flex-direction:column;overflow:hidden;border:1px solid #543040;border-radius:20px;background:linear-gradient(155deg,#17131b,#0d0c12 75%);box-shadow:0 22px 70px #000b,0 0 35px #e0446820}
+.neiro-panel[hidden]{display:none}
+.neiro-header{display:flex;align-items:center;justify-content:space-between;padding:15px 16px;border-bottom:1px solid #302631;background:linear-gradient(100deg,#29131f,#17131b)}
+.neiro-header>div:first-child small,.neiro-header>div:first-child b{display:block}
+.neiro-header>div:first-child small{color:#a97b8c;font-size:8px;font-weight:900;letter-spacing:.2em}
+.neiro-header>div:first-child b{margin-top:4px;font-size:14px;letter-spacing:.1em}
+.neiro-header em{color:#ff718f;font-style:normal}
+.neiro-header-actions{display:flex;gap:6px}
+.neiro-header-actions button{width:31px;height:31px;border:1px solid #49303d;border-radius:9px;background:#1a121b;color:#e8c5d0;font-size:17px;cursor:pointer}
+.neiro-messages{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;overflow:auto;padding:16px}
+.neiro-welcome{margin:auto 0;padding:16px;border:1px solid #3c2b39;border-radius:14px;background:#17131a;color:#eee}
+.neiro-welcome b{font-size:13px}
+.neiro-welcome p{margin:7px 0 0;color:#9e94a1;font-size:11px;line-height:1.55}
+.neiro-message{max-width:88%;padding:11px 12px;border:1px solid #352b38;border-radius:13px;background:#17151c;color:#e8e2eb;font-size:12px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.neiro-message.user{align-self:flex-end;border-color:#713348;background:linear-gradient(135deg,#3b1727,#24121d);color:#fff}
+.neiro-message.assistant{align-self:flex-start}
+.neiro-controls{display:flex;align-items:center;gap:10px;padding:12px 14px;border-top:1px solid #302631;background:#121017}
+.neiro-voice{flex:0 0 58px;width:58px;height:58px;display:grid;place-items:center;border:1px solid #a13d58;border-radius:50%;background:radial-gradient(circle,#4b1b2d,#1b111a 72%);color:#ff9caf;font-size:23px;cursor:pointer;box-shadow:0 0 20px #e0446820}
+.neiro-voice.listening{background:radial-gradient(circle,#a12c4a,#28111d 75%);box-shadow:0 0 0 7px #ed496d20,0 0 30px #ed496d55;animation:neiro-pulse 1.2s ease-in-out infinite}
+.neiro-voice:disabled{opacity:.5;cursor:wait}
+.neiro-form{flex:1;min-width:0;display:flex;gap:7px}
+.neiro-form input{flex:1;min-width:0;height:42px;padding:0 12px;border:1px solid #3a303e;border-radius:11px;outline:0;background:#0b0b10;color:#fff;font-size:11px}
+.neiro-form input:focus{border-color:#a64460}
+.neiro-form button{width:42px;height:42px;border:1px solid #9a3c56;border-radius:11px;background:#4a1b2c;color:#fff;font-size:18px;cursor:pointer}
+.neiro-form button:disabled{opacity:.45;cursor:wait}
+.neiro-status{min-height:28px;padding:0 15px 10px;color:#8f8592;font-size:9px;line-height:1.45;background:#121017}
+.neiro-status.error{color:#f18a9f}
+.ru-connector{display:inline-flex;align-items:center;gap:8px;margin-top:14px;padding:10px 13px;border:1px solid #583344;border-radius:10px;background:#1c121b;color:#f3c6d2;font-size:9px;font-weight:950;letter-spacing:.08em;text-decoration:none}
+.ru-connector:hover{border-color:#e34b6b;background:#2a1420}
+@keyframes neiro-pulse{50%{transform:scale(1.055)}}
+@keyframes neiro-orbit{to{transform:rotate(360deg)}}
+@media(max-width:650px){.neiro-widget{right:13px;bottom:14px}.neiro-fab{width:61px;height:61px}.neiro-panel{right:-2px;bottom:73px;width:calc(100vw - 26px);height:min(570px,calc(100dvh - 105px));border-radius:17px}.neiro-controls{padding:10px}.neiro-voice{width:52px;height:52px;flex-basis:52px}.neiro-form input{font-size:12px}}
