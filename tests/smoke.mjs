@@ -333,3 +333,12 @@ test('LEDERG NEIRO voice transcription uses the authenticated Nova-3 edge pool',
     globalThis.fetch = originalFetch;
   }
 });
+
+test('deployed NEIRO edge source pins the chat and multilingual transcription models', async () => {
+  const edge = await readFile(new URL('../workers/lederg-neiro-edge.mjs', import.meta.url), 'utf8');
+  assert.match(edge, /@cf\/openai\/gpt-oss-20b/);
+  assert.match(edge, /@cf\/deepgram\/nova-3/);
+  assert.match(edge, /internal\/net-auth\/verify/);
+  assert.match(edge, /\/v1\/transcribe/);
+  assert.match(edge, /\/v1\/chat/);
+});
