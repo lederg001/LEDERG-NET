@@ -270,3 +270,15 @@ test('Russia BAT configures per-domain direct-first HTTP proxy fallback only for
   assert.match(bat, /AutoConfigURL/);
   assert.ok(!bat.includes('netsh winhttp set proxy'));
 });
+
+
+test('publishes the Russia fallback launcher and limits proxy routing to LEDERG hosts', async () => {
+  const bat = await readFile(new URL('../LEDERG-NET-RU.bat', import.meta.url), 'utf8');
+  const workflow = await readFile(new URL('../.github/workflows/deploy-pages.yml', import.meta.url), 'utf8');
+  assert.match(bat, /176\\.111\\.37\\.5:39811/);
+  assert.match(bat, /DIRECT; PROXY %PROXY%/);
+  for (const host of ['lederg-net.cc.cd','ledmail.cc.cd','lederg-core.lederg.workers.dev']) assert.ok(bat.includes(host));
+  assert.match(bat, /return "DIRECT"/);
+  assert.match(bat, /goto disable/);
+  assert.match(workflow, /LEDERG-NET-RU\\.bat/);
+});
