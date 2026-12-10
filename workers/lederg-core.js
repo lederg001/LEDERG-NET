@@ -6,6 +6,19 @@ const GH_API_VERSION = "2022-11-28";
 const AUDIO_EXTENSIONS = /\.(mp3|m4a|aac|ogg|opus|wav|flac|mp4)$/i;
 const MAX_TRACK_BYTES = 15 * 1024 * 1024;
 const RATE_BUCKETS = new Map();
+const NEIRO_NODES = [
+  { name: "dns", url: "https://lederg-neiro-edge.lederg.workers.dev" },
+  { name: "dns1", url: "https://lederg-neiro-edge.lederg001.workers.dev" },
+  { name: "dns2", url: "https://lederg-neiro-edge.ledergdns2.workers.dev" },
+  { name: "dns3", url: "https://lederg-neiro-edge.ledergdns3.workers.dev" },
+  { name: "dns4", url: "https://lederg-neiro-edge.ledergdns4.workers.dev" },
+  { name: "dns5", url: "https://lederg-neiro-edge.ledergdns5.workers.dev" },
+  { name: "dns6", url: "https://lederg-neiro-edge.ledergneiro6.workers.dev" },
+  { name: "dns7", url: "https://lederg-neiro-edge.ledergdns7.workers.dev" },
+  { name: "dns8", url: "https://lederg-neiro-edge.ledergdns8.workers.dev" }
+];
+let NEIRO_NEXT_NODE = 0;
+
 
 function corsHeaders(origin) {
   return {
@@ -467,6 +480,85 @@ async function adminRoute(request, url) {
   return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
 }
 
+
+function normalizeNeiroHistory(value) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 16) throw new Error("INVALID_HISTORY");
+  let total = 0;
+  const messages = value.map(item => {
+    if (!item || !["user", "assistant"].includes(item.role) || typeof item.content !== "string") throw new Error("INVALID_MESSAGE");
+    const content = item.content.trim();
+    if (!content || content.length > 6000) throw new Error("INVALID_MESSAGE");
+    total += content.length;
+    return { role: item.role, content: content };
+  });
+  if (total > 16000 || messages[messages.length - 1].role !== "user") throw new Error("INVALID_HISTORY");
+  return messages;
+}
+
+async function neiroRoute(request, url) {
+  let session = null;
+  try { session = await getNetSession(request); }
+  catch (_) { return fail("AUTH_UPSTREAM", "Сервис учётных записей временно недоступен.", 503, PORTAL_ORIGIN); }
+  if (!session) return fail("AUTH_REQUIRED", "Войди в LEDERG NET, чтобы использовать LEDERG NEIRO.", 401, PORTAL_ORIGIN);
+
+  if (url.pathname === "/api/neiro/health" && request.method === "GET") {
+    const nodes = await Promise.all(NEIRO_NODES.map(async node => {
+      try {
+        const response = await fetch(node.url + "/health", { headers: { "Accept": "application/json" }, cf: { cacheTtl: 0 } });
+        const data = await response.json();
+        return { name: node.name, online: response.ok && data.ok === true, model: data.model || null };
+      } catch (_) {
+        return { name: node.name, online: false, model: null };
+      }
+    }));
+    return json({ ok: true, online: nodes.filter(node => node.online).length, total: nodes.length, nodes: nodes }, 200, corsHeaders(PORTAL_ORIGIN));
+  }
+
+  if (url.pathname !== "/api/neiro/chat" || request.method !== "POST") {
+    return fail("NOT_FOUND", "LEDERG NEIRO route not found.", 404, PORTAL_ORIGIN);
+  }
+  if (!rateLimit(request, "neiro:" + String(session.user.login || session.user.chat_id || "user"), 15, 60000)) {
+    return fail("NEIRO_RATE_LIMIT", "Слишком много запросов к LEDERG NEIRO. Подожди немного.", 429, PORTAL_ORIGIN);
+  }
+
+  let body;
+  try { body = await request.json(); }
+  catch (_) { return fail("INVALID_JSON", "Некорректный запрос LEDERG NEIRO.", 400, PORTAL_ORIGIN); }
+  let history;
+  try { history = normalizeNeiroHistory(body.history); }
+  catch (_) { return fail("NEIRO_HISTORY_INVALID", "История разговора некорректна или слишком длинная.", 422, PORTAL_ORIGIN); }
+
+  const start = NEIRO_NEXT_NODE % NEIRO_NODES.length;
+  NEIRO_NEXT_NODE = (NEIRO_NEXT_NODE + 1) % NEIRO_NODES.length;
+  for (let offset = 0; offset < NEIRO_NODES.length; offset += 1) {
+    const node = NEIRO_NODES[(start + offset) % NEIRO_NODES.length];
+    try {
+      const upstream = await fetch(node.url + "/v1/chat", {
+        method: "POST",
+        headers: {
+          "Authorization": "Bearer " + session.token,
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        body: JSON.stringify({ history: history }),
+        cf: { cacheTtl: 0 }
+      });
+      let data = {};
+      try { data = await upstream.json(); } catch (_) {}
+      if (upstream.ok && data.ok === true && typeof data.answer === "string" && data.answer.trim()) {
+        return json({
+          ok: true,
+          answer: data.answer,
+          model: data.model || "@cf/openai/gpt-oss-20b",
+          node: node.name,
+          provider: "Cloudflare Workers AI"
+        }, 200, corsHeaders(PORTAL_ORIGIN));
+      }
+    } catch (_) {}
+  }
+  return fail("NEIRO_UNAVAILABLE", "Все вычислительные узлы NEIRO временно недоступны. Повтори запрос позже.", 503, PORTAL_ORIGIN);
+}
+
 async function musicRoute(request, env, url) {
   let session = null;
   try { session = await getNetSession(request); }
@@ -529,6 +621,11 @@ export default {
       if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "Search доступен только из LEDERG NET.", 403, origin);
       try { return await search(request, env); }
       catch (_) { return fail("SEARCH_ERROR", "Не удалось выполнить поиск.", 502, PORTAL_ORIGIN); }
+    }
+    if (url.pathname.startsWith("/api/neiro/")) {
+      if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "LEDERG NEIRO доступна только из LEDERG NET.", 403, origin);
+      try { return await neiroRoute(request, url); }
+      catch (_) { return fail("NEIRO_UPSTREAM", "LEDERG NEIRO временно недоступна.", 503, PORTAL_ORIGIN); }
     }
     if (url.pathname.startsWith("/api/admin/")) {
       if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "Admin API доступен только из LEDERG NET.", 403, origin);
