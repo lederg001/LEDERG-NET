@@ -280,5 +280,5 @@ test('publishes the Russia fallback launcher and limits proxy routing to LEDERG 
   for (const host of ['lederg-net.cc.cd','ledmail.cc.cd','lederg-core.lederg.workers.dev']) assert.ok(bat.includes(host));
   assert.match(bat, /return "DIRECT"/);
   assert.match(bat, /goto disable/);
-  assert.match(workflow, /LEDERG-NET-RU\\.bat/);
+  assert.match(workflow, /LEDERG-NET-RU\\.bat/);\n  assert.ok(html.includes('class="ru-connect-link"'));
 });
