@@ -156,8 +156,8 @@
 .neiro-form button:disabled{opacity:.45;cursor:wait}
 .neiro-status{min-height:28px;padding:0 15px 10px;color:#8f8592;font-size:9px;line-height:1.45;background:#121017}
 .neiro-status.error{color:#f18a9f}
-.ru-connector{display:inline-flex;align-items:center;gap:8px;margin-top:14px;padding:10px 13px;border:1px solid #583344;border-radius:10px;background:#1c121b;color:#f3c6d2;font-size:9px;font-weight:950;letter-spacing:.08em;text-decoration:none}
-.ru-connector:hover{border-color:#e34b6b;background:#2a1420}
+.ru-connect-link{display:inline-flex;align-items:center;gap:8px;margin-top:14px;padding:10px 13px;border:1px solid #583344;border-radius:10px;background:#1c121b;color:#f3c6d2;font-size:9px;font-weight:950;letter-spacing:.08em;text-decoration:none}
+.ru-connect-link:hover{border-color:#e34b6b;background:#2a1420}
 @keyframes neiro-pulse{50%{transform:scale(1.055)}}
 @keyframes neiro-orbit{to{transform:rotate(360deg)}}
 @media(max-width:650px){.neiro-widget{right:13px;bottom:14px}.neiro-fab{width:61px;height:61px}.neiro-panel{right:-2px;bottom:73px;width:calc(100vw - 26px);height:min(570px,calc(100dvh - 105px));border-radius:17px}.neiro-controls{padding:10px}.neiro-voice{width:52px;height:52px;flex-basis:52px}.neiro-form input{font-size:12px}}
