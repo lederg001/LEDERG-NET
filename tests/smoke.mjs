@@ -261,3 +261,12 @@ test('LEDERG NEIRO rejects guests without a LEDERG NET session', async () => {
   const response = await core.fetch(request, {});
   assert.equal(response.status, 401);
 });
+
+test('Russia BAT configures per-domain direct-first HTTP proxy fallback only for LEDERG endpoints', async () => {
+  const bat = await readFile(new URL('../LEDERG-NET-RU.bat', import.meta.url), 'utf8');
+  assert.match(bat, /DIRECT; PROXY 176\.111\.37\.5:39811/);
+  assert.match(bat, /lederg-net\.cc\.cd/);
+  assert.match(bat, /ledmail\.cc\.cd/);
+  assert.match(bat, /AutoConfigURL/);
+  assert.ok(!bat.includes('netsh winhttp set proxy'));
+});
