@@ -646,6 +646,21 @@
       state.classList.add('degraded');
     }
   }
+
+  async function refreshNeiroNodes() {
+    const node = $('neiro-nodes-state');
+    if (!node || !authUser) return;
+    node.textContent = 'ПРОВЕРКА AI-УЗЛОВ…';
+    try {
+      const data = await api('/api/neiro/health');
+      node.textContent = 'УЗЛЫ ' + Number(data.online || 0) + '/' + Number(data.total || 0) + ' ONLINE';
+      node.classList.toggle('online', Number(data.online || 0) > 0);
+      node.classList.toggle('offline', Number(data.online || 0) === 0);
+    } catch (_) {
+      node.textContent = 'СТАТУС AI-УЗЛОВ НЕДОСТУПЕН';
+      node.classList.add('offline');
+    }
+  }
   function addNeiroMessage(role, content) {
     const node = document.createElement('div');
     node.className = 'neiro-message ' + role;
@@ -841,6 +856,7 @@
     $('neiro-panel').hidden = !$('neiro-panel').hidden;
     if (!$('neiro-panel').hidden) {
       if (!authUser) neiroStatus('Войди в LEDERG NET, чтобы начать общение.', true);
+      else refreshNeiroNodes();
       $('neiro-input').focus({ preventScroll: true });
     }
   });
