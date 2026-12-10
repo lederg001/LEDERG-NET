@@ -90,7 +90,7 @@ test('secrets never appear in the browser bundle', () => {
 test('PWA shell cache is refreshed and no external apps are cached', () => {
   assert.equal(manifest.name, 'LEDERG NET');
   assert.equal(manifest.start_url, './');
-  assert.match(sw, /lederg-net-shell-v6/);
+  assert.match(sw, /lederg-net-shell-v7/);
   assert.match(sw, /new URL\(request.url\)\.origin !== self.location.origin/);
 });
 test('portal app and core worker have parsable JavaScript', () => {
@@ -196,4 +196,68 @@ test('Windows resource agent only enrolls and reports metrics; no remote command
   assert.ok(!ps.includes('Invoke-Expression'));
   assert.ok(!ps.includes('iex '));
   assert.ok(!ps.includes('cmd.exe /c'));
+});
+
+test('LEDERG NEIRO is available to regular signed-in users with voice controls', () => {
+  assert.match(html, /id="neiro-fab"/);
+  assert.match(html, /id="neiro-voice"/);
+  assert.match(app, /webkitSpeechRecognition/);
+  assert.match(app, /speechSynthesis/);
+  assert.match(worker, /\/api\/neiro\/chat/);
+  assert.match(worker, /\/internal\/net-auth\/verify/);
+  assert.equal((worker.match(/lederg-neiro-edge\./g) || []).length, 9);
+  assert.match(css, /\.neiro-fab/);
+});
+
+test('LEDERG NEIRO chat authenticates through the shared NET session and reaches an AI node', async () => {
+  const originalFetch = globalThis.fetch;
+  let nodeUrl = '';
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url === 'https://ledmail.cc.cd/internal/net-auth/verify') {
+      assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer neiro-test-session-token');
+      return new Response(JSON.stringify({ user: { login: 'regular-user', role: 'user' } }), {
+        status: 200, headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    if (url.includes('lederg-neiro-edge.') && url.endsWith('/v1/chat')) {
+      nodeUrl = url;
+      const body = JSON.parse(init.body);
+      assert.equal(body.history[0].content, 'Hello NEIRO');
+      assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer neiro-test-session-token');
+      return new Response(JSON.stringify({ ok: true, answer: 'READY', model: '@cf/openai/gpt-oss-20b', node: 'dns' }), {
+        status: 200, headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    throw new Error('Unexpected upstream: ' + url);
+  };
+  try {
+    const request = new Request('https://lederg-core.lederg.workers.dev/api/neiro/chat', {
+      method: 'POST',
+      headers: {
+        Origin: 'https://lederg-net.cc.cd',
+        Cookie: 'lederg_net_session=neiro-test-session-token',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ history: [{ role: 'user', content: 'Hello NEIRO' }] })
+    });
+    const response = await core.fetch(request, {});
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.answer, 'READY');
+    assert.equal(data.node, 'dns');
+    assert.match(nodeUrl, /lederg-neiro-edge\.lederg\.workers\.dev/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('LEDERG NEIRO rejects guests without a LEDERG NET session', async () => {
+  const request = new Request('https://lederg-core.lederg.workers.dev/api/neiro/chat', {
+    method: 'POST',
+    headers: { Origin: 'https://lederg-net.cc.cd', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ history: [{ role: 'user', content: 'Hello' }] })
+  });
+  const response = await core.fetch(request, {});
+  assert.equal(response.status, 401);
 });
