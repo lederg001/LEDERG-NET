@@ -53,9 +53,9 @@ node --test tests/smoke.mjs
 
 Run `LEDERG-NET-ACCELERATION.bat` as Administrator. The launcher contains its PowerShell module internally and does not download the accelerator from the internet.
 
-The setup writes a local PAC file and assigns it through the current Windows user's `AutoConfigURL` setting. The PAC sends only `lederg-net.cc.cd` and its subdomains through HTTP proxy `176.111.37.5:39811`; every other hostname returns `DIRECT`. It does not configure adapter DNS, NRPT, DNS-over-HTTPS, a VPN, or a global static proxy.
+The setup writes a local PAC file, starts a tiny loopback-only PAC file server at `127.0.0.1:39182`, and assigns that HTTP PAC URL through the current Windows user's `AutoConfigURL` setting. The PAC server runs in the background and is registered for the current user's next logins; it listens only on loopback. The PAC sends only `lederg-net.cc.cd` and its subdomains through HTTP proxy `176.111.37.5:39811`; every other hostname returns `DIRECT`. It does not configure adapter DNS, NRPT, DNS-over-HTTPS, a VPN, or a global static proxy.
 
-The previous `AutoConfigURL` value is saved and restored by menu option **2 (OFF)**. The owned PAC file is deleted during rollback. If a previous LEDERG DNS acceleration state exists, its saved DNS and browser settings are restored before proxy-only mode is applied.
+The previous `AutoConfigURL` and startup entry are saved and restored by menu option **2 (OFF)**. The owned PAC file is deleted and the background PAC server is stopped during rollback. If a previous LEDERG DNS acceleration state exists, its saved DNS and browser settings are restored before proxy-only mode is applied.
 
 Restart Chrome or Yandex Browser after enabling. This PAC setting is intended for browsers that use the Windows system proxy settings. WinHTTP-based background services may not use this per-domain browser PAC configuration.
 
