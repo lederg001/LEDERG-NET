@@ -47,3 +47,12 @@ node --test tests/smoke.mjs
 - Moscow time and online/offline indicator
 - PWA manifest and offline shell cache
 - HOST placeholder clearly reports that hosting management is not connected yet
+
+
+## Windows DNS acceleration
+
+Run `LEDERG-NET-ACCELERATION.bat` and approve the Windows administrator prompt. The launcher contains its PowerShell module internally and does not download the accelerator through a network proxy.
+
+The setup creates NRPT DNS rules only for `lederg-net.cc.cd` and `lederg-core.lederg.workers.dev`. Google Public DNS (8.8.8.8) is first, Cloudflare (1.1.1.1) is the backup, and the DNS client is configured to use DNS-over-HTTPS without falling back to plain UDP for those resolver mappings. It does not replace adapter-wide DNS servers, create a PAC file, or configure an HTTP/WinHTTP proxy. The OFF action removes only the rules created by this tool, restores previous DoH settings, and cleans up the older LEDERG proxy/PAC setup using its saved snapshot.
+
+This helps when the restriction is DNS-level. DNS-over-HTTPS cannot by itself overcome IP-address blocking or TLS/SNI filtering. After setup the script checks both the portal and LEDERG CORE HTTPS endpoint and reports when DNS succeeds but HTTPS remains unavailable.
