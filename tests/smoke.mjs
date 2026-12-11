@@ -414,7 +414,7 @@ test('LEDERG NET accelerator keeps Google first, Cloudflare second and checks bo
   assert.match(ps, /Resolve-DnsName/);
   assert.match(ps, /https:\/\/lederg-net\.cc\.cd\//);
   assert.match(ps, /https:\/\/lederg-core\.lederg\.workers\.dev\/health/);
-  assert.match(ps, /DNS-over-HTTPS/);
+  assert.match(ps, /DoH/);
   assert.match(bat, /choice \/C UER/);
   assert.match(bat, /LED_NET_ACCEL_LANG=uk/);
   assert.match(bat, /LED_NET_ACCEL_LANG=en/);
@@ -433,7 +433,7 @@ test('LEDERG NET accelerator restores only its own DNS changes and removes the p
   assert.match(ps, /Remove-DnsClientNrptRule/);
   assert.match(ps, /Remove-DnsClientDohServerAddress|netsh dnsclient delete encryption/);
   assert.match(ps, /function Set-DohResolver/);
-  assert.match(ps, /'dnsclient',$verb,'encryption'/);
+  assert.ok(ps.includes("'dnsclient',$verb,'encryption'"));
   assert.doesNotMatch(ps, /Remove-Item.*Hosts|Set-Content.*hosts/i);
   assert.doesNotMatch(ps, /Set-DnsClientServerAddress|netsh dnsclient set dnsserver/i);
 });
