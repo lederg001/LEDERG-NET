@@ -400,20 +400,25 @@ test('GitHub Models permission labels do not imply an available inference API', 
   assert.match(html, /GitHub отключил GitHub Models Inference API/);
 });
 
-test('RU launcher is ASCII-only and downloads the route manager before running it', async () => {
-  const bat = await readFile(new URL('../LEDERG-NET-RU.bat', import.meta.url), 'utf8');
-  const ps = await readFile(new URL('../LEDERG-NET-RU.ps1', import.meta.url), 'utf8');
-  assert.ok(!/[^\x00-\x7F]/.test(bat), 'BAT must remain plain ASCII for cmd.exe compatibility');
-  assert.match(bat, /LEDERG-NET-RU\.ps1/);
-  assert.match(bat, /Invoke-WebRequest/);
+test('all Windows acceleration launchers are ASCII and use the new multilingual manager', async () => {
+  const bat = await readFile(new URL('../LEDERG-NET-ACCELERATION.bat', import.meta.url), 'utf8');
+  const legacyBat = await readFile(new URL('../LEDERG-NET-RU.bat', import.meta.url), 'utf8');
+  const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
+  const legacyPs = await readFile(new URL('../LEDERG-NET-RU.ps1', import.meta.url), 'utf8');
+  for (const launcher of [bat, legacyBat]) {
+    assert.ok(!/[^\x00-\x7F]/.test(launcher), 'BAT must remain plain ASCII for cmd.exe compatibility');
+    assert.match(launcher, /Invoke-WebRequest/);
+    assert.match(launcher, /LEDERG-NET-ACCELERATION\.ps1/);
+  }
+  assert.match(bat, /choice \/C UER/);
+  assert.match(bat, /LED_NET_ACCEL_LANG=uk/);
+  assert.match(bat, /LED_NET_ACCEL_LANG=en/);
+  assert.match(bat, /LED_NET_ACCEL_LANG=ru/);
+  assert.match(bat, /raw\.githubusercontent\.com/);
   assert.match(ps, /function FindProxyForURL/);
-  assert.match(ps, /176\.111\.37\.5:39811/);
-  assert.match(ps, /lederg-net\.cc\.cd/);
-  assert.match(ps, /ledmail\.cc\.cd/);
-  assert.match(ps, /lederg-core\.lederg\.workers\.dev/);
-  assert.match(ps, /DIRECT; PROXY/);
-  assert.match(ps, /PROXY .*; DIRECT/);
-  assert.match(ps, /AutoConfigURL/);
-  assert.match(ps, /Get-SavedOriginal/);
-  assert.match(ps, /Previous Windows proxy settings have been restored/);
+  assert.match(ps, /176\.111\.37\.5/);
+  assert.match(ps, /Cloudflare DNS over HTTPS/);
+  assert.match(ps, /Google Public DNS over HTTPS/);
+  assert.match(ps, /Quad9 DNS over TLS/);
+  assert.match(legacyPs, /LEDERG-NET-ACCELERATION\.ps1/);
 });
