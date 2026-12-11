@@ -545,12 +545,12 @@ test('LEDERG NET acceleration BAT prompt runs as a command and works from arbitr
 
 
 test('serves LEDERG MAIL inside the LEDERG NET origin', () => {
-  assert.match(app, /const MAIL = 'https:\\/\\/lederg-net\\.cc\\.cd\\/'/);
-  assert.match(app, /mail-frame'\\)\\.srcdoc = html/);
-  assert.match(app, /api\\/mail\\/app/);
-  assert.doesNotMatch(app, /https:\\/\\/ledmail\\.cc\\.cd/);
-  assert.match(worker, /async function mailAppRoute/);
-  assert.match(worker, /async function mailProxyRoute/);
-  assert.match(worker, /api\\/mail\\/proxy/);
-  assert.match(worker, /Authorization/);
+  assert.ok(app.includes("const MAIL = 'https://lederg-net.cc.cd/';"));
+  assert.ok(app.includes("$('mail-frame').srcdoc = html;"));
+  assert.ok(app.includes("/api/mail/app"));
+  assert.ok(!app.includes("https://ledmail.cc.cd"));
+  assert.ok(worker.includes("async function mailAppRoute"));
+  assert.ok(worker.includes("async function mailProxyRoute"));
+  assert.ok(worker.includes("/api/mail/proxy"));
+  assert.ok(worker.includes('headers.set("Authorization","Bearer "+token)'));
 });
