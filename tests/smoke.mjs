@@ -458,7 +458,7 @@ test('LEDERG NET acceleration BAT bootstrap messages are translated into Ukraini
 test('LEDERG NET acceleration PowerShell manager includes localized runtime status messages', async () => {
   const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
   for (const language of ['uk', 'en', 'ru']) {
-    const tableLine = ps.split('\\n').find(line => line.startsWith('  ' + language + ' = @{')) || '';
+    const tableLine = ps.split('\n').find(line => line.startsWith('  ' + language + ' = @{')) || '';
     assert.ok(tableLine, 'missing language dictionary ' + language);
     for (const key of ['proxyOnline', 'proxyOffline', 'dnsFirstRequest', 'bridgePortBusy', 'bridgeFailed', 'bridgeNotReady']) {
       assert.ok(tableLine.includes(key + '='), 'missing ' + key + ' translation for ' + language);
