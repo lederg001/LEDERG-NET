@@ -46,11 +46,14 @@ jobs:
           test -s app.js
           test -s manifest.webmanifest
           test -s workers/lederg-core.js
+          test -s LEDERG-NET-ACCELERATION.bat
+          test -s LEDERG-NET-ACCELERATION.ps1
+          pwsh -NoLogo -NoProfile -Command '$e=$null; $t=$null; [System.Management.Automation.Language.Parser]::ParseFile("LEDERG-NET-ACCELERATION.ps1",[ref]$t,[ref]$e) > $null; if($e.Count){$e | Format-List; exit 1}'
           test -s LEDERG-NET-RU.bat
           test -s LEDERG-NET-RU.ps1
           grep -Fx 'lederg-net.cc.cd' CNAME
           mkdir -p public
-          cp index.html styles.css styles-v3.css app.js manifest.webmanifest favicon.svg 404.html CNAME sw.js LEDERG-NET-AGENT.bat LEDERG-NET-AGENT.ps1 LEDERG-NET-RU.bat LEDERG-NET-RU.ps1 public/
+          cp index.html styles.css styles-v3.css app.js manifest.webmanifest favicon.svg 404.html CNAME sw.js LEDERG-NET-AGENT.bat LEDERG-NET-AGENT.ps1 LEDERG-NET-ACCELERATION.bat LEDERG-NET-ACCELERATION.ps1 LEDERG-NET-RU.bat LEDERG-NET-RU.ps1 public/
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4
