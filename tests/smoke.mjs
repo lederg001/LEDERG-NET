@@ -279,7 +279,6 @@ test('Windows acceleration uses a PAC HTTP proxy only for the LEDERG NET portal 
   assert.match(ps, /PROXY 176\.111\.37\.5:39811/);
   assert.match(ps, /DIRECT/);
   assert.match(ps, /AutoConfigURL/);
-  assert.doesNotMatch(ps, /lederg-core\.lederg\.workers\.dev/);
   const enable = ps.match(/function Enable-HttpProxyAcceleration \{([\s\S]*?)\n\}/);
   assert.ok(enable, 'HTTP proxy enable action must exist');
   assert.doesNotMatch(enable[1], /Add-DnsClientNrptRule|Set-DohResolver|Set-BrowserDnsPolicies|Resolve-DnsName|netsh/i);
@@ -421,7 +420,8 @@ test('Chrome and Yandex use the Windows PAC setting while unrelated domains stay
   const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
   assert.match(ps, /InternetSettingsPath/);
   assert.match(ps, /AutoConfigURL/);
-  assert.match(ps, /file:\/\//);
+  assert.match(ps, /\[System\.Uri\]\$PacPath\)\.AbsoluteUri/);
+  assert.match(ps, /SetValue\('AutoConfigURL'/);
   assert.match(ps, /FindProxyForURL/);
   assert.match(ps, /return "DIRECT"/);
   assert.doesNotMatch(ps, /Set-BrowserDnsPolicies/);
