@@ -16,7 +16,27 @@
   const sizeText = (bytes) => bytes < 1048576 ? Math.round(bytes/1024)+' KB' : (bytes/1048576).toFixed(1)+' MB';
 
   async function api(path, options={}) {
-    const response = await fetch(CORE + path, {cache:'no-store', credentials:'include', ...options});
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000);
+    let response;
+    try {
+      response = await fetch(CORE + path, {
+        cache: 'no-store',
+        credentials: 'include',
+        ...options,
+        signal: controller.signal
+      });
+    } catch (error) {
+      if (error && error.name === 'AbortError') {
+        throw new Error('Время ожидания LEDERG CORE истекло. Проверь DNS для lederg-core.lederg.workers.dev и запусти LEDERG NET DNS ACCELERATION.');
+      }
+      if (error instanceof TypeError || (error && error.name === 'NetworkError')) {
+        throw new Error('Не удалось подключиться к LEDERG CORE. Проверь DNS для lederg-core.lederg.workers.dev и запусти LEDERG NET DNS ACCELERATION.');
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
     const type = response.headers.get('content-type') || '';
     if (type.includes('json')) {
       const data = await response.json();
