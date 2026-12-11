@@ -555,10 +555,11 @@ function Enable-Acceleration {
   $original=Get-SavedOriginal
   Install-BridgeType
   Write-Status (T 'checking') Cyan
-  $dnsTest=[LEDERGAccelerationBridge]::ResolveForTest('lederg-net.cc.cd',$Resolver,$LogPath)
-  if($dnsTest){Write-Status ((T 'resolverOk')+': '+$Resolver+' -> '+$dnsTest) Green}else{Write-Status (T 'resolverWarn') Yellow}
   $proxyTcp=Test-TcpPort -HostName $ProxyAddress -Port $ProxyPort -TimeoutMs 2500
   Write-Status ((T 'proxy')+': '+$(if($proxyTcp){'ONLINE'}else{'NO RESPONSE'})) $(if($proxyTcp){'Green'}else{'Yellow'})
+  $dnsTest=$null
+  if($proxyTcp){$dnsTest=[LEDERGAccelerationBridge]::ResolveForTest('lederg-net.cc.cd',$Resolver,$LogPath)}
+  if($dnsTest){Write-Status ((T 'resolverOk')+': '+$Resolver+' -> '+$dnsTest) Green}else{Write-Status (T 'resolverWarn') Yellow}
   Write-Status (T 'starting') Cyan
   $bridge=Start-LocalBridge -PreferredResolver $Resolver
   $bridgeTest=Test-Portal -UseLocalBridge
