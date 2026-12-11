@@ -51,15 +51,13 @@ jobs:
           cat > /tmp/validate-acceleration.ps1 <<'PS'
           $parseErrors = $null
           $tokens = $null
-          $ast = [System.Management.Automation.Language.Parser]::ParseFile("LEDERG-NET-ACCELERATION.ps1", [ref]$tokens, [ref]$parseErrors)
+          [System.Management.Automation.Language.Parser]::ParseFile("LEDERG-NET-ACCELERATION.ps1", [ref]$tokens, [ref]$parseErrors) > $null
           if ($parseErrors.Count) { $parseErrors | Format-List; exit 1 }
-          $bridge = $ast.Find({
-            param($node)
-            $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
-              $node.Left.Extent.Text -eq '$BridgeSource'
-          }, $true)
-          if (-not $bridge -or -not $bridge.Right.Value) { throw "BridgeSource here-string was not found" }
-          Add-Type -TypeDefinition $bridge.Right.Value -Language CSharp -ErrorAction Stop
+          $source = Get-Content -LiteralPath "LEDERG-NET-ACCELERATION.ps1" -Raw
+          $pattern = '(?ms)^\$BridgeSource\s*=\s*@''\r?\n(?<code>.*?)\r?\n''@'
+          $match = [regex]::Match($source, $pattern)
+          if (-not $match.Success) { throw "BridgeSource here-string was not found" }
+          Add-Type -TypeDefinition $match.Groups['code'].Value -Language CSharp -ErrorAction Stop
           PS
           pwsh -NoLogo -NoProfile -File /tmp/validate-acceleration.ps1
           test -s LEDERG-NET-RU.bat
