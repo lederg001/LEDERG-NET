@@ -296,7 +296,7 @@ function Get-MachineRegistrySnapshot {
       $snapshot[$name] = [ordered]@{ exists=$exists; value=$value; kind=$kind }
     }
   } finally { if ($key) { $key.Close() } }
-  return $snapshot
+  return [pscustomobject]$snapshot
 }
 function Restore-MachineRegistrySnapshot {
   param([string]$KeyPath,$Snapshot)
@@ -316,7 +316,11 @@ function Restore-MachineRegistrySnapshot {
 }
 function Set-BrowserDnsPolicies {
   param($State)
-  if ($null -eq $State.browserPolicySnapshots) { $State.browserPolicySnapshots = @() }
+  if ($State -is [System.Collections.IDictionary]) {
+    if (-not $State.Contains('browserPolicySnapshots')) { $State['browserPolicySnapshots'] = @() }
+  } elseif ($null -eq $State.PSObject.Properties['browserPolicySnapshots']) {
+    $State | Add-Member -NotePropertyName browserPolicySnapshots -NotePropertyValue @()
+  }
   foreach ($browser in $BrowserTargets) {
     $installed = @($browser.Executables | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
     if (-not $installed) {
@@ -357,6 +361,7 @@ function Set-BrowserDnsPolicies {
   Save-DnsState -State $State
   Write-Status (T 'browserDns') Cyan
   Write-Status (T 'browserRestart') Yellow
+  Write-Log 'SYSTEM DNS HANDOFF: browser DoH disabled temporarily; Windows NRPT handles LEDERG domains'
 }
 function Restore-BrowserDnsPolicies {
   param($State)
