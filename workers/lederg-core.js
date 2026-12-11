@@ -523,8 +523,10 @@ async function mailAppRoute(request) {
     '</script>'
   ].join("");
   if (!html.includes('id="lederg-net-mail-proxy"')) {
-    const headEnd = html.toLowerCase().lastIndexOf("</head>");
-    html = html.slice(0, headEnd) + proxyScript + html.slice(headEnd);
+    const headStart = html.toLowerCase().indexOf("<head");
+    const headOpenEnd = headStart >= 0 ? html.indexOf(">", headStart) : -1;
+    if (headOpenEnd < 0) return fail("MAIL_APP_INVALID", "Почтовый интерфейс не содержит секцию head.", 502, PORTAL_ORIGIN);
+    html = html.slice(0, headOpenEnd + 1) + proxyScript + html.slice(headOpenEnd + 1);
   }
   html = html.replace(/\/favicon\.png(?:\?v=\d+)?/g, PORTAL_ORIGIN + "/favicon.svg");
   const headers = new Headers(corsHeaders(PORTAL_ORIGIN));
@@ -542,7 +544,7 @@ async function mailProxyRoute(request, url) {
     return fail("METHOD_NOT_ALLOWED", "Метод не поддерживается.", 405, PORTAL_ORIGIN);
   }
   const path = url.pathname.slice("/api/mail/proxy".length);
-  if (!path.startsWith("/api/") || path.length > 512 || path.includes("\\\\") || path.split("/").includes("..")) {
+  if (!path.startsWith("/api/") || path.length > 512 || path.includes(String.fromCharCode(92)) || path.split("/").includes("..")) {
     return fail("INVALID_MAIL_PATH", "Недопустимый адрес почтового API.", 400, PORTAL_ORIGIN);
   }
   if (path.startsWith("/api/auth/") || path.startsWith("/api/agent/")) {
@@ -575,7 +577,7 @@ async function mailProxyRoute(request, url) {
     redirect: "manual"
   });
   const responseHeaders = new Headers(corsHeaders(PORTAL_ORIGIN));
-  for (const name of ["Content-Type", "Content-Disposition", "Accept-Ranges", "Content-Length", "Content-Range", "ETag", "Last-Modified"]) {
+  for (const name of ["Content-Type", "Content-Disposition", "Accept-Ranges", "Content-Range", "ETag", "Last-Modified"]) {
     const value = upstream.headers.get(name);
     if (value) responseHeaders.set(name, value);
   }
