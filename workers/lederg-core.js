@@ -280,8 +280,8 @@ function trackContentType(name) {
 function musicFile(file, metadata) {
   const fallbackName = String(file.name || "").replace(/^[0-9a-f-]{36}__/, "");
   const meta = metadata || {};
-  const name = String(meta.title || fallbackName.replace(/\\.[^.]+$/, "")).slice(0, 120);
-  const coverFile = typeof meta.coverPath === "string" ? meta.coverPath.replace(/^music-covers\\//, "") : "";
+  const name = String(meta.title || fallbackName.replace(/\.[^.]+$/, "")).slice(0, 120);
+  const coverFile = typeof meta.coverPath === "string" ? meta.coverPath.replace(/^music-covers\//, "") : "";
   return {
     id: file.path,
     name: name || fallbackName,
@@ -291,12 +291,12 @@ function musicFile(file, metadata) {
     size: Number(file.size || 0),
     contentType: trackContentType(fallbackName),
     duration: Number(meta.duration || 0),
-    coverUrl: /^[0-9a-f-]{36}\\.(?:jpg|jpeg|png|webp)$/i.test(coverFile) ? "/api/music/cover/" + coverFile : "",
+    coverUrl: /^[0-9a-f-]{36}\.(?:jpg|jpeg|png|webp)$/i.test(coverFile) ? "/api/music/cover/" + coverFile : "",
     sha: file.sha
   };
 }
 function decodeGitHubText(content) {
-  const binary = atob(String(content || "").replace(/\\s+/g, ""));
+  const binary = atob(String(content || "").replace(/\s+/g, ""));
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
   return new TextDecoder().decode(bytes);
@@ -353,7 +353,7 @@ async function saveMusicCover(env, id, cover) {
 }
 function safeCoverPath(raw) {
   const value = String(raw || "");
-  if (!/^[0-9a-f-]{36}\\.(?:jpg|jpeg|png|webp)$/i.test(value)) return null;
+  if (!/^[0-9a-f-]{36}\.(?:jpg|jpeg|png|webp)$/i.test(value)) return null;
   return "music-covers/" + value;
 }
 function bytesToBase64(bytes) {
@@ -881,7 +881,7 @@ async function serveMusicCover(request, env, rawId) {
 
 function isPublicIpv4(value) {
   const parts = String(value).split(".");
-  if (parts.length !== 4 || parts.some(part => !/^\\d{1,3}$/.test(part) || Number(part) > 255)) return false;
+  if (parts.length !== 4 || parts.some(part => !/^\d{1,3}$/.test(part) || Number(part) > 255)) return false;
   const [a,b,c] = parts.map(Number);
   if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
   if (a === 100 && b >= 64 && b <= 127) return false;
@@ -909,15 +909,15 @@ function normalizePanzerDomain(value) {
   let raw = String(value || "").trim().toLowerCase();
   if (raw.startsWith("https://")) raw = raw.slice(8);
   else if (raw.startsWith("http://")) raw = raw.slice(7);
-  if (!raw || raw.length > 255 || /[\\s/@?#]/.test(raw)) return "";
-  let domain = raw.replace(/\\.$/, "");
+  if (!raw || raw.length > 255 || /[\s/@?#]/.test(raw)) return "";
+  let domain = raw.replace(/\.$/, "");
   if (domain.includes(":") || domain.includes("/") || domain.includes("@")) return "";
   try {
     const parsed = new URL("https://" + domain);
     domain = parsed.hostname.toLowerCase();
     if (parsed.username || parsed.password || parsed.port || parsed.pathname !== "/" || parsed.search || parsed.hash) return "";
   } catch (_) { return ""; }
-  if (!/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$/.test(domain)) return "";
+  if (!/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain)) return "";
   if (domain === "localhost" || domain.endsWith(".localhost") || domain.endsWith(".local") || domain.endsWith(".internal")) return "";
   return domain;
 }
@@ -925,7 +925,7 @@ function normalizeRussianPhone(value) {
   let digits = String(value || "").replace(/[^0-9]/g, "");
   if (digits.length === 10) digits = "7" + digits;
   else if (digits.length === 11 && digits[0] === "8") digits = "7" + digits.slice(1);
-  return /^79\\d{9}$/.test(digits) ? digits : "";
+  return /^79\d{9}$/.test(digits) ? digits : "";
 }
 async function panzerJson(url, accept) {
   const response = await fetch(url, { headers: { "Accept": accept || "application/json" }, redirect: "follow" });
