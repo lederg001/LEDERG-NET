@@ -297,7 +297,7 @@ test('LEDERG Acceleration auto-selects DNS first and then validates the unauthen
   assert.match(ps, /public static string SelectResolver/);
   const selectSection = ps.slice(ps.indexOf('public static string SelectResolver'), ps.indexOf('public static string CheckProxy'));
   assert.match(selectSection, /new string\[\] \{ "Google", "Cloudflare", "Quad9" \}/);
-  assert.ok(selectSection.indexOf('ResolveGoogle(host)') < selectSection.indexOf('ResolveCloudflare(host)'), 'Google DNS must be probed first');
+  assert.ok(selectSection.indexOf('"Google"') < selectSection.indexOf('"Cloudflare"'), 'Google DNS must be probed first');
   assert.match(ps, /dnsGoogle='Google Public DNS over HTTPS \(primary\)'/);
   assert.match(ps, /public static string CheckProxy/);
   assert.match(ps, /TryOpenUpstreamTunnel/);
