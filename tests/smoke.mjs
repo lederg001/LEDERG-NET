@@ -270,107 +270,16 @@ test('LEDERG NEIRO rejects guests without a LEDERG NET session', async () => {
   assert.equal(response.status, 401);
 });
 
-test('LEDERG NET Acceleration has a multilingual ASCII bootstrapper', async () => {
-  const bat = await readFile(new URL('../LEDERG-NET-ACCELERATION.bat', import.meta.url), 'utf8');
-  assert.ok(!/[^\x00-\x7F]/.test(bat), 'BAT must be ASCII-only');
-  assert.match(bat, /choice \/C UER/);
-  assert.match(bat, /LED_NET_ACCEL_LANG=uk/);
-  assert.match(bat, /LED_NET_ACCEL_LANG=en/);
-  assert.match(bat, /LED_NET_ACCEL_LANG=ru/);
-  assert.match(bat, /LEDERG NET ACCELERATION/);
-  assert.match(bat, /raw\.githubusercontent\.com/);
-  assert.match(bat, /176\.111\.37\.5:39811/);
-  assert.match(bat, /Invoke-WebRequest/);
-  assert.match(bat, /LEDERG-NET-ACCELERATION\.ps1/);
-});
-
-test('LEDERG Acceleration auto-selects DNS first and then validates the unauthenticated HTTP proxy', async () => {
+test('Windows acceleration is scoped to the portal and Core API, not the whole internet', async () => {
   const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
-  assert.match(ps, /Cloudflare DNS over HTTPS/);
-  assert.match(ps, /Google Public DNS over HTTPS/);
-  assert.match(ps, /Quad9 DNS over TLS/);
-  assert.match(ps, /cloudflare-dns\.com/);
-  assert.match(ps, /dns\.google/);
-  assert.match(ps, /dns\.quad9\.net/);
-  assert.match(ps, /1\.1\.1\.1/);
-  assert.match(ps, /8\.8\.8\.8/);
-  assert.match(ps, /9\.9\.9\.9/);
-  assert.match(ps, /public static string SelectResolver/);
-  const selectSection = ps.slice(ps.indexOf('public static string SelectResolver'), ps.indexOf('public static string CheckProxy'));
-  assert.match(selectSection, /new string\[\] \{ "Google", "Cloudflare", "Quad9" \}/);
-  assert.ok(selectSection.indexOf('"Google"') < selectSection.indexOf('"Cloudflare"'), 'Google DNS must be probed first');
-  assert.match(ps, /dnsGoogle='Google Public DNS over HTTPS \(primary\)'/);
-  assert.match(ps, /public static string CheckProxy/);
-  assert.match(ps, /TryOpenUpstreamTunnel/);
-  assert.match(ps, /CONNECT /);
-  assert.match(ps, /DNS SELECTED provider=/);
-  assert.match(ps, /DNS OK provider=/);
-  assert.match(ps, /DNS SELECT FAILED/);
-  assert.match(ps, /No DNS resolver is available; local proxy bridge will not start/);
-  assert.doesNotMatch(ps, /ProxyRemote/);
-  assert.doesNotMatch(ps, /DIRECT FALLBACK HOST=/);
-  assert.match(ps, /PROXY ROUTES FAILED HOST=/);
-  assert.match(ps, /WriteHttpError\(localStream, 502/);
-  assert.match(ps, /dnsFirstRequest='DNS is selected at startup; answers are cached for 120 seconds\.'/);
-  assert.match(ps, /CONNECT lederg-net\.cc\.cd:443 HTTP\/1\.1/);
-  assert.match(ps, /HTTP CONNECT=200 no-auth/);
-  assert.match(ps, /code == 407/);
-  assert.doesNotMatch(ps, /Proxy-Authorization/i);
-  const enableSection = ps.slice(ps.indexOf('function Enable-Acceleration'), ps.indexOf('function Stop-LocalBridge'));
-  assert.ok(enableSection.indexOf('SelectResolver') >= 0);
-  assert.ok(enableSection.indexOf('CheckProxy') > enableSection.indexOf('SelectResolver'), 'DNS selection must precede proxy verification');
-  assert.ok(!enableSection.includes("Read-Host (T 'dnsChoose')"), 'DNS must be selected without a prompt');
-  assert.match(enableSection, /localBridgeReady/);
-  assert.match(enableSection, /if\(\$Resolver -eq 'Unavailable'\)/);
-  assert.ok(enableSection.indexOf("throw 'Google DNS and all backup resolvers are unreachable") < enableSection.indexOf('CheckProxy'), 'proxy must not be checked when DNS failed');
-  assert.match(ps, /127\.0\.0\.1/);
-  assert.match(ps, /176\.111\.37\.5/);
   assert.match(ps, /lederg-net\.cc\.cd/);
-  assert.match(ps, /ledmail\.cc\.cd/);
   assert.match(ps, /lederg-core\.lederg\.workers\.dev/);
-  assert.match(ps, /lederg-neiro-edge/);
-  assert.match(ps, /AutoConfigURL/);
-  assert.match(ps, /InternetSettingsPath/);
-  assert.match(ps, /Restore-RegistrySnapshot/);
-  const route = ps.match(/return "PROXY 127\.0\.0\.1:39181; PROXY 176\.111\.37\.5:39811"/);
-  assert.ok(route, 'LEDERG hosts must use the local bridge and upstream HTTP proxy');
-  assert.ok(!ps.includes('Set-DnsClientServerAddress'), 'global adapter DNS settings must not be changed');
-  assert.ok(!ps.includes('netsh winhttp set proxy'), 'global WinHTTP proxy must not be changed');
-});
-
-test('LEDERG acceleration keeps resource use bounded and never directly bypasses the upstream proxy', async () => {
-  const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
-  assert.match(ps, /new SemaphoreSlim\(16, 16\)/);
-  assert.match(ps, /byte\[\] buffer = new byte\[32768\]/);
-  assert.match(ps, /Cache\.Count >= 128/);
-  assert.match(ps, /AddSeconds\(120\)/);
-  assert.match(ps, /Length > 1048576/);
-  assert.doesNotMatch(ps, /DIRECT FALLBACK HOST=/);
-  assert.doesNotMatch(ps, /ConnectTcp\(host, port, 4500\)/);
-  assert.match(ps, /127\.0\.0\.1/);
-});
-
-test('DNS probes use direct encrypted resolvers before the unauthenticated HTTP proxy is checked', async () => {
-  const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
-  const dnsChannel = ps.slice(ps.indexOf('private static TlsChannel OpenTlsChannel'), ps.indexOf('private static string QueryDohJson'));
-  assert.match(dnsChannel, /ConnectTcp\(ip, port, 3500\)/);
-  assert.doesNotMatch(dnsChannel, /TryOpenUpstreamTunnel/);
-  const enable = ps.slice(ps.indexOf('function Enable-Acceleration'), ps.indexOf('function Stop-LocalBridge'));
-  assert.ok(enable.indexOf('SelectResolver') < enable.indexOf('CheckProxy'));
-  assert.match(enable, /Register-BridgeStartup -PreferredResolver 'Auto'/);
-});
-
-
-
-test('LEDERG Acceleration only relays LEDERG CONNECT requests and does not create an open proxy', async () => {
-  const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
-  assert.match(ps, /IsAllowedHost/);
-  assert.match(ps, /HTTPS CONNECT is required/);
-  assert.match(ps, /port != 443/);
-  assert.match(ps, /127\.0\.0\.1/);
-  assert.match(ps, /servicePid/);
-  assert.match(ps, /LEDERG NET Acceleration/);
-  assert.match(ps, /No background traffic or relay for other users is created/);
+  assert.ok(!ps.includes('ledmail.cc.cd'), 'client DNS must not need the mail backend');
+  assert.match(ps, /Add-DnsClientNrptRule/);
+  assert.doesNotMatch(ps, /Set-DnsClientServerAddress|netsh dnsclient set dnsserver/);
+  assert.doesNotMatch(ps, /176\.111\.37\.5|39181|HTTP CONNECT|FindProxyForURL|Start-LocalBridge|TryOpenUpstreamTunnel/i);
+  assert.match(ps, /https:\/\/dns\.google\/dns-query/);
+  assert.match(ps, /https:\/\/cloudflare-dns\.com\/dns-query/);
 });
 
 test('legacy RU filenames remain compatibility launchers for LEDERG NET Acceleration', async () => {
@@ -523,7 +432,8 @@ test('LEDERG NET accelerator restores only its own DNS changes and removes the p
   assert.match(ps, /originalRun/);
   assert.match(ps, /Remove-DnsClientNrptRule/);
   assert.match(ps, /Remove-DnsClientDohServerAddress|netsh dnsclient delete encryption/);
-  assert.match(ps, /Set-DnsClientDohServerAddress|netsh dnsclient set encryption/);
+  assert.match(ps, /function Set-DohResolver/);
+  assert.match(ps, /'dnsclient',$verb,'encryption'/);
   assert.doesNotMatch(ps, /Remove-Item.*Hosts|Set-Content.*hosts/i);
   assert.doesNotMatch(ps, /Set-DnsClientServerAddress|netsh dnsclient set dnsserver/i);
 });
@@ -532,10 +442,13 @@ test('LEDERG NET accelerator is localized in Ukrainian, English and Russian', as
   const bat = await readFile(new URL('../LEDERG-NET-ACCELERATION.bat', import.meta.url), 'utf8');
   const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
   for (const language of ['uk', 'en', 'ru']) {
-    const tableLine = ps.split('\n').find(line => line.startsWith('  ' + language + ' = @{')) || '';
-    assert.ok(tableLine, 'missing language dictionary ' + language);
+    const lines = ps.split('\n');
+    const start = lines.findIndex(line => line.startsWith('  ' + language + ' = @{'));
+    const end = lines.findIndex((line, index) => index > start && /^  (ru|uk|en) = @\{/.test(line));
+    assert.ok(start >= 0, 'missing language dictionary ' + language);
+    const section = lines.slice(start, end < 0 ? lines.length : end).join('\n');
     for (const key of ['menu', 'enable', 'disable', 'dnsGoogle', 'dnsCloudflare', 'dnsReady', 'dnsFailed', 'httpsPortal', 'httpsCore', 'unsupported', 'restored']) {
-      assert.ok(tableLine.includes(key + '='), 'missing ' + key + ' translation for ' + language);
+      assert.ok(section.includes(key + '='), 'missing ' + key + ' translation for ' + language);
     }
   }
   assert.match(bat, /choice \/C UER/);
