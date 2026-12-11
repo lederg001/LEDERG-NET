@@ -34,6 +34,15 @@ function corsHeaders(origin) {
   };
 }
 
+function mailCorsHeaders(origin) {
+  const headers = corsHeaders(PORTAL_ORIGIN);
+  if (origin === "null") {
+    headers["Access-Control-Allow-Origin"] = "null";
+    delete headers["Access-Control-Allow-Credentials"];
+  }
+  return headers;
+}
+
 function dohCorsHeaders(origin) {
   const portal = origin === PORTAL_ORIGIN;
   const headers = {
@@ -327,7 +336,7 @@ async function playTrack(request, env, rawId) {
     method: "GET", headers: headers, redirect: "follow"
   });
   if (!upstream.ok) return fail("TRACK_NOT_FOUND", "Трек не найден или недоступен (" + upstream.status + ").", upstream.status === 404 ? 404 : 502, PORTAL_ORIGIN);
-  const responseHeaders = new Headers(corsHeaders(PORTAL_ORIGIN));
+  const responseHeaders = new Headers(mailCorsHeaders(requestOrigin));
   responseHeaders.set("Content-Type", trackContentType(path));
   responseHeaders.set("Cache-Control", "private, max-age=60");
   responseHeaders.set("Accept-Ranges", upstream.headers.get("Accept-Ranges") || "bytes");
@@ -473,25 +482,30 @@ async function mailAppRoute(request) {
   if (!html || !html.toLowerCase().includes("</head>")) {
     return fail("MAIL_APP_INVALID", "Почтовый интерфейс не удалось загрузить.", 502, PORTAL_ORIGIN);
   }
+  const bridgeNonce = encodeBase64Url(crypto.getRandomValues(new Uint8Array(24)));
   const proxyScript = [
-    '<script id="lederg-net-mail-proxy">',
+    '<script id="lederg-net-mail-proxy" data-bridge-nonce="' + bridgeNonce + '">',
     '(function(){',
     '"use strict";',
     'var PORTAL="https://lederg-net.cc.cd";',
     'var CORE="https://lederg-core.lederg.workers.dev";',
+    'var NONCE="' + bridgeNonce + '";',
     'var token="";',
     'var resolveFirstToken=null;',
     'var firstToken=new Promise(function(resolve){resolveFirstToken=resolve;setTimeout(function(){if(resolveFirstToken){resolveFirstToken("");resolveFirstToken=null;}},10000);});',
     'function acceptMessage(event){',
     'if(event.source!==window.parent||event.origin!==PORTAL)return;',
     'var data=event.data||{};',
-    'if(data.type==="LEDERG_NET_AUTH"&&typeof data.token==="string"&&data.token.length>=30&&data.token.length<=4096){',
+    'if(data.type==="LEDERG_NET_AUTH"&&data.nonce===NONCE&&typeof data.token==="string"&&data.token.length>=30&&data.token.length<=4096){',
     'token=data.token;',
     'if(resolveFirstToken){resolveFirstToken(token);resolveFirstToken=null;}',
-    '}else if(data.type==="LEDERG_NET_LOGOUT"){token="";}',
+    '}else if(data.type==="LEDERG_NET_LOGOUT"&&data.nonce===NONCE){token="";}',
     '}',
     'window.addEventListener("message",acceptMessage);',
-    'var previousFetch=window.fetch.bind(window);',
+    'function requestBridgeToken(){window.parent.postMessage({type:"LEDERG_MAIL_READY",nonce:NONCE},PORTAL);}',
+    'requestBridgeToken();',
+    'setInterval(requestBridgeToken,240000);',
+    'var previousFetch=window.fetch.bind(window);'
     'window.fetch=async function(input,init){',
     'var target;',
     'try{target=new URL(input instanceof Request?input.url:String(input),document.baseURI);}catch(_){return previousFetch(input,init);}',
@@ -538,7 +552,8 @@ async function mailAppRoute(request) {
 }
 
 async function mailProxyRoute(request, url) {
-  if (!allowedOrigin(request)) {
+  const requestOrigin = request.headers.get("Origin") || "";
+  if (requestOrigin !== PORTAL_ORIGIN && requestOrigin !== "null") {
     return fail("ORIGIN_REJECTED", "Почтовый API доступен только из LEDERG NET.", 403, PORTAL_ORIGIN);
   }
   if (!["GET", "HEAD", "POST", "PATCH", "DELETE"].includes(request.method)) {
@@ -779,8 +794,12 @@ export default {
       return new Response(null, { status: 204, headers: dohCorsHeaders(origin) });
     }
     if (request.method === "OPTIONS") {
-      if (!allowedOrigin(request)) return new Response(null, { status: 403 });
-      return new Response(null, { status: 204, headers: corsHeaders(origin) });
+      const opaqueMailOrigin = origin === "null" && url.pathname.startsWith("/api/mail/proxy/");
+      if (!allowedOrigin(request) && !opaqueMailOrigin) return new Response(null, { status: 403 });
+      return new Response(null, {
+        status: 204,
+        headers: opaqueMailOrigin ? mailCorsHeaders("null") : corsHeaders(origin)
+      });
     }
     if (url.pathname === "/health" && request.method === "GET") {
       return json({ ok: true, service: "LEDERG CORE", version: "2.0.0", search: true, doh: true, music: "github-contents", auth: "LEDERG MAIL shared identity" }, 200, corsHeaders(origin));
