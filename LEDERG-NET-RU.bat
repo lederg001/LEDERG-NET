@@ -1,7 +1,8 @@
 @echo off
-setlocal
+setlocal EnableExtensions
 chcp 65001 >nul
 title LEDERG NET ACCELERATION
+
 set "LED_NET_ACCEL_DIR=%LOCALAPPDATA%\LEDERG\NET-ACCELERATION"
 set "LED_NET_ACCEL_SCRIPT=%LED_NET_ACCEL_DIR%\LEDERG-NET-ACCELERATION.ps1"
 set "LED_NET_ACCEL_URL=https://lederg-net.cc.cd/LEDERG-NET-ACCELERATION.ps1"
@@ -9,40 +10,79 @@ set "LED_NET_ACCEL_GITHUB=https://raw.githubusercontent.com/lederg001/LEDERG-NET
 set "LED_NET_ACCEL_PROXY=http://176.111.37.5:39811"
 set "LED_NET_ACCEL_ACTION=%~1"
 
+rem UTF-16LE Base64 strings keep this BAT ASCII-only and safe for Windows CMD.
+set "LED_NET_MSG_LOADING_UK=FwQwBDIEMAQ9BEIEMAQ2BDUEPQQ9BE8EIABMAEUARABFAFIARwAgAE4ARQBUACAAQQBDAEMARQBMAEUAUgBBAFQASQBPAE4ALgAuAC4A"
+set "LED_NET_MSG_DOWNLOAD_UK=HQQ1BCAAMgQ0BDAEOwQ+BEEETwQgADcEMAQyBDAEPQRCBDAENgQ4BEIEOAQgADwEPgQ0BEMEOwRMBC4AIAAfBDUEQAQ1BDIEVgRABEIENQQgADcEJwBUBDQEPQQwBD0EPQRPBCAAQgQwBCAAPwQ+BDIEQgQ+BEAEVgRCBEwEIAA3BDAEPwRDBEEEOgQuAA=="
+set "LED_NET_MSG_FAILED_UK=HQQ1BCAAMgQ0BDAEOwQ+BEEETwQgADcEMAQ/BEMEQQRCBDgEQgQ4BCAATABFAEQARQBSAEcAIABOAEUAVAAgAEEAQwBDAEUATABFAFIAQQBUAEkATwBOAC4AIAAdBDAEQgQ4BEEEPQRWBEIETAQgADEEQwQ0BEwELQBPBDoEQwQgADoEOwQwBDIEVgRIBEMELAAgAEkEPgQxBCAANwQwBDoEQAQ4BEIEOAQgADIEVgQ6BD0EPgQuAA=="
+set "LED_NET_MSG_INVALID_UK=HQQ1BDIEVgQ0BD4EPAQwBCAAOgQ+BDwEMAQ9BDQEMAQuACAAFAQ+BDcEMgQ+BDsENQQ9BD4EOgAgAG0AZQBuAHUALAAgAG8AbgAsACAAbwBmAGYALgA="
+set "LED_NET_MSG_LOADING_EN=TABvAGEAZABpAG4AZwAgAEwARQBEAEUAUgBHACAATgBFAFQAIABBAEMAQwBFAEwARQBSAEEAVABJAE8ATgAuAC4ALgA="
+set "LED_NET_MSG_DOWNLOAD_EN=QwBvAHUAbABkACAAbgBvAHQAIABkAG8AdwBuAGwAbwBhAGQAIAB0AGgAZQAgAG0AbwBkAHUAbABlAC4AIABDAGgAZQBjAGsAIAB5AG8AdQByACAAYwBvAG4AbgBlAGMAdABpAG8AbgAgAGEAbgBkACAAdAByAHkAIABhAGcAYQBpAG4ALgA="
+set "LED_NET_MSG_FAILED_EN=TABFAEQARQBSAEcAIABOAEUAVAAgAEEAQwBDAEUATABFAFIAQQBUAEkATwBOACAAYwBvAHUAbABkACAAbgBvAHQAIABzAHQAYQByAHQALgAgAFAAcgBlAHMAcwAgAGEAbgB5ACAAawBlAHkAIAB0AG8AIABjAGwAbwBzAGUAIAB0AGgAaQBzACAAdwBpAG4AZABvAHcALgA="
+set "LED_NET_MSG_INVALID_EN=VQBuAGsAbgBvAHcAbgAgAGMAbwBtAG0AYQBuAGQALgAgAEEAbABsAG8AdwBlAGQAOgAgAG0AZQBuAHUALAAgAG8AbgAsACAAbwBmAGYALgA="
+set "LED_NET_MSG_LOADING_RU=FwQwBDMEQARDBDcEOgQwBCAATABFAEQARQBSAEcAIABOAEUAVAAgAEEAQwBDAEUATABFAFIAQQBUAEkATwBOAC4ALgAuAA=="
+set "LED_NET_MSG_DOWNLOAD_RU=HQQ1BCAAQwQ0BDAEOwQ+BEEETAQgADcEMAQzBEAEQwQ3BDgEQgRMBCAAPAQ+BDQEQwQ7BEwELgAgAB8EQAQ+BDIENQRABEwEQgQ1BCAAQQQ+BDUENAQ4BD0ENQQ9BDgENQQgADgEIAA/BD4EMgRCBD4EQAQ4BEIENQQgADcEMAQ/BEMEQQQ6BC4A"
+set "LED_NET_MSG_FAILED_RU=HQQ1BCAAQwQ0BDAEOwQ+BEEETAQgADcEMAQ/BEMEQQRCBDgEQgRMBCAATABFAEQARQBSAEcAIABOAEUAVAAgAEEAQwBDAEUATABFAFIAQQBUAEkATwBOAC4AIAAdBDAENgQ8BDgEQgQ1BCAAOwROBDEEQwROBCAAOgQ7BDAEMgQ4BEgEQwQsACAARwRCBD4EMQRLBCAANwQwBDoEQARLBEIETAQgAD4EOgQ9BD4ELgA="
+set "LED_NET_MSG_INVALID_RU=HQQ1BDgENwQyBDUEQQRCBD0EMARPBCAAOgQ+BDwEMAQ9BDQEMAQuACAAFAQ+BD8EQwRBBEIEOAQ8BD4EOgAgAG0AZQBuAHUALAAgAG8AbgAsACAAbwBmAGYALgA="
+
 echo.
 echo ==============================================
 echo          LEDERG NET ACCELERATION
 echo ==============================================
-echo.
-choice /C UER /N /M "Choose language [U=UKR, E=EN, R=RU]: "
+"call :say "QwBoAG8AbwBzAGUAIABsAGEAbgBnAHUAYQBnAGUAIAAvACAAHgQxBDUEQARWBEIETAQgADwEPgQyBEMEIAAvACAAEgRLBDEENQRABDgEQgQ1BCAATwQ3BEsEOgQgAFsAVQA9AFUASwBSACwAIABFAD0ARQBOACwAIABSAD0AUgBVAF0AOgAgAA=="
+choice /C UER /N
 if errorlevel 3 goto lang_ru
 if errorlevel 2 goto lang_en
 goto lang_uk
 
 :lang_uk
 set "LED_NET_ACCEL_LANG=uk"
-goto launch
+set "LED_NET_MSG_LOADING=%LED_NET_MSG_LOADING_UK%"
+set "LED_NET_MSG_DOWNLOAD=%LED_NET_MSG_DOWNLOAD_UK%"
+set "LED_NET_MSG_FAILED=%LED_NET_MSG_FAILED_UK%"
+set "LED_NET_MSG_INVALID=%LED_NET_MSG_INVALID_UK%"
+goto validate_action
 
 :lang_en
 set "LED_NET_ACCEL_LANG=en"
-goto launch
+set "LED_NET_MSG_LOADING=%LED_NET_MSG_LOADING_EN%"
+set "LED_NET_MSG_DOWNLOAD=%LED_NET_MSG_DOWNLOAD_EN%"
+set "LED_NET_MSG_FAILED=%LED_NET_MSG_FAILED_EN%"
+set "LED_NET_MSG_INVALID=%LED_NET_MSG_INVALID_EN%"
+goto validate_action
 
 :lang_ru
 set "LED_NET_ACCEL_LANG=ru"
-goto launch
+set "LED_NET_MSG_LOADING=%LED_NET_MSG_LOADING_RU%"
+set "LED_NET_MSG_DOWNLOAD=%LED_NET_MSG_DOWNLOAD_RU%"
+set "LED_NET_MSG_FAILED=%LED_NET_MSG_FAILED_RU%"
+set "LED_NET_MSG_INVALID=%LED_NET_MSG_INVALID_RU%"
+goto validate_action
+
+:validate_action
+if not defined LED_NET_ACCEL_ACTION goto launch
+if /I "%LED_NET_ACCEL_ACTION%"=="menu" goto launch
+if /I "%LED_NET_ACCEL_ACTION%"=="on" goto launch
+if /I "%LED_NET_ACCEL_ACTION%"=="off" goto launch
+call :say "%LED_NET_MSG_INVALID%"
+pause >nul
+exit /b 2
 
 :launch
 if not exist "%LED_NET_ACCEL_DIR%" mkdir "%LED_NET_ACCEL_DIR%" >nul 2>&1
 echo.
-echo Loading LEDERG NET Acceleration...
+call :say "%LED_NET_MSG_LOADING%"
 
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; try { [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $urls=@($env:LED_NET_ACCEL_GITHUB,$env:LED_NET_ACCEL_URL); $ok=$false; foreach($u in $urls) { foreach($useProxy in @($true,$false)) { try { Remove-Item -LiteralPath $env:LED_NET_ACCEL_SCRIPT -Force -ErrorAction SilentlyContinue; $p=@{Uri=$u;OutFile=$env:LED_NET_ACCEL_SCRIPT;TimeoutSec=12;UseBasicParsing=$true;ErrorAction='Stop'}; if($useProxy){$p.Proxy=$env:LED_NET_ACCEL_PROXY}; Invoke-WebRequest @p; if((Get-Item -LiteralPath $env:LED_NET_ACCEL_SCRIPT).Length -gt 12000){$ok=$true;break} } catch {} }; if($ok){break} }; if(-not $ok){throw 'Could not download the acceleration manager. Check the proxy and internet connection.'}; $a=@('-Language',$env:LED_NET_ACCEL_LANG); if($env:LED_NET_ACCEL_ACTION){$a+=@('-Action',$env:LED_NET_ACCEL_ACTION)}; & $env:LED_NET_ACCEL_SCRIPT @a; if($LASTEXITCODE -and $LASTEXITCODE -ne 0){exit $LASTEXITCODE} } catch { Write-Host ('[ERROR] '+$_.Exception.Message); exit 1 }"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; try { [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $urls=@($env:LED_NET_ACCEL_GITHUB,$env:LED_NET_ACCEL_URL); $downloaded=$false; foreach($u in $urls) { foreach($useProxy in @($true,$false)) { try { Remove-Item -LiteralPath $env:LED_NET_ACCEL_SCRIPT -Force -ErrorAction SilentlyContinue; $p=@{Uri=$u;OutFile=$env:LED_NET_ACCEL_SCRIPT;TimeoutSec=12;UseBasicParsing=$true;ErrorAction='Stop'}; if($useProxy){$p.Proxy=$env:LED_NET_ACCEL_PROXY}; Invoke-WebRequest @p; if((Get-Item -LiteralPath $env:LED_NET_ACCEL_SCRIPT).Length -gt 12000){$downloaded=$true;break} } catch {} }; if($downloaded){break} }; if(-not $downloaded){$message=[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($env:LED_NET_MSG_DOWNLOAD)); throw $message}; $invoke=@{Language=$env:LED_NET_ACCEL_LANG}; if($env:LED_NET_ACCEL_ACTION){$invoke.Action=$env:LED_NET_ACCEL_ACTION}; & $env:LED_NET_ACCEL_SCRIPT @invoke } catch { [Console]::OutputEncoding=[Text.Encoding]::UTF8; Write-Host ('[ERROR] '+$_.Exception.Message); exit 1 }"
 
 if errorlevel 1 (
   echo.
-  echo [ERROR] LEDERG NET Acceleration could not start.
-  echo Check your connection and launch this file again.
-  pause
+  call :say "%LED_NET_MSG_FAILED%"
+  pause >nul
 )
 
 endlocal
+exit /b
+
+:say
+powershell.exe -NoLogo -NoProfile -Command "$b='%~1'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; [Console]::WriteLine([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($b)))"
+exit /b
