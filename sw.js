@@ -1,5 +1,5 @@
-const CACHE_NAME = 'lederg-net-shell-v9';
-const CORE_ASSETS = ['./', './index.html', './manifest.webmanifest', './favicon.svg', './styles.css', './app.js'];
+const CACHE_NAME = 'lederg-net-shell-v10';
+const CORE_ASSETS = ['./', './index.html', './manifest.webmanifest', './favicon.svg', './styles.css', './styles-v3.css', './app.js'];
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(CORE_ASSETS)).then(() => self.skipWaiting())));
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', event => {
