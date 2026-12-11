@@ -496,7 +496,7 @@ function Get-SavedProxyState {
   throw 'The saved LEDERG HTTP proxy state is damaged. Review the state file before continuing.'
 }
 function Start-PacServer {
-  $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback,$PacServerPort)
+  $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback,[int]$PacServerPort)
   $listener.Start()
   while ($true) {
     $client = $null; $reader = $null
@@ -604,6 +604,7 @@ function Enable-HttpProxyAcceleration {
     $runCommand = '"' + (Join-Path $PSHOME 'powershell.exe') + '" -NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $ScriptPath + '" -Action pacserver -Language ' + $Language
     $runKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($RunKeyPath)
     try { $runKey.SetValue($PacRunValueName,$runCommand,[Microsoft.Win32.RegistryValueKind]::String); $runKey.Flush() } finally { $runKey.Close() }
+    Start-PacServerProcess
   } catch {
     Restore-RegistrySnapshot -KeyPath $InternetSettingsPath -Snapshot $state.originalInternet
     if ($state.originalRun) { Restore-RegistrySnapshot -KeyPath $RunKeyPath -Snapshot $state.originalRun }
@@ -616,7 +617,6 @@ function Enable-HttpProxyAcceleration {
   Write-Status (T 'proxyScope') Green
   Write-Status ((T 'backup') + ': ' + $ProxyStatePath) DarkGray
   Write-Log ('HTTP PAC ENABLED proxy=' + $ProxyUrl + ' scope=lederg-net.cc.cd')
-  Start-PacServerProcess
   Write-Status (T 'browserRestart') Yellow
   $status = Test-HttpProxyPortal
   Write-Status ((T 'portal') + ': HTTP ' + $status) Cyan
@@ -629,6 +629,8 @@ function Disable-HttpProxyAcceleration {
   $state = Get-SavedProxyState
   if ($state) {
     Restore-RegistrySnapshot -KeyPath $InternetSettingsPath -Snapshot $state.originalInternet
+    if ($state.originalRun) { Restore-RegistrySnapshot -KeyPath $RunKeyPath -Snapshot $state.originalRun }
+    Stop-PacServerProcess -State $state
     if (Test-Path -LiteralPath $PacPath) { Remove-Item -LiteralPath $PacPath -Force }
     Remove-Item -LiteralPath $ProxyStatePath -Force
   }
