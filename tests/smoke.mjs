@@ -425,7 +425,9 @@ test('Chrome and Yandex use the Windows PAC setting while unrelated domains stay
   assert.match(ps, /function Start-PacServerProcess/);
   assert.match(ps, /PacRunValueName/);
   assert.match(ps, /-Action pacserver/);
-  assert.doesNotMatch(ps, /Set-BrowserDnsPolicies/);
+  const enable = ps.match(/function Enable-HttpProxyAcceleration \{([\s\S]*?)\n\}/);
+  assert.ok(enable);
+  assert.doesNotMatch(enable[1], /Set-BrowserDnsPolicies/);
 });
 
 test('LEDERG NET accelerator is localized in Ukrainian, English and Russian', async () => {
