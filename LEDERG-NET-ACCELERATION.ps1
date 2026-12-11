@@ -1,4 +1,4 @@
-﻿param(
+param(
   [ValidateSet('menu','on','off','status')][string]$Action = 'menu',
   [ValidateSet('uk','en','ru')][string]$Language = 'ru'
 )

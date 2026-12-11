@@ -486,6 +486,8 @@ test('LEDERG NET accelerator BAT preserves script and PowerShell exit codes from
   assert.match(bat, /set "LED_NET_ACCEL_DIR=%LOCALAPPDATA%\\LEDERG\\NET-ACCELERATION"/);
   assert.match(bat, /set "LED_NET_ACCEL_SCRIPT=%LED_NET_ACCEL_DIR%\\LEDERG-NET-ACCELERATION\.ps1"/);
   assert.match(bat, /set "LED_NET_PAYLOAD=%TEMP%/);
+  assert.match(bat, /\$payloadText=\[Text\.Encoding\]::UTF8\.GetString\(\[Convert\]::FromBase64String\(\$encoded\)\)/);
+  assert.match(bat, /\[IO\.File\]::WriteAllText\(\$env:LED_NET_ACCEL_SCRIPT,\$payloadText,\(New-Object System\.Text\.UTF8Encoding\(\$true\)\)\)/);
   assert.match(bat, /set "LED_NET_RESULT=%ERRORLEVEL%"/);
   assert.match(bat, /endlocal & exit \/b %LED_NET_RESULT%/);
 });
