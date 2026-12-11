@@ -272,15 +272,15 @@ test('LEDERG NEIRO rejects guests without a LEDERG NET session', async () => {
 
 test('Windows acceleration uses a PAC HTTP proxy only for the LEDERG NET portal and does not configure DNS', async () => {
   const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
-  assert.match(ps, /176\\.111\\.37\\.5/);
+  assert.match(ps, /176\.111\.37\.5/);
   assert.match(ps, /39811/);
   assert.match(ps, /FindProxyForURL/);
-  assert.match(ps, /lederg-net\\.cc\\.cd/);
-  assert.match(ps, /PROXY 176\\.111\\.37\\.5:39811/);
+  assert.match(ps, /lederg-net\.cc\.cd/);
+  assert.match(ps, /PROXY 176\.111\.37\.5:39811/);
   assert.match(ps, /DIRECT/);
   assert.match(ps, /AutoConfigURL/);
-  assert.doesNotMatch(ps, /lederg-core\\.lederg\\.workers\\.dev/);
-  const enable = ps.match(/function Enable-HttpProxyAcceleration \\{([\\s\\S]*?)\\n\\}/);
+  assert.doesNotMatch(ps, /lederg-core\.lederg\.workers\.dev/);
+  const enable = ps.match(/function Enable-HttpProxyAcceleration \{([\s\S]*?)\n\}/);
   assert.ok(enable, 'HTTP proxy enable action must exist');
   assert.doesNotMatch(enable[1], /Add-DnsClientNrptRule|Set-DohResolver|Set-BrowserDnsPolicies|Resolve-DnsName|netsh/i);
 });
@@ -369,22 +369,22 @@ test('LEDERG NET accelerator is self-contained and embeds the domain-scoped HTTP
   const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
   const legacyPs = await readFile(new URL('../LEDERG-NET-RU.ps1', import.meta.url), 'utf8');
   assert.equal(legacyBat, bat);
-  assert.match(legacyPs, /LEDERG-NET-ACCELERATION\\.ps1/);
+  assert.match(legacyPs, /LEDERG-NET-ACCELERATION\.ps1/);
   for (const launcher of [bat, legacyBat]) {
-    assert.ok(!/[^\\x00-\\x7F]/.test(launcher));
+    assert.ok(!/[^\x00-\x7F]/.test(launcher));
     assert.match(launcher, /FromBase64String/);
     assert.match(launcher, /BEGIN EMBEDDED POWERSHELL/);
     assert.match(launcher, /END EMBEDDED POWERSHELL/);
-    assert.doesNotMatch(launcher, /raw\\.githubusercontent\\.com|Invoke-WebRequest/i);
+    assert.doesNotMatch(launcher, /raw\.githubusercontent\.com|Invoke-WebRequest/i);
   }
-  const payload = bat.match(/rem BEGIN EMBEDDED POWERSHELL\\r?\\n\\(\\r?\\n([\\s\\S]*?)\\r?\\n\\)> "%LED_NET_PAYLOAD%"/);
+  const payload = bat.match(/rem BEGIN EMBEDDED POWERSHELL\r?\n\(\r?\n([\s\S]*?)\r?\n\)> "%LED_NET_PAYLOAD%"/);
   assert.ok(payload);
-  const encoded = payload[1].split(/\\r?\\n/).map(line => line.replace(/^echo\\s+/, '').trim()).join('');
+  const encoded = payload[1].split(/\r?\n/).map(line => line.replace(/^echo\s+/, '').trim()).join('');
   assert.equal(Buffer.from(encoded, 'base64').toString('utf8'), ps);
-  assert.match(ps, /176\\.111\\.37\\.5/);
+  assert.match(ps, /176\.111\.37\.5/);
   assert.match(ps, /39811/);
   assert.match(ps, /FindProxyForURL/);
-  assert.match(ps, /PROXY 176\\.111\\.37\\.5:39811/);
+  assert.match(ps, /PROXY 176\.111\.37\.5:39811/);
   assert.match(ps, /return "DIRECT"/);
   assert.match(ps, /AutoConfigURL/);
   assert.match(ps, /function Restore-DnsState/);
@@ -394,12 +394,12 @@ test('LEDERG NET accelerator is self-contained and embeds the domain-scoped HTTP
 
 test('LEDERG NET proxy routes only the requested portal hostname through the configured HTTP proxy', async () => {
   const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
-  const pac = ps.match(/\\$PacContent = @'([\\s\\S]*?)'@/);
+  const pac = ps.match(/\$PacContent = @'([\s\S]*?)'@/);
   assert.ok(pac, 'PAC source must be embedded in the PowerShell module');
-  assert.match(pac[1], /host === "lederg-net\\.cc\\.cd"/);
-  assert.match(pac[1], /PROXY 176\\.111\\.37\\.5:39811/);
+  assert.match(pac[1], /host === "lederg-net\.cc\.cd"/);
+  assert.match(pac[1], /PROXY 176\.111\.37\.5:39811/);
   assert.match(pac[1], /return "DIRECT"/);
-  assert.doesNotMatch(pac[1], /workers\\.dev|google\\.com|cloudflare/i);
+  assert.doesNotMatch(pac[1], /workers\.dev|google\.com|cloudflare/i);
   assert.match(ps, /function Enable-HttpProxyAcceleration/);
   assert.match(ps, /function Disable-HttpProxyAcceleration/);
   assert.match(ps, /function Show-HttpProxyStatus/);
@@ -412,7 +412,7 @@ test('LEDERG NET proxy OFF restores the previous PAC setting and removes only it
   assert.match(ps, /originalInternet/);
   assert.match(ps, /Restore-RegistrySnapshot/);
   assert.match(ps, /AutoConfigURL/);
-  assert.match(ps, /Remove-Item -LiteralPath \\$PacPath/);
+  assert.match(ps, /Remove-Item -LiteralPath \$PacPath/);
   assert.match(ps, /Restore-DnsState/);
   assert.match(ps, /Remove-LegacyHttpProxy/);
 });
