@@ -29,9 +29,9 @@ $ScriptPath = $PSCommandPath
 if (-not $LogPath) { $LogPath = Join-Path $Root 'acceleration.log' }
 
 $Text = @{
-  uk = @{ title='LEDERG NET ACCELERATION'; menu='ГОЛОВНЕ МЕНЮ'; enable='Увімкнути прискорення LEDERG NET'; disable='Вимкнути прискорення та відновити налаштування'; exit='Вийти'; choose='Ваш вибір'; dnsTitle='ОБЕРІТЬ DNS-РЕЗОЛВЕР'; dnsAuto='Автоматично: найшвидший доступний'; dnsCloudflare='Cloudflare DNS over HTTPS'; dnsGoogle='Google Public DNS over HTTPS'; dnsQuad9='Quad9 DNS over TLS'; dnsChoose='Оберіть DNS (1-4)'; checking='Перевіряємо DNS та проксі...'; resolverOk='DNS-резолвер відповідає'; resolverWarn='DNS не відповідає. Спробуємо резервні DNS та DNS через проксі.'; proxy='Проксі-маршрут'; starting='Запускаємо локальний захищений міст...'; connected='Локальний міст активний.'; configured='Прискорення LEDERG NET увімкнено.'; scope='Через DNS + проксі проходять лише домени LEDERG.'; other='Інші сайти та системні DNS не змінюються.'; warnProxy='Проксі не пройшов перевірку. PAC зберігає резервний прямий маршрут.'; testFailed='Перевірка HTTPS через міст не пройшла. Перевірте журнал.'; disabled='Прискорення вимкнено, попередні налаштування відновлено.'; saved='Журнал'; press='Натисніть Enter, щоб повернутися до меню.'; error='ПОМИЛКА'; resolverChoice='Обраний DNS'; resource='Міст використовує ресурси ПК лише під час ваших запитів до LEDERG. Фоновий трафік та доступ для інших користувачів не створюються.' }
-  en = @{ title='LEDERG NET ACCELERATION'; menu='MAIN MENU'; enable='Enable LEDERG NET acceleration'; disable='Disable acceleration and restore settings'; exit='Exit'; choose='Select'; dnsTitle='SELECT DNS RESOLVER'; dnsAuto='Auto: fastest available'; dnsCloudflare='Cloudflare DNS over HTTPS'; dnsGoogle='Google Public DNS over HTTPS'; dnsQuad9='Quad9 DNS over TLS'; dnsChoose='Select DNS (1-4)'; checking='Checking DNS and proxy...'; resolverOk='DNS resolver responds'; resolverWarn='DNS resolver did not respond. Trying backup resolvers and proxy-side DNS.'; proxy='Proxy route'; starting='Starting the local secure bridge...'; connected='Local bridge is online.'; configured='LEDERG NET acceleration is enabled.'; scope='Only LEDERG domains use DNS + proxy routing.'; other='Other websites and system DNS settings remain unchanged.'; warnProxy='Proxy check failed. PAC keeps a direct fallback.'; testFailed='HTTPS test through the bridge failed. Check the log.'; disabled='Acceleration is disabled and previous settings have been restored.'; saved='Log'; press='Press Enter to return to the menu.'; error='ERROR'; resolverChoice='Selected DNS'; resource='The bridge uses PC resources only while your own LEDERG requests pass through it. No background traffic or relay for other users is created.' }
-  ru = @{ title='LEDERG NET ACCELERATION'; menu='ГЛАВНОЕ МЕНЮ'; enable='Включить ускорение LEDERG NET'; disable='Отключить ускорение и восстановить настройки'; exit='Выход'; choose='Ваш выбор'; dnsTitle='ВЫБЕРИТЕ DNS-РЕЗОЛВЕР'; dnsAuto='Автоматически: самый быстрый доступный'; dnsCloudflare='Cloudflare DNS over HTTPS'; dnsGoogle='Google Public DNS over HTTPS'; dnsQuad9='Quad9 DNS over TLS'; dnsChoose='Выберите DNS (1-4)'; checking='Проверяем DNS и прокси...'; resolverOk='DNS-резолвер отвечает'; resolverWarn='DNS не ответил. Проверим резервные DNS и DNS через прокси.'; proxy='Маршрут через прокси'; starting='Запускаем локальный защищённый мост...'; connected='Локальный мост работает.'; configured='Ускорение LEDERG NET включено.'; scope='Через DNS + прокси проходят только домены LEDERG.'; other='Другие сайты и системные DNS не изменяются.'; warnProxy='Прокси не прошёл проверку. PAC оставляет прямой резервный маршрут.'; testFailed='Проверка HTTPS через мост не прошла. Проверьте журнал.'; disabled='Ускорение отключено, предыдущие настройки восстановлены.'; saved='Журнал'; press='Нажмите Enter, чтобы вернуться в меню.'; error='ОШИБКА'; resolverChoice='Выбранный DNS'; resource='Мост использует ресурсы ПК только во время ваших запросов к LEDERG. Фоновый трафик и ретрансляция для других пользователей не создаются.' }
+  uk = @{ title='LEDERG NET ACCELERATION'; menu='ГОЛОВНЕ МЕНЮ'; enable='Увімкнути прискорення LEDERG NET'; disable='Вимкнути прискорення та відновити налаштування'; exit='Вийти'; choose='Ваш вибір'; dnsTitle='ОБЕРІТЬ DNS-РЕЗОЛВЕР'; dnsAuto='Автоматично: доступний DNS із резервами'; dnsCloudflare='Cloudflare DNS over HTTPS'; dnsGoogle='Google Public DNS over HTTPS'; dnsQuad9='Quad9 DNS over TLS'; dnsChoose='Оберіть DNS (1-4)'; checking='Перевіряємо DNS та проксі...'; resolverOk='DNS-резолвер відповідає'; resolverWarn='DNS не відповідає. Спробуємо резервні DNS та DNS через проксі.'; proxy='Проксі-маршрут'; starting='Запускаємо локальний захищений міст...'; connected='Локальний міст активний.'; configured='Прискорення LEDERG NET увімкнено.'; scope='Через DNS + проксі проходять лише домени LEDERG.'; other='Інші сайти та системні DNS не змінюються.'; warnProxy='Проксі не пройшов перевірку. PAC зберігає резервний прямий маршрут.'; testFailed='Перевірка HTTPS через міст не пройшла. Перевірте журнал.'; disabled='Прискорення вимкнено, попередні налаштування відновлено.'; saved='Журнал'; press='Натисніть Enter, щоб повернутися до меню.'; error='ПОМИЛКА'; resolverChoice='Обраний DNS'; resource='Міст використовує ресурси ПК лише під час ваших запитів до LEDERG. Фоновий трафік та доступ для інших користувачів не створюються.' }
+  en = @{ title='LEDERG NET ACCELERATION'; menu='MAIN MENU'; enable='Enable LEDERG NET acceleration'; disable='Disable acceleration and restore settings'; exit='Exit'; choose='Select'; dnsTitle='SELECT DNS RESOLVER'; dnsAuto='Auto: available resolver with fallback'; dnsCloudflare='Cloudflare DNS over HTTPS'; dnsGoogle='Google Public DNS over HTTPS'; dnsQuad9='Quad9 DNS over TLS'; dnsChoose='Select DNS (1-4)'; checking='Checking DNS and proxy...'; resolverOk='DNS resolver responds'; resolverWarn='DNS resolver did not respond. Trying backup resolvers and proxy-side DNS.'; proxy='Proxy route'; starting='Starting the local secure bridge...'; connected='Local bridge is online.'; configured='LEDERG NET acceleration is enabled.'; scope='Only LEDERG domains use DNS + proxy routing.'; other='Other websites and system DNS settings remain unchanged.'; warnProxy='Proxy check failed. PAC keeps a direct fallback.'; testFailed='HTTPS test through the bridge failed. Check the log.'; disabled='Acceleration is disabled and previous settings have been restored.'; saved='Log'; press='Press Enter to return to the menu.'; error='ERROR'; resolverChoice='Selected DNS'; resource='The bridge uses PC resources only while your own LEDERG requests pass through it. No background traffic or relay for other users is created.' }
+  ru = @{ title='LEDERG NET ACCELERATION'; menu='ГЛАВНОЕ МЕНЮ'; enable='Включить ускорение LEDERG NET'; disable='Отключить ускорение и восстановить настройки'; exit='Выход'; choose='Ваш выбор'; dnsTitle='ВЫБЕРИТЕ DNS-РЕЗОЛВЕР'; dnsAuto='Автоматически: доступный DNS с резервами'; dnsCloudflare='Cloudflare DNS over HTTPS'; dnsGoogle='Google Public DNS over HTTPS'; dnsQuad9='Quad9 DNS over TLS'; dnsChoose='Выберите DNS (1-4)'; checking='Проверяем DNS и прокси...'; resolverOk='DNS-резолвер отвечает'; resolverWarn='DNS не ответил. Проверим резервные DNS и DNS через прокси.'; proxy='Маршрут через прокси'; starting='Запускаем локальный защищённый мост...'; connected='Локальный мост работает.'; configured='Ускорение LEDERG NET включено.'; scope='Через DNS + прокси проходят только домены LEDERG.'; other='Другие сайты и системные DNS не изменяются.'; warnProxy='Прокси не прошёл проверку. PAC оставляет прямой резервный маршрут.'; testFailed='Проверка HTTPS через мост не прошла. Проверьте журнал.'; disabled='Ускорение отключено, предыдущие настройки восстановлены.'; saved='Журнал'; press='Нажмите Enter, чтобы вернуться в меню.'; error='ОШИБКА'; resolverChoice='Выбранный DNS'; resource='Мост использует ресурсы ПК только во время ваших запросов к LEDERG. Фоновый трафик и ретрансляция для других пользователей не создаются.' }
 }
 function T { param([string]$Key); return [string]$Text[$Language][$Key] }
 function Write-Status { param([string]$Message,[ConsoleColor]$Color=[ConsoleColor]::Gray); Write-Host $Message -ForegroundColor $Color }
@@ -232,7 +232,7 @@ public static class LEDERGAccelerationBridge
         {
             network.ReadTimeout = 6500; network.WriteTimeout = 6500;
             SslStream ssl = new SslStream(network, false);
-            ssl.AuthenticateAsClient(serverName, null, SslProtocols.Tls12, true);
+            ssl.AuthenticateAsClient(serverName, null, SslProtocols.Tls12, false);
             return new TlsChannel { Client = tcp, Stream = ssl };
         }
         catch { try { tcp.Close(); } catch { } return null; }
@@ -495,9 +495,40 @@ function Test-Portal {
   try{$response=$request.GetResponse();try{return ([int]$response.StatusCode -ge 200 -and [int]$response.StatusCode -lt 500)}finally{$response.Close()}}
   catch{return $false}
 }
+function Get-ExistingBridgeProcessId {
+  $connection = $null
+  try {
+    if (Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue) {
+      $connection = Get-NetTCPConnection -LocalPort $LocalProxyPort -State Listen -ErrorAction SilentlyContinue |
+        Where-Object { $_.LocalAddress -eq $LocalProxyAddress } | Select-Object -First 1
+    }
+    if (-not $connection) {
+      $line = netstat.exe -ano -p tcp 2>$null | Select-String (':' + $LocalProxyPort + '\\s+.*LISTENING')
+      if ($line) {
+        $parts = ($line.Line.Trim() -split '\\s+')
+        if ($parts.Length -ge 5) { $pidValue = [int]$parts[-1] }
+      }
+    } else {
+      $pidValue = [int]$connection.OwningProcess
+    }
+    if (-not $pidValue) { return $null }
+    $processInfo = Get-CimInstance Win32_Process -Filter ('ProcessId = ' + $pidValue) -ErrorAction SilentlyContinue
+    if ($processInfo -and $processInfo.CommandLine -and
+        $processInfo.CommandLine.Contains($ScriptPath) -and
+        $processInfo.CommandLine.Contains('-Service')) {
+      return $pidValue
+    }
+    throw "Local port $LocalProxyPort is already used by another process. Close it before enabling LEDERG NET Acceleration."
+  } catch {
+    if ($_.Exception.Message -like 'Local port * is already used*') { throw }
+    return $null
+  }
+}
+
 function Start-LocalBridge {
   param([string]$PreferredResolver)
-  if(Test-TcpPort -HostName $LocalProxyAddress -Port $LocalProxyPort -TimeoutMs 250){return [pscustomobject]@{pid=$null;alreadyRunning=$true}}
+  $existingPid = Get-ExistingBridgeProcessId
+  if ($existingPid) { return [pscustomobject]@{pid=$existingPid;alreadyRunning=$true} }
   $powerShell=Join-Path $PSHOME 'powershell.exe'
   if(-not (Test-Path -LiteralPath $powerShell)){$powerShell='powershell.exe'}
   $arguments='-NoLogo -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $ScriptPath + '" -Service -Resolver ' + $PreferredResolver + ' -Language ' + $Language + ' -LogPath "' + $LogPath + '"'
