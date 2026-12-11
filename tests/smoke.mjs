@@ -91,7 +91,7 @@ test('secrets never appear in the browser bundle', () => {
 test('PWA shell cache is refreshed and no external apps are cached', () => {
   assert.equal(manifest.name, 'LEDERG NET');
   assert.equal(manifest.start_url, './');
-  assert.match(sw, /lederg-net-shell-v10/);
+  assert.match(sw, /lederg-net-shell-v11/);
   assert.match(sw, /new URL\(request.url\)\.origin !== self.location.origin/);
 });
 test('portal app and core worker have parsable JavaScript', () => {
@@ -269,41 +269,77 @@ test('LEDERG NEIRO rejects guests without a LEDERG NET session', async () => {
   assert.equal(response.status, 401);
 });
 
-test('Russia BAT configures per-domain direct-first HTTP proxy fallback only for LEDERG endpoints', async () => {
-  const bat = await readFile(new URL('../LEDERG-NET-RU.bat', import.meta.url), 'utf8');
-  const ps = await readFile(new URL('../LEDERG-NET-RU.ps1', import.meta.url), 'utf8');
+test('LEDERG NET Acceleration has a multilingual ASCII bootstrapper', async () => {
+  const bat = await readFile(new URL('../LEDERG-NET-ACCELERATION.bat', import.meta.url), 'utf8');
   assert.ok(!/[^\x00-\x7F]/.test(bat), 'BAT must be ASCII-only');
+  assert.match(bat, /choice \/C UER/);
+  assert.match(bat, /LED_NET_ACCEL_LANG=uk/);
+  assert.match(bat, /LED_NET_ACCEL_LANG=en/);
+  assert.match(bat, /LED_NET_ACCEL_LANG=ru/);
+  assert.match(bat, /LEDERG NET ACCELERATION/);
+  assert.match(bat, /raw\.githubusercontent\.com/);
+  assert.match(bat, /176\.111\.37\.5:39811/);
   assert.match(bat, /Invoke-WebRequest/);
-  assert.match(bat, /LEDERG-NET-RU\.ps1/);
-  assert.match(ps, /176\.111\.37\.5:39811/);
-  assert.match(ps, /return "\$route"/);
-  assert.match(ps, /DIRECT; PROXY/);
-  assert.match(ps, /PROXY \$ProxyAddress; DIRECT/);
-  assert.match(ps, /curl\.exe/);
-  assert.match(ps, /proxy-backup\.json/);
-  assert.match(ps, /ConvertFrom-Json/);
-  assert.match(ps, /lederg-net\.cc\.cd/);
-  assert.match(ps, /ledmail\.cc\.cd/);
-  assert.match(ps, /AutoConfigURL/);
-  assert.ok(!ps.includes('netsh winhttp set proxy'));
+  assert.match(bat, /LEDERG-NET-ACCELERATION\.ps1/);
 });
 
+test('LEDERG Acceleration bridges selected DNS resolution through the HTTP proxy', async () => {
+  const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
+  assert.match(ps, /Cloudflare DNS over HTTPS/);
+  assert.match(ps, /Google Public DNS over HTTPS/);
+  assert.match(ps, /Quad9 DNS over TLS/);
+  assert.match(ps, /cloudflare-dns\.com/);
+  assert.match(ps, /dns\.google/);
+  assert.match(ps, /dns\.quad9\.net/);
+  assert.match(ps, /1\.1\.1\.1/);
+  assert.match(ps, /8\.8\.8\.8/);
+  assert.match(ps, /9\.9\.9\.9/);
+  assert.match(ps, /TryOpenUpstreamTunnel/);
+  assert.match(ps, /CONNECT /);
+  assert.match(ps, /DNS OK provider=/);
+  assert.match(ps, /DNS FALLBACK/);
+  assert.match(ps, /DIRECT FALLBACK HOST=/);
+  assert.match(ps, /ALL ROUTES FAILED HOST=/);
+  assert.match(ps, /WriteHttpError\(localStream, 502/);
+  assert.match(ps, /DNS is queried on the first LEDERG request/);
+  const enableSection = ps.slice(ps.indexOf('function Enable-Acceleration'), ps.indexOf('function Stop-LocalBridge'));
+  assert.ok(!enableSection.includes('ResolveForTest'), 'installation must not block on an eager external DNS probe');
+  assert.match(enableSection, /localBridgeReady/);
+  assert.match(ps, /127\.0\.0\.1/);
+  assert.match(ps, /176\.111\.37\.5/);
+  assert.match(ps, /lederg-net\.cc\.cd/);
+  assert.match(ps, /ledmail\.cc\.cd/);
+  assert.match(ps, /lederg-core\.lederg\.workers\.dev/);
+  assert.match(ps, /lederg-neiro-edge/);
+  assert.match(ps, /AutoConfigURL/);
+  assert.match(ps, /InternetSettingsPath/);
+  assert.match(ps, /Restore-RegistrySnapshot/);
+  assert.ok(!ps.includes('Set-DnsClientServerAddress'), 'global adapter DNS settings must not be changed');
+  assert.ok(!ps.includes('netsh winhttp set proxy'), 'global WinHTTP proxy must not be changed');
+});
 
-test('publishes the Russia fallback launcher and limits proxy routing to LEDERG hosts', async () => {
+test('LEDERG Acceleration only relays LEDERG CONNECT requests and does not create an open proxy', async () => {
+  const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
+  assert.match(ps, /IsAllowedHost/);
+  assert.match(ps, /HTTPS CONNECT is required/);
+  assert.match(ps, /port != 443/);
+  assert.match(ps, /127\.0\.0\.1/);
+  assert.match(ps, /servicePid/);
+  assert.match(ps, /LEDERG NET Acceleration/);
+  assert.match(ps, /No background traffic or relay for other users is created/);
+});
+
+test('legacy RU filenames remain compatibility launchers for LEDERG NET Acceleration', async () => {
   const bat = await readFile(new URL('../LEDERG-NET-RU.bat', import.meta.url), 'utf8');
   const ps = await readFile(new URL('../LEDERG-NET-RU.ps1', import.meta.url), 'utf8');
   const workflow = await readFile(new URL('../.github/workflows/deploy-pages.yml', import.meta.url), 'utf8');
-  assert.match(bat, /LEDERG-NET-RU\.ps1/);
   assert.ok(!/[^\x00-\x7F]/.test(bat));
-  assert.match(ps, /176\.111\.37\.5:39811/);
-  assert.match(ps, /PROXY \$ProxyAddress; DIRECT/);
-  for (const host of ['lederg-net.cc.cd','ledmail.cc.cd','lederg-core.lederg.workers.dev']) assert.ok(ps.includes(host));
-  assert.match(ps, /return "DIRECT"/);
-  assert.match(ps, /Disable-LedergRoute/);
+  assert.match(bat, /LEDERG-NET-ACCELERATION\.ps1/);
+  assert.match(ps, /LEDERG-NET-ACCELERATION\.ps1/);
+  assert.match(workflow, /LEDERG-NET-ACCELERATION\.bat/);
+  assert.match(workflow, /LEDERG-NET-ACCELERATION\.ps1/);
   assert.match(workflow, /LEDERG-NET-RU\.bat/);
-  assert.match(workflow, /LEDERG-NET-RU\.ps1/);
-  assert.match(workflow, /styles-v3\.css/);
-  assert.ok(html.includes('class="ru-connect-link"'));
+  assert.match(html, /LEDERG-NET-ACCELERATION\.bat/);
 });
 
 test('LEDERG NEIRO voice transcription uses the authenticated Nova-3 edge pool', async () => {
@@ -371,20 +407,25 @@ test('GitHub Models permission labels do not imply an available inference API', 
   assert.match(html, /GitHub отключил GitHub Models Inference API/);
 });
 
-test('RU launcher is ASCII-only and downloads the route manager before running it', async () => {
-  const bat = await readFile(new URL('../LEDERG-NET-RU.bat', import.meta.url), 'utf8');
-  const ps = await readFile(new URL('../LEDERG-NET-RU.ps1', import.meta.url), 'utf8');
-  assert.ok(!/[^\x00-\x7F]/.test(bat), 'BAT must remain plain ASCII for cmd.exe compatibility');
-  assert.match(bat, /LEDERG-NET-RU\.ps1/);
-  assert.match(bat, /Invoke-WebRequest/);
+test('all Windows acceleration launchers are ASCII and use the new multilingual manager', async () => {
+  const bat = await readFile(new URL('../LEDERG-NET-ACCELERATION.bat', import.meta.url), 'utf8');
+  const legacyBat = await readFile(new URL('../LEDERG-NET-RU.bat', import.meta.url), 'utf8');
+  const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
+  const legacyPs = await readFile(new URL('../LEDERG-NET-RU.ps1', import.meta.url), 'utf8');
+  for (const launcher of [bat, legacyBat]) {
+    assert.ok(!/[^\x00-\x7F]/.test(launcher), 'BAT must remain plain ASCII for cmd.exe compatibility');
+    assert.match(launcher, /Invoke-WebRequest/);
+    assert.match(launcher, /LEDERG-NET-ACCELERATION\.ps1/);
+  }
+  assert.match(bat, /choice \/C UER/);
+  assert.match(bat, /LED_NET_ACCEL_LANG=uk/);
+  assert.match(bat, /LED_NET_ACCEL_LANG=en/);
+  assert.match(bat, /LED_NET_ACCEL_LANG=ru/);
+  assert.match(bat, /raw\.githubusercontent\.com/);
   assert.match(ps, /function FindProxyForURL/);
-  assert.match(ps, /176\.111\.37\.5:39811/);
-  assert.match(ps, /lederg-net\.cc\.cd/);
-  assert.match(ps, /ledmail\.cc\.cd/);
-  assert.match(ps, /lederg-core\.lederg\.workers\.dev/);
-  assert.match(ps, /DIRECT; PROXY/);
-  assert.match(ps, /PROXY .*; DIRECT/);
-  assert.match(ps, /AutoConfigURL/);
-  assert.match(ps, /Get-SavedOriginal/);
-  assert.match(ps, /Previous Windows proxy settings have been restored/);
+  assert.match(ps, /176\.111\.37\.5/);
+  assert.match(ps, /Cloudflare DNS over HTTPS/);
+  assert.match(ps, /Google Public DNS over HTTPS/);
+  assert.match(ps, /Quad9 DNS over TLS/);
+  assert.match(legacyPs, /LEDERG-NET-ACCELERATION\.ps1/);
 });
