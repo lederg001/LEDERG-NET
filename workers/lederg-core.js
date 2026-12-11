@@ -505,7 +505,7 @@ async function mailAppRoute(request) {
     'function requestBridgeToken(){window.parent.postMessage({type:"LEDERG_MAIL_READY",nonce:NONCE},PORTAL);}',
     'requestBridgeToken();',
     'setInterval(requestBridgeToken,240000);',
-    'var previousFetch=window.fetch.bind(window);'
+    'var previousFetch=window.fetch.bind(window);',
     'window.fetch=async function(input,init){',
     'var target;',
     'try{target=new URL(input instanceof Request?input.url:String(input),document.baseURI);}catch(_){return previousFetch(input,init);}',
