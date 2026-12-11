@@ -48,7 +48,7 @@ jobs:
           test -s workers/lederg-core.js
           test -s LEDERG-NET-ACCELERATION.bat
           test -s LEDERG-NET-ACCELERATION.ps1
-          pwsh -NoLogo -NoProfile -Command '$e=$null; $t=$null; [System.Management.Automation.Language.Parser]::ParseFile("LEDERG-NET-ACCELERATION.ps1",[ref]$t,[ref]$e) > $null; if($e.Count){$e | Format-List; exit 1}'
+          pwsh -NoLogo -NoProfile -File LEDERG-NET-ACCELERATION.ps1 -ValidateOnly -Language en
           test -s LEDERG-NET-RU.bat
           test -s LEDERG-NET-RU.ps1
           grep -Fx 'lederg-net.cc.cd' CNAME
