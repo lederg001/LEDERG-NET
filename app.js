@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const CORE = 'https://lederg-core.lederg.workers.dev';
-  const MAIL = 'https://ledmail.cc.cd/';
+  const MAIL = 'https://lederg-net.cc.cd/';
   const $ = (id) => document.getElementById(id);
   let mailLoaded = false, tracks = [], chosenFile = null, authUser = null, pendingModule = null, authMode = 'login';
   let adminNav = null, adminConversation = [], adminLoaded = false;
@@ -244,11 +244,30 @@
     }
   });
 
-  function loadMail() {
+  async function loadMail() {
     if (!authUser) { pendingModule = 'mail'; openAuth('login'); return; }
     if (!mailLoaded) {
-      mailLoaded = true;
-      $('mail-frame').src = MAIL;
+      $('mail-loading').classList.remove('loaded');
+      try {
+        const response = await fetch(CORE + '/api/mail/app', {
+          method: 'GET',
+          headers: { Accept: 'text/html' },
+          cache: 'no-store',
+          credentials: 'omit'
+        });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const html = await response.text();
+        if (!html.includes('LEDERG MAIL') || !html.includes('lederg-net-mail-proxy')) {
+          throw new Error('Почтовый интерфейс вернул некорректный ответ.');
+        }
+        $('mail-frame').srcdoc = html;
+        mailLoaded = true;
+      } catch (error) {
+        mailLoaded = false;
+        $('mail-loading').classList.add('loaded');
+        const status = $('mail-loading').querySelector('small');
+        if (status) status.textContent = 'Не удалось подключить LEDERG MAIL: ' + (error.message || 'ошибка загрузки');
+      }
     } else sendMailBridgeToken();
   }
   async function sendMailBridgeToken() {
