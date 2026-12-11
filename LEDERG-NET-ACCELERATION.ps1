@@ -95,7 +95,7 @@ function Get-GlobalDohMode {
   $match = [regex]::Match($output,'(?im)^\s*(?:DoH|DNS over HTTPS)\s*[:=]\s*(yes|no|auto)\b')
   if (-not $match.Success) {
     $dump = Invoke-Netsh -Arguments @('dnsclient','dump')
-    $match = [regex]::Match($dump,'(?im)^\s*set\s+global[^\r\n]*\bdoh=(yes|no|auto)\b')
+    $match = [regex]::Match($dump,'(?im)^\s*(?:set|add)\s+global[^\r\n]*\bdoh=(yes|no|auto)\b')
   }
   if (-not $match.Success) { throw 'Windows did not report its global DoH mode; no DNS settings were changed.' }
   return $match.Groups[1].Value.ToLowerInvariant()
