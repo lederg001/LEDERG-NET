@@ -481,3 +481,8 @@ test('LEDERG NET acceleration BAT preserves the PowerShell exit code', async () 
   assert.match(bat, /set "LED_NET_RESULT=%ERRORLEVEL%"/);
   assert.match(bat, /endlocal & exit \/b %LED_NET_RESULT%/);
 });
+
+test('LEDERG NET acceleration PowerShell source avoids smart quotes that terminate strings', async () => {
+  const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
+  assert.doesNotMatch(ps, /[\u2018\u2019\u201c\u201d]/);
+});
