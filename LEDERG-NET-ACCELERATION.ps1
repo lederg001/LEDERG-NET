@@ -605,7 +605,7 @@ function FindProxyForURL(url, host) {
   Save-Utf8 -Path $PacPath -Content $pac
   $state=[ordered]@{
     version=3;originalInternet=$original.originalInternet;originalRun=$original.originalRun
-    checkedAt=(Get-Date).ToUniversalTime().ToString('o');resolver=$Resolver;resolverTestIp=$dnsTest
+    checkedAt=(Get-Date).ToUniversalTime().ToString('o');resolver=$Resolver;resolverSelected=$Resolver
     upstreamProxy=($ProxyAddress+':'+$ProxyPort);localProxy=($LocalProxyAddress+':'+$LocalProxyPort)
     servicePid=$bridge.pid;proxyTcpReachable=[bool]$proxyTcp;localBridgeReady=[bool]$bridgeReady;pacPath=$PacPath
   }
