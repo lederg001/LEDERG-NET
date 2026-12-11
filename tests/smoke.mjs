@@ -420,10 +420,11 @@ test('Chrome and Yandex use the Windows PAC setting while unrelated domains stay
   const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
   assert.match(ps, /InternetSettingsPath/);
   assert.match(ps, /AutoConfigURL/);
-  assert.match(ps, /\[System\.Uri\]\$PacPath\)\.AbsoluteUri/);
-  assert.match(ps, /SetValue\('AutoConfigURL'/);
-  assert.match(ps, /FindProxyForURL/);
-  assert.match(ps, /return "DIRECT"/);
+  assert.match(ps, /http:\/\/127\.0\.0\.1:39182\/lederg-net-proxy\.pac/);
+  assert.match(ps, /function Start-PacServer/);
+  assert.match(ps, /function Start-PacServerProcess/);
+  assert.match(ps, /PacRunValueName/);
+  assert.match(ps, /-Action pacserver/);
   assert.doesNotMatch(ps, /Set-BrowserDnsPolicies/);
 });
 
