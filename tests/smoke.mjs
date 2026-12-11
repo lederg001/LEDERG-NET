@@ -298,6 +298,13 @@ test('LEDERG Acceleration bridges selected DNS resolution through the HTTP proxy
   assert.match(ps, /CONNECT /);
   assert.match(ps, /DNS OK provider=/);
   assert.match(ps, /DNS FALLBACK/);
+  assert.match(ps, /DIRECT FALLBACK HOST=/);
+  assert.match(ps, /ALL ROUTES FAILED HOST=/);
+  assert.match(ps, /WriteHttpError\(localStream, 502/);
+  assert.match(ps, /DNS is queried on the first LEDERG request/);
+  const enableSection = ps.slice(ps.indexOf('function Enable-Acceleration'), ps.indexOf('function Stop-LocalBridge'));
+  assert.ok(!enableSection.includes('ResolveForTest'), 'installation must not block on an eager external DNS probe');
+  assert.match(enableSection, /localBridgeReady/);
   assert.match(ps, /127\.0\.0\.1/);
   assert.match(ps, /176\.111\.37\.5/);
   assert.match(ps, /lederg-net\.cc\.cd/);
