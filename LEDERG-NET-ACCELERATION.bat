@@ -28,8 +28,8 @@ echo.
 echo ==============================================
 echo          LEDERG NET ACCELERATION
 echo ==============================================
-echo.
-choice /C UER /N /M "Language / Мова / Язык [U=UKR, E=ENG, R=RUS]: "
+"call :say "QwBoAG8AbwBzAGUAIABsAGEAbgBnAHUAYQBnAGUAIAAvACAAHgQxBDUEQARWBEIETAQgADwEPgQyBEMEIAAvACAAEgRLBDEENQRABDgEQgQ1BCAATwQ3BEsEOgQgAFsAVQA9AFUASwBSACwAIABFAD0ARQBOACwAIABSAD0AUgBVAF0AOgAgAA=="
+choice /C UER /N
 if errorlevel 3 goto lang_ru
 if errorlevel 2 goto lang_en
 goto lang_uk
