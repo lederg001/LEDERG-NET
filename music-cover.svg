@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640">
+<defs>
+ <radialGradient id="bg" cx="48%" cy="28%" r="78%"><stop offset="0" stop-color="#632039"/><stop offset=".55" stop-color="#21121f"/><stop offset="1" stop-color="#09090e"/></radialGradient>
+ <radialGradient id="disc"><stop offset="0" stop-color="#ff587d"/><stop offset=".12" stop-color="#8f183b"/><stop offset=".13" stop-color="#24111d"/><stop offset="1" stop-color="#08080d"/></radialGradient>
+ <filter id="glow"><feGaussianBlur stdDeviation="11"/></filter>
+</defs>
+<rect width="640" height="640" rx="68" fill="url(#bg)"/>
+<circle cx="320" cy="320" r="205" fill="#fa315f" opacity=".18" filter="url(#glow)"/>
+<circle cx="320" cy="320" r="205" fill="url(#disc)" stroke="#ff6688" stroke-opacity=".5" stroke-width="3"/>
+<g fill="none" stroke="#f68ca5" stroke-opacity=".22">
+ <circle cx="320" cy="320" r="180" stroke-width="2"/><circle cx="320" cy="320" r="155"/><circle cx="320" cy="320" r="130"/><circle cx="320" cy="320" r="106"/><circle cx="320" cy="320" r="80"/>
+</g>
+<circle cx="320" cy="320" r="35" fill="#ed3a66"/><circle cx="320" cy="320" r="9" fill="#ffe5ec"/>
+<path d="M94 502h452" stroke="#ff4d74" stroke-opacity=".28"/>
+<text x="320" y="556" fill="#fff" font-family="Arial,sans-serif" font-size="31" font-weight="900" letter-spacing="9" text-anchor="middle">LEDERG</text>
+<text x="320" y="590" fill="#ff7895" font-family="Arial,sans-serif" font-size="15" font-weight="700" letter-spacing="11" text-anchor="middle">MUSIC</text>
+</svg>
