@@ -553,6 +553,8 @@ test('serves LEDERG MAIL inside the LEDERG NET origin', () => {
   assert.ok(worker.includes("async function mailProxyRoute"));
   assert.ok(worker.includes("/api/mail/proxy"));
   assert.ok(worker.includes('headers.set("Authorization","Bearer "+token)'));
+  assert.ok(worker.includes('data.nonce===NONCE'));
+  assert.ok(worker.includes('event.origin !== \'null\'') || worker.includes('requestOrigin !== "null"'));
 });
 
 test('LEDERG MAIL HTML is delivered by LEDERG CORE for the portal iframe', async () => {
@@ -577,6 +579,8 @@ test('LEDERG MAIL HTML is delivered by LEDERG CORE for the portal iframe', async
     assert.match(body, /Content-Security-Policy/);
     assert.match(body, /https:\/\/lederg-core\.lederg\.workers\.dev/);
     assert.match(body, /document\.baseURI/);
+    assert.match(body, /data-bridge-nonce/);
+    assert.match(body, /data\.nonce===NONCE/);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -598,14 +602,15 @@ test('LEDERG MAIL API proxy forwards only signed portal sessions to the mail eng
   try {
     const request = new Request('https://lederg-core.lederg.workers.dev/api/mail/proxy/api/me?folder=inbox', {
       headers: {
-        Origin: 'https://lederg-net.cc.cd',
+        Origin: 'null',
         Authorization: 'Bearer ' + 'x'.repeat(64),
         Accept: 'application/json'
       }
     });
     const response = await core.fetch(request, {});
     assert.equal(response.status, 200);
-    assert.equal(response.headers.get('Access-Control-Allow-Origin'), 'https://lederg-net.cc.cd');
+    assert.equal(response.headers.get('Access-Control-Allow-Origin'), 'null');
+    assert.equal(response.headers.get('Access-Control-Allow-Credentials'), null);
     assert.equal((await response.json()).ok, true);
     assert.equal(forwarded, true);
   } finally {
@@ -637,7 +642,7 @@ test('LEDERG MAIL proxy preflight accepts PATCH from LEDERG NET', async () => {
   const request = new Request('https://lederg-core.lederg.workers.dev/api/mail/proxy/api/mailboxes/test', {
     method: 'OPTIONS',
     headers: {
-      Origin: 'https://lederg-net.cc.cd',
+      Origin: 'null',
       'Access-Control-Request-Method': 'PATCH',
       'Access-Control-Request-Headers': 'authorization,content-type'
     }
