@@ -12,8 +12,22 @@ try {
 
 $Root = Join-Path $env:LOCALAPPDATA 'LEDERG\NET-ACCELERATION'
 $StatePath = Join-Path $Root 'dns-acceleration-state.json'
+$ProxyStatePath = Join-Path $Root 'http-proxy-state.json'
+$PacPath = Join-Path $Root 'lederg-net-proxy.pac'
+$ProxyAddress = '176.111.37.5'
+$ProxyPort = 39811
+$ProxyUrl = 'http://' + $ProxyAddress + ':' + $ProxyPort
 $LegacyStatePath = Join-Path $Root 'acceleration-state.json'
 $LegacyPacPath = Join-Path $Root 'lederg-net-acceleration.pac'
+$PacContent = @'
+function FindProxyForURL(url, host) {
+  host = String(host).toLowerCase();
+  if (host === "lederg-net.cc.cd" || dnsDomainIs(host, ".lederg-net.cc.cd")) {
+    return "PROXY 176.111.37.5:39811";
+  }
+  return "DIRECT";
+}
+'@
 $RunKeyPath = 'Software\Microsoft\Windows\CurrentVersion\Run'
 $InternetSettingsPath = 'Software\Microsoft\Windows\CurrentVersion\Internet Settings'
 $RunValueName = 'LEDERG NET Acceleration'
@@ -58,41 +72,41 @@ $BrowserTargets = @(
 
 $Text = @{
   ru = @{
-    title='LEDERG NET DNS ACCELERATION'; menu='ГЛАВНОЕ МЕНЮ'; enable='Настроить DNS для LEDERG NET'; disable='Отключить и восстановить прежние настройки'; status='Проверить состояние'; exit='Выход'; choose='Ваш выбор'
+    title='LEDERG NET HTTP PROXY'; menu='ГЛАВНОЕ МЕНЮ'; enable='Включить HTTP-прокси только для LEDERG NET'; disable='Отключить прокси и восстановить прежние настройки'; status='Проверить состояние прокси'; exit='Выход'; choose='Ваш выбор'
     dnsTitle='ЗАЩИЩЁННЫЙ DNS ТОЛЬКО ДЛЯ LEDERG'; dnsGoogle='Google DNS — основной'; dnsCloudflare='Cloudflare DNS — резервный'; dnsReady='Правила DoH установлены только для доменов LEDERG.'; dnsFailed='Не удалось разрешить домен через выбранные DNS.'
     portal='Проверяем сайт LEDERG NET'; core='Проверяем API авторизации LEDERG CORE'; httpsPortal='Сайт отвечает по HTTPS.'; httpsCore='API авторизации отвечает по HTTPS.'; httpsFailed='DNS работает, но HTTPS недоступен. Возможна фильтрация IP или TLS/SNI — один DNS её не обходит.'
-    restored='Настройки LEDERG DNS удалены, предыдущие настройки восстановлены.'; already='Настройки LEDERG DNS уже установлены.'; unsupported='Эта версия Windows не предоставляет требуемые настройки DoH/NRPT. Никакие DNS адаптеров не менялись.'
+    restored='Прокси LEDERG выключен; прежняя настройка восстановлена.'; already='HTTP-прокси LEDERG уже включён.'; unsupported='Не удалось настроить системную PAC-конфигурацию Windows.'; proxyAddress='HTTP-прокси: 176.111.37.5:39811'; proxyReady='Прокси ответил на HTTPS-проверку.'; proxyScope='Только lederg-net.cc.cd идёт через прокси; остальные домены — DIRECT. DNS не меняется.'; proxyFailed='Прокси не ответил на проверку. PAC сохранён, но соединение с прокси недоступно.'; proxyRestored='Прокси LEDERG выключен; прежняя настройка AutoConfigURL восстановлена.'
     needAdmin='Для установки правил DNS требуется подтверждение администратора Windows.'; conflict='Найдено другое правило DNS для домена LEDERG. Оно не изменено; обратитесь к администратору сети.'; error='ОШИБКА'; press='Нажмите Enter для продолжения.'
     noState='Правила LEDERG DNS не установлены.'; statusOn='LEDERG DNS активен'; backup='Сохранено состояние для безопасного отката.'; dohDisabled='DoH выключен глобально — включаем поддержку DoH для настроенных DNS-серверов.'
-    dnsTargets='Только lederg-net.cc.cd и lederg-core.lederg.workers.dev используют Google/Cloudflare DoH. Остальные домены и DNS адаптеров не меняются.'
+    dnsTargets='DNS не меняется. Прокси назначается только PAC-правилом для домена LEDERG NET.'
     cleanup='Удаляем старый HTTP-мост LEDERG и восстанавливаем настройки прокси, сохранённые до его включения...'
     resolverError='Не удалось безопасно настроить DoH-сервер {0}: {1}'
     browserDns='Браузеры переводятся на системный DNS: только LEDERG-домены используют Windows DoH Google/Cloudflare; остальные домены — DNS сетевого адаптера.'
-    browserRestart='Перезапусти Chrome/Яндекс Браузер. Проверь chrome://policy или browser://policy.'
+    browserRestart='Полностью перезапусти Chrome/Яндекс Браузер, чтобы применить системный PAC.'
     browserConflict='Политика {0} в {1} уже задана другим администратором и не изменена.'
   }
   uk = @{
-    title='LEDERG NET DNS ACCELERATION'; menu='ГОЛОВНЕ МЕНЮ'; enable='Налаштувати DNS для LEDERG NET'; disable='Вимкнути та відновити попередні налаштування'; status='Перевірити стан'; exit='Вихід'; choose='Ваш вибір'
+    title='LEDERG NET HTTP PROXY'; menu='ГОЛОВНЕ МЕНЮ'; enable='Увімкнути HTTP-проксі лише для LEDERG NET'; disable='Вимкнути проксі та відновити попередні налаштування'; status='Перевірити стан проксі'; exit='Вихід'; choose='Ваш вибір'
     dnsTitle='ЗАХИЩЕНИЙ DNS ЛИШЕ ДЛЯ LEDERG'; dnsGoogle='Google DNS — основний'; dnsCloudflare='Cloudflare DNS — резервний'; dnsReady='Правила DoH встановлені лише для доменів LEDERG.'; dnsFailed='Не вдалося визначити домен через вибрані DNS.'
     portal='Перевіряємо сайт LEDERG NET'; core='Перевіряємо API авторизації LEDERG CORE'; httpsPortal='Сайт відповідає через HTTPS.'; httpsCore='API авторизації відповідає через HTTPS.'; httpsFailed='DNS працює, але HTTPS недоступний. Можлива фільтрація IP або TLS/SNI — сам DNS її не обходить.'
-    restored='Налаштування LEDERG DNS видалені, попередні параметри відновлені.'; already='Налаштування LEDERG DNS уже встановлені.'; unsupported='Ця версія Windows не має потрібних налаштувань DoH/NRPT. DNS адаптерів не змінювався.'
+    restored='Проксі LEDERG вимкнено; попередні налаштування відновлено.'; already='HTTP-проксі LEDERG уже ввімкнено.'; unsupported='Не вдалося налаштувати системну PAC-конфігурацію Windows.'; proxyAddress='HTTP-проксі: 176.111.37.5:39811'; proxyReady='Проксі відповів на HTTPS-перевірку.'; proxyScope='Лише lederg-net.cc.cd іде через проксі; інші домени — DIRECT. DNS не змінюється.'; proxyFailed='Проксі не відповів на перевірку. PAC збережено, але з’єднання з проксі недоступне.'; proxyRestored='Проксі LEDERG вимкнено; попередній AutoConfigURL відновлено.'
     needAdmin='Для встановлення правил DNS потрібне підтвердження адміністратора Windows.'; conflict='Знайдено інше правило DNS для домену LEDERG. Його не змінено; зверніться до адміністратора мережі.'; error='ПОМИЛКА'; press='Натисніть Enter, щоб продовжити.'
     noState='Правила LEDERG DNS не встановлені.'; statusOn='LEDERG DNS активний'; backup='Стан збережено для безпечного відкату.'; dohDisabled='DoH глобально вимкнений — вмикаємо DoH для налаштованих DNS-серверів.'
-    dnsTargets='Лише lederg-net.cc.cd та lederg-core.lederg.workers.dev використовують Google/Cloudflare DoH. Інші домени та DNS адаптерів не змінюються.'
+    dnsTargets='DNS не змінюється. Проксі призначається лише PAC-правилом для домену LEDERG NET.'
     cleanup='Видаляємо старий HTTP-міст LEDERG та відновлюємо налаштування проксі, збережені до його увімкнення...'
     resolverError='Не вдалося безпечно налаштувати DoH-сервер {0}: {1}'
     browserDns='Браузери переведені на системний DNS: лише домени LEDERG використовують Windows DoH Google/Cloudflare; інші домени — DNS мережевого адаптера.'
-    browserRestart='Перезапусти Chrome/Яндекс Браузер. Перевір chrome://policy або browser://policy.'
+    browserRestart='Повністю перезапусти Chrome/Яндекс Браузер, щоб застосувати системний PAC.'
     browserConflict='Політика {0} у {1} уже задана іншим адміністратором і не змінена.'
   }
   en = @{
-    title='LEDERG NET DNS ACCELERATION'; menu='MAIN MENU'; enable='Configure DNS for LEDERG NET'; disable='Disable and restore previous settings'; status='Check status'; exit='Exit'; choose='Select'
+    title='LEDERG NET HTTP PROXY'; menu='MAIN MENU'; enable='Enable HTTP proxy only for LEDERG NET'; disable='Disable proxy and restore previous settings'; status='Check proxy status'; exit='Exit'; choose='Select'
     dnsTitle='SECURE DNS FOR LEDERG DOMAINS ONLY'; dnsGoogle='Google DNS — primary'; dnsCloudflare='Cloudflare DNS — backup'; dnsReady='DoH rules are installed for LEDERG domains only.'; dnsFailed='Unable to resolve the domain through the selected DNS servers.'
     portal='Checking LEDERG NET website'; core='Checking LEDERG CORE authentication API'; httpsPortal='Website responds over HTTPS.'; httpsCore='Authentication API responds over HTTPS.'; httpsFailed='DNS works, but HTTPS is unavailable. IP or TLS/SNI filtering may be present; DNS alone cannot bypass it.'
-    restored='LEDERG DNS rules removed; previous settings restored.'; already='LEDERG DNS settings are already installed.'; unsupported='This Windows version does not expose the required DoH/NRPT configuration. Adapter DNS settings were not changed.'
+    restored='LEDERG proxy disabled; previous settings restored.'; already='LEDERG HTTP proxy is already enabled.'; unsupported='Could not configure the Windows PAC setting.'; proxyAddress='HTTP proxy: 176.111.37.5:39811'; proxyReady='The proxy responded to the HTTPS check.'; proxyScope='Only lederg-net.cc.cd uses the proxy; all other hosts go DIRECT. DNS is unchanged.'; proxyFailed='The proxy did not answer the check. PAC is installed, but the proxy is unreachable.'; proxyRestored='LEDERG proxy disabled; previous AutoConfigURL restored.'
     needAdmin='Windows administrator approval is required to install DNS rules.'; conflict='A different DNS policy already covers a LEDERG domain. It was not changed; contact your network administrator.'; error='ERROR'; press='Press Enter to continue.'
     noState='LEDERG DNS rules are not installed.'; statusOn='LEDERG DNS is active'; backup='State saved for safe rollback.'; dohDisabled='DoH is globally disabled — enabling DoH support for the configured DNS servers.'
-    dnsTargets='Only lederg-net.cc.cd and lederg-core.lederg.workers.dev use Google/Cloudflare DoH. Other domains and adapter DNS settings remain unchanged.'
+    dnsTargets='DNS is unchanged. The proxy is assigned only by the PAC rule for the LEDERG NET hostname.'
     cleanup='Removing the old LEDERG HTTP bridge and restoring proxy settings saved before it was enabled...'
     resolverError='Could not safely configure DoH server {0}: {1}'
     browserDns='Browsers now use the Windows DNS client: only LEDERG domains use Windows Google/Cloudflare DoH; other domains keep the adapter DNS.'
@@ -470,94 +484,92 @@ function Assert-NoForeignNrptRules {
     }
   }
 }
-function Enable-DnsAcceleration {
+function Get-SavedProxyState {
+  if (-not (Test-Path -LiteralPath $ProxyStatePath)) { return $null }
+  try {
+    $state = Get-Content -LiteralPath $ProxyStatePath -Raw | ConvertFrom-Json
+    if ($state.version -eq 1 -and $state.originalInternet -ne $null -and $state.pacPath -eq $PacPath) { return $state }
+  } catch {}
+  throw 'The saved LEDERG HTTP proxy state is damaged. Review the state file before continuing.'
+}
+function Test-HttpProxyPortal {
+  $request = [System.Net.HttpWebRequest]::Create('https://lederg-net.cc.cd/')
+  $request.Method = 'GET'
+  $request.Proxy = New-Object System.Net.WebProxy($ProxyUrl)
+  $request.Timeout = 12000
+  $request.ReadWriteTimeout = 12000
+  $request.AllowAutoRedirect = $true
+  $request.KeepAlive = $false
+  try {
+    $response = $request.GetResponse()
+    try { return [int]$response.StatusCode } finally { $response.Close() }
+  } catch [System.Net.WebException] {
+    if ($_.Exception.Response) {
+      try { return [int]$_.Exception.Response.StatusCode } finally { $_.Exception.Response.Close() }
+    }
+    Write-Log ('PROXY HTTPS CHECK FAILED ' + $_.Exception.Status)
+    return 0
+  }
+}
+function Enable-HttpProxyAcceleration {
   New-Item -ItemType Directory -Path $Root -Force | Out-Null
-  Assert-DnsClientSupport
+  $dnsState = Get-SavedDnsState
+  if ($dnsState) {
+    Restore-DnsState -State $dnsState -RemoveStateFile
+    Write-Log 'PREVIOUS LEDERG DNS ACCELERATION RESTORED'
+  }
   Remove-LegacyHttpProxy
-  $state = Get-SavedDnsState
+  $state = Get-SavedProxyState
   if (-not $state) {
-    $globalMode = Get-GlobalDohMode
-    $state = [ordered]@{
-      version=1
-      createdAt=(Get-Date).ToUniversalTime().ToString('o')
-      globalDohBefore=$globalMode
-      globalDohChanged=($globalMode -eq 'no')
-      dohSnapshots=@()
-      createdRules=@()
-    }
-    Save-DnsState -State $state
+    $snapshot = Get-RegistrySnapshot -KeyPath $InternetSettingsPath -Names @('AutoConfigURL')
+    $state = [ordered]@{ version=1; createdAt=(Get-Date).ToUniversalTime().ToString('o'); originalInternet=$snapshot; pacPath=$PacPath }
+    Save-Json -Path $ProxyStatePath -Value $state
   }
-  Assert-NoForeignNrptRules -State $state
-
-  Set-BrowserDnsPolicies -State $state
-
-  foreach ($resolver in $Resolvers) {
-    $snapshot = @($state.dohSnapshots | Where-Object { $_.server -eq $resolver.Address } | Select-Object -First 1)
-    if (-not $snapshot) {
-      $snapshot = Get-DohSnapshot -Address $resolver.Address
-      $state.dohSnapshots = @($state.dohSnapshots) + @($snapshot)
-      Save-DnsState -State $state
-    }
-    Set-DohResolver -Resolver $resolver -Snapshot $snapshot[0]
-    Write-Status ((T ('dns' + $resolver.Name))) Cyan
-    Write-Log ('DOH CONFIGURED provider=' + $resolver.Name + ' server=' + $resolver.Address)
+  try {
+    [System.IO.File]::WriteAllText($PacPath,$PacContent,(New-Object System.Text.ASCIIEncoding))
+    $pacUrl = ([System.Uri]$PacPath).AbsoluteUri
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($InternetSettingsPath)
+    try { $key.SetValue('AutoConfigURL',$pacUrl,[Microsoft.Win32.RegistryValueKind]::String); $key.Flush() } finally { $key.Close() }
+  } catch {
+    Restore-RegistrySnapshot -KeyPath $InternetSettingsPath -Snapshot $state.originalInternet
+    if (Test-Path -LiteralPath $PacPath) { Remove-Item -LiteralPath $PacPath -Force }
+    if (Test-Path -LiteralPath $ProxyStatePath) { Remove-Item -LiteralPath $ProxyStatePath -Force }
+    throw
   }
-
-  if ($state.globalDohChanged) {
-    Write-Status (T 'dohDisabled') Yellow
-    Invoke-Netsh -Arguments @('dnsclient','set','global','doh=yes') | Out-Null
-  }
-
-  $nameservers = @($Resolvers | ForEach-Object { $_.Address })
-  foreach ($target in $Targets) {
-    $created = @($state.createdRules | Where-Object { $_.displayName -eq ('LEDERG NET DoH - ' + $target.Name) })
-    if (-not $created) {
-      $rule = Add-TargetRule -Target $target -NameServers $nameservers
-      $state.createdRules = @($state.createdRules) + @($rule)
-      Save-DnsState -State $state
-      Write-Log ('NRPT ADDED ' + $target.Name + ' servers=' + ($nameservers -join ','))
-    }
-  }
-
-  Clear-DnsClientCache
-  Write-Status (T 'dnsReady') Green
-  Write-Status (T 'dnsTargets')
-  $portalDns = Test-NameResolution -HostName 'lederg-net.cc.cd'
-  $coreDns = Test-NameResolution -HostName 'lederg-core.lederg.workers.dev'
-  if (-not $portalDns -or -not $coreDns) {
-    Write-Status (T 'dnsFailed') Yellow
-  } else {
-    $portalStatus = Test-HttpsDirect -Uri 'https://lederg-net.cc.cd/'
-    $coreStatus = Test-HttpsDirect -Uri 'https://lederg-core.lederg.workers.dev/health'
-    Write-Status ((T 'portal') + ': ' + $portalStatus) Cyan
-    if ($portalStatus -ge 200 -and $portalStatus -lt 400) { Write-Status (T 'httpsPortal') Green }
-    Write-Status ((T 'core') + ': ' + $coreStatus) Cyan
-    if ($coreStatus -ge 200 -and $coreStatus -lt 400) { Write-Status (T 'httpsCore') Green }
-    if ($portalStatus -lt 200 -or $portalStatus -ge 400 -or $coreStatus -lt 200 -or $coreStatus -ge 400) { Write-Status (T 'httpsFailed') Yellow }
-  }
-  Write-Status ((T 'backup') + ': ' + $StatePath)
+  Write-Status (T 'proxyAddress') Cyan
+  Write-Status (T 'proxyScope') Green
+  Write-Status ((T 'backup') + ': ' + $ProxyStatePath) DarkGray
+  Write-Log ('HTTP PAC ENABLED proxy=' + $ProxyUrl + ' scope=lederg-net.cc.cd')
+  Write-Status (T 'browserRestart') Yellow
+  $status = Test-HttpProxyPortal
+  Write-Status ((T 'portal') + ': HTTP ' + $status) Cyan
+  if ($status -ge 200 -and $status -lt 400) { Write-Status (T 'proxyReady') Green } else { Write-Status (T 'proxyFailed') Yellow }
 }
-function Disable-DnsAcceleration {
-  $state = Get-SavedDnsState
-  if ($state) {
-    Restore-DnsState -State $state -RemoveStateFile
-  }
+function Disable-HttpProxyAcceleration {
+  $dnsState = Get-SavedDnsState
+  if ($dnsState) { Restore-DnsState -State $dnsState -RemoveStateFile }
   Remove-LegacyHttpProxy
-  Write-Status (T 'restored') Green
-}
-function Show-DnsStatus {
-  $state = Get-SavedDnsState
-  if (-not $state) { Write-Status (T 'noState') Yellow; return }
-  Write-Status (T 'statusOn') Green
-  foreach ($target in $Targets) {
-    $matches = Get-DnsClientNrptRule -ErrorAction SilentlyContinue | Where-Object {
-      Test-TargetOverlap -ExistingRule $_ -TargetNamespaces $target.Namespace
-    }
-    Write-Status ($target.Name + ': ' + $(if($matches){'OK'}else{'MISSING'}))
+  $state = Get-SavedProxyState
+  if ($state) {
+    Restore-RegistrySnapshot -KeyPath $InternetSettingsPath -Snapshot $state.originalInternet
+    if (Test-Path -LiteralPath $PacPath) { Remove-Item -LiteralPath $PacPath -Force }
+    Remove-Item -LiteralPath $ProxyStatePath -Force
   }
-  foreach ($resolver in $Resolvers) { Write-Status ($resolver.Name + ' ' + $resolver.Address) }
-  Write-Status (T 'dnsTargets')
+  Write-Log 'HTTP PAC DISABLED; PREVIOUS AUTOCONFIGURL RESTORED'
+  Write-Status (T 'proxyRestored') Green
 }
+function Show-HttpProxyStatus {
+  $state = Get-SavedProxyState
+  if (-not $state) { Write-Status (T 'noState') Yellow; return }
+  $current = Get-RegistrySnapshot -KeyPath $InternetSettingsPath -Names @('AutoConfigURL')
+  $active = $current.AutoConfigURL.exists -and ([string]$current.AutoConfigURL.value -eq ([System.Uri]$PacPath).AbsoluteUri)
+  if ($active -and (Test-Path -LiteralPath $PacPath)) {
+    Write-Status (T 'statusOn') Green
+    Write-Status (T 'proxyAddress') Cyan
+    Write-Status (T 'proxyScope')
+  } else { Write-Status (T 'proxyFailed') Yellow }
+}
+
 function Run-Menu {
   Clear-Host
   Write-Status '================================================' DarkRed
@@ -580,9 +592,9 @@ try {
   Ensure-Administrator
   if ($Action -eq 'menu') { $Action = Run-Menu }
   if ($Action -eq 'exit') { exit 0 }
-  if ($Action -eq 'on') { Enable-DnsAcceleration }
-  elseif ($Action -eq 'off') { Disable-DnsAcceleration }
-  elseif ($Action -eq 'status') { Show-DnsStatus }
+  if ($Action -eq 'on') { Enable-HttpProxyAcceleration }
+  elseif ($Action -eq 'off') { Disable-HttpProxyAcceleration }
+  elseif ($Action -eq 'status') { Show-HttpProxyStatus }
   [void](Read-Host (T 'press'))
   exit 0
 } catch {
