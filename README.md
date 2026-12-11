@@ -70,6 +70,6 @@ Restart Chrome or Yandex Browser after enabling. This PAC setting is intended fo
 ## LEDERG PANZER
 
 - Requires a signed-in LEDERG account and applies per-IP rate limits.
-- IP lookup returns approximate network geolocation, ISP and ASN for public IP addresses only. It does not reveal a device's GPS location.
+- IP lookup returns approximate network geolocation, ISP and ASN for public IP addresses only. It does not reveal a device's GPS location. It also shows previously observed ports, hostnames and CVE references from Shodan InternetDB; this is passive, potentially stale index data, not a live port scan. CVE matches can be unverified.
 - Russian +7 lookup reports the operator and region of the original numbering range only. It does not identify a subscriber or their location; number portability can make the current carrier differ. The unauthenticated Kodtelefona demo is limited to 20 lookups per day per source IP.
 - Domain lookup returns public DNS records (A, AAAA, MX, NS, TXT and CAA) and available RDAP registration events/nameservers. It performs passive lookups only; no arbitrary port scanning or probing of third-party hosts is included.

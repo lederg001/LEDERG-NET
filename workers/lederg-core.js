@@ -947,8 +947,15 @@ async function panzerRoute(request, env, url) {
     const key = "ip:" + ip;
     const cached = PANZER_CACHE.get(key);
     if (cached && cached.expires > Date.now()) return json(cached.value, 200, corsHeaders(PORTAL_ORIGIN));
-    const result = await panzerJson("https://ipwho.is/" + encodeURIComponent(ip));
+    const [result, portIndex] = await Promise.all([
+      panzerJson("https://ipwho.is/" + encodeURIComponent(ip)),
+      panzerJson("https://internetdb.shodan.io/" + encodeURIComponent(ip)).catch(() => ({ response: { ok: false, status: 0 }, data: {} }))
+    ]);
     if (!result.response.ok || result.data.success === false) return fail("PANZER_IP_LOOKUP", "Не удалось получить геоданные для этого IP.", 502, PORTAL_ORIGIN);
+    const indexedPorts = portIndex.response.ok && Array.isArray(portIndex.data.ports)
+      ? Array.from(new Set(portIndex.data.ports.map(Number).filter(value => Number.isInteger(value) && value >= 1 && value <= 65535))).sort((a,b) => a-b)
+      : [];
+    const portDataAvailable = Boolean(portIndex.response.ok);
     const data = {
       ok: true, ip: ip, type: result.data.type || "",
       country: result.data.country || "", countryCode: result.data.country_code || "",
@@ -958,7 +965,15 @@ async function panzerRoute(request, env, url) {
       timezone: result.data.timezone && result.data.timezone.id || "",
       isp: result.data.connection && result.data.connection.isp || "",
       organization: result.data.connection && result.data.connection.org || "",
-      asn: result.data.connection && result.data.connection.asn || ""
+      asn: result.data.connection && result.data.connection.asn || "",
+      ports: indexedPorts,
+      portsIndexed: portDataAvailable,
+      portHostnames: portDataAvailable && Array.isArray(portIndex.data.hostnames) ? portIndex.data.hostnames.slice(0, 12).map(value => String(value).slice(0, 253)) : [],
+      portCpes: portDataAvailable && Array.isArray(portIndex.data.cpes) ? portIndex.data.cpes.slice(0, 12).map(value => String(value).slice(0, 160)) : [],
+      portTags: portDataAvailable && Array.isArray(portIndex.data.tags) ? portIndex.data.tags.slice(0, 12).map(value => String(value).slice(0, 80)) : [],
+      portVulns: portDataAvailable && Array.isArray(portIndex.data.vulns) ? portIndex.data.vulns.slice(0, 30).map(value => String(value).slice(0, 40)) : [],
+      portSource: "Shodan InternetDB",
+      portDataNote: "Это порты, ранее замеченные индексом Shodan. Данные могут быть устаревшими; это не live-проверка и не активное сканирование."
     };
     PANZER_CACHE.set(key, { value: data, expires: Date.now() + 6 * 60 * 60 * 1000 });
     return json(data, 200, corsHeaders(PORTAL_ORIGIN));
@@ -966,7 +981,7 @@ async function panzerRoute(request, env, url) {
 
   if (path === "/api/panzer/phone" && request.method === "GET") {
     const phone = normalizeRussianPhone(url.searchParams.get("phone"));
-    if (!phone) return fail("PANZER_INVALID_PHONE", "Введи российский мобильный номер в формате +7XXXXXXXXXX.", 422, PORTAL_ORIGIN);
+    if (!phone) return fail("PANZER_INVALID_PHONE", "Укажи российский номер в формате +7XXXXXXXXXX.", 422, PORTAL_ORIGIN);
     const key = "phone:" + phone;
     const cached = PANZER_CACHE.get(key);
     if (cached && cached.expires > Date.now()) return json(cached.value, 200, corsHeaders(PORTAL_ORIGIN));

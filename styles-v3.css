@@ -283,3 +283,12 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
 @media(prefers-reduced-motion:reduce){
   .music-player,.track-row,.panzer-card{transition:none!important}
 }
+
+.panzer-port-section{margin-top:11px;padding:10px;border:1px solid #573044;border-radius:10px;background:linear-gradient(110deg,#20111b,#120e16)}
+.panzer-port-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.panzer-port-head>b{color:#ff92aa;font-size:9px;letter-spacing:.13em}
+.panzer-port-head>small,.panzer-port-section p small{color:#a67d8e;font-size:7px;letter-spacing:.1em}
+.panzer-port-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.panzer-port-chip{min-width:37px;padding:6px 9px;border:1px solid #88405a;border-radius:8px;background:#351625;color:#ffb5c5;text-align:center;font-size:10px;font-weight:950;font-variant-numeric:tabular-nums}
+.panzer-port-section>p{margin:9px 0 0;color:#b9a6b5;font-size:9px;overflow-wrap:anywhere;line-height:1.55}
+.panzer-port-section code{display:inline-block;margin:3px 4px 0 0;padding:3px 5px;border:1px solid #46303f;border-radius:5px;background:#0d0b11;color:#e5ceda;font-size:8px}

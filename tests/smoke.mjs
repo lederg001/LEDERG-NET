@@ -97,6 +97,8 @@ test('LEDERG MUSIC renders ID3 metadata and a custom responsive player', () => {
   assert.match(app, /TALB/);
   assert.match(worker, /music-metadata\.json/);
   assert.match(worker, /music-covers/);
+  assert.match(html, /id=\"music-cover\" crossorigin=\"use-credentials\"/);
+  assert.match(app, /track-art\" crossorigin=\"use-credentials\"/);
   assert.match(cssV3, /@media\s*\(max-width:\s*480px\)/);
   assert.match(cssV3, /\.music-player/);
 });
@@ -108,6 +110,9 @@ test('LEDERG PANZER is present in navigation and exposes IP, phone and domain di
   assert.match(worker, /function isPublicIp/);
   assert.match(worker, /rdap\.org/);
   assert.match(worker, /ipwho\.is/);
+  assert.match(worker, /internetdb\.shodan\.io/);
+  assert.match(worker, /portDataNote/);
+  assert.match(app, /ПОРТЫ ИЗ SHODAN INTERNETDB/);
   assert.match(worker, /kodtelefona\.ru\/api\/v1\/demo/);
   assert.match(worker, /PANZER_RATE_LIMIT/);
   assert.match(html, /Не показывает владельца номера/);
