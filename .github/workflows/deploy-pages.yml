@@ -43,6 +43,7 @@ jobs:
           test -s index.html
           test -s styles.css
           test -s styles-v3.css
+          test -s music-cover.svg
           test -s app.js
           test -s manifest.webmanifest
           test -s workers/lederg-core.js
@@ -79,7 +80,7 @@ jobs:
           test -s LEDERG-NET-RU.ps1
           grep -Fx 'lederg-net.cc.cd' CNAME
           mkdir -p public
-          cp index.html styles.css styles-v3.css app.js manifest.webmanifest favicon.svg 404.html CNAME sw.js LEDERG-NET-AGENT.bat LEDERG-NET-AGENT.ps1 LEDERG-NET-ACCELERATION.bat LEDERG-NET-ACCELERATION.ps1 LEDERG-NET-RU.bat LEDERG-NET-RU.ps1 public/
+          cp index.html styles.css styles-v3.css app.js music-cover.svg manifest.webmanifest favicon.svg 404.html CNAME sw.js LEDERG-NET-AGENT.bat LEDERG-NET-AGENT.ps1 LEDERG-NET-ACCELERATION.bat LEDERG-NET-ACCELERATION.ps1 LEDERG-NET-RU.bat LEDERG-NET-RU.ps1 public/
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4

@@ -13,8 +13,8 @@ const manifest = JSON.parse(await readFile(new URL('../manifest.webmanifest', im
 const cname = (await readFile(new URL('../CNAME', import.meta.url), 'utf8')).trim();
 
 test('publishes the requested LEDERG NET domain', () => assert.equal(cname, 'lederg-net.cc.cd'));
-test('shows only the three integrated LEDERG modules', () => {
-  for (const name of ['LEDERG SEARCH','LEDERG MAIL','LEDERG MUSIC']) assert.ok(html.includes(name));
+test('shows the four integrated LEDERG modules', () => {
+  for (const name of ['LEDERG SEARCH','LEDERG MAIL','LEDERG MUSIC','LEDERG PANZER']) assert.ok(html.includes(name));
   for (const old of ['LEDERG BOX','LEDERG MESSENGER','LEDERG GAME','browser-address','browser-address-form','workspace-external']) assert.ok(!html.includes(old), 'old browser/link UI remains: '+old);
 });
 test('renders internal mail without an address bar', () => {
@@ -79,11 +79,46 @@ test('one LEDERG identity protects Mail and Music', () => {
   assert.match(worker, /HttpOnly; Secure; SameSite=None; Partitioned/);
   assert.match(app, /LEDERG_MAIL_READY/);
 });
-test('music management is controlled by the shared account role', () => {
-  assert.match(app, /\['owner','admin'\]/);
+test('any signed-in user can upload music while deletion stays administrator-only', () => {
+  assert.match(app, /\$\('music-admin'\)\.hidden\s*=\s*!authUser/);
+  assert.match(app, /const isAdmin = Boolean\(authUser && \['owner','admin'\]/);
+  assert.match(worker, /request\.method === \"DELETE\" && path\.startsWith\(\"\/api\/music\/tracks\/\"\) && !isAdmin/);
+  assert.match(worker, /MUSIC_UPLOAD_RATE_LIMIT/);
   assert.ok(!app.includes('music-admin-key'));
   assert.ok(!html.includes('music-admin-key'));
   assert.ok(!app.includes('X-LEDERG-MUSIC-ADMIN'));
+});
+test('LEDERG MUSIC renders ID3 metadata and a custom responsive player', () => {
+  for (const id of ['music-cover','music-now-artist','music-progress','music-current-time','music-duration','music-toggle','music-prev','music-next','music-volume','music-shuffle','music-repeat','music-upload-preview']) assert.ok(html.includes('id=\"'+id+'\"'));
+  assert.match(app, /function extractMp3Metadata/);
+  assert.match(app, /APIC/);
+  assert.match(app, /TIT2/);
+  assert.match(app, /TPE1/);
+  assert.match(app, /TALB/);
+  assert.match(worker, /music-metadata\.json/);
+  assert.match(worker, /music-covers/);
+  assert.match(cssV3, /@media\s*\(max-width:\s*480px\)/);
+  assert.match(cssV3, /\.music-player/);
+});
+test('LEDERG PANZER is present in navigation and exposes IP, phone and domain diagnostics', () => {
+  assert.match(html, /data-view=\"panzer\"/);
+  for (const id of ['panzer-ip-form','panzer-phone-form','panzer-domain-form','panzer-ip-result','panzer-phone-result','panzer-domain-result']) assert.ok(html.includes('id=\"'+id+'\"'));
+  for (const path of ['/api/panzer/ip','/api/panzer/phone','/api/panzer/domain']) assert.ok(app.includes(path));
+  assert.match(worker, /async function panzerRoute/);
+  assert.match(worker, /function isPublicIp/);
+  assert.match(worker, /rdap\.org/);
+  assert.match(worker, /ipwho\.is/);
+  assert.match(worker, /kodtelefona\.ru\/api\/v1\/demo/);
+  assert.match(worker, /PANZER_RATE_LIMIT/);
+  assert.match(html, /Не показывает владельца номера/);
+  assert.match(html, /Оценка по IP/);
+  assert.match(html, /массовое сканирование портов/);
+});
+test('PANZER validates public IPs, domains and Russian +7 number format before lookup', () => {
+  assert.match(worker, /function validatePanzerIp/);
+  assert.match(worker, /function normalizePanzerDomain/);
+  assert.match(worker, /function normalizeRussianPhone/);
+  assert.match(worker, /isPrivate|isPublicIp/);
 });
 test('secrets never appear in the browser bundle', () => {
   assert.ok(!/gh[pousr]_[A-Za-z0-9_]{20,}/.test(app));
@@ -92,7 +127,7 @@ test('secrets never appear in the browser bundle', () => {
 test('PWA shell cache is refreshed and no external apps are cached', () => {
   assert.equal(manifest.name, 'LEDERG NET');
   assert.equal(manifest.start_url, './');
-  assert.match(sw, /lederg-net-shell-v12/);
+  assert.match(sw, /lederg-net-shell-v13/);
   assert.match(sw, /new URL\(request.url\)\.origin !== self.location.origin/);
 });
 test('portal app and core worker have parsable JavaScript', () => {
