@@ -49,15 +49,14 @@ node --test tests/smoke.mjs
 - HOST placeholder clearly reports that hosting management is not connected yet
 
 
-## Windows DNS acceleration
+## Windows HTTP proxy for LEDERG NET
 
-Run `LEDERG-NET-ACCELERATION.bat` and approve the Windows administrator prompt. The launcher contains its PowerShell module internally and does not download the accelerator through a network proxy.
+Run `LEDERG-NET-ACCELERATION.bat` as Administrator. The launcher contains its PowerShell module internally and does not download the accelerator from the internet.
 
-The setup creates NRPT DNS rules only for `lederg-net.cc.cd` and `lederg-core.lederg.workers.dev`. Google Public DNS (8.8.8.8) is first, Cloudflare (1.1.1.1) is the backup, and the DNS client is configured to use DNS-over-HTTPS without falling back to plain UDP for those resolver mappings. It does not replace adapter-wide DNS servers, create a PAC file, or configure an HTTP/WinHTTP proxy. The OFF action removes only the rules created by this tool, restores previous DoH settings, and cleans up the older LEDERG proxy/PAC setup using its saved snapshot.
+The setup writes a local PAC file and assigns it through the current Windows user's `AutoConfigURL` setting. The PAC sends only `lederg-net.cc.cd` and its subdomains through HTTP proxy `176.111.37.5:39811`; every other hostname returns `DIRECT`. It does not configure adapter DNS, NRPT, DNS-over-HTTPS, a VPN, or a global static proxy.
 
-This helps when the restriction is DNS-level. DNS-over-HTTPS cannot by itself overcome IP-address blocking or TLS/SNI filtering. After setup the script checks both the portal and LEDERG CORE HTTPS endpoint and reports when DNS succeeds but HTTPS remains unavailable.
+The previous `AutoConfigURL` value is saved and restored by menu option **2 (OFF)**. The owned PAC file is deleted during rollback. If a previous LEDERG DNS acceleration state exists, its saved DNS and browser settings are restored before proxy-only mode is applied.
 
+Restart Chrome or Yandex Browser after enabling. This PAC setting is intended for browsers that use the Windows system proxy settings. WinHTTP-based background services may not use this per-domain browser PAC configuration.
 
-### Browser DNS handoff
-
-The accelerator also detects installed Google Chrome and Yandex Browser and, where no conflicting machine policy exists, temporarily configures their DNS mode to `off` so they use the Windows DNS client rather than their own DoH resolver. Chrome's built-in DNS client is disabled for this temporary mode. The saved machine policy values are restored by `OFF`. This is a browser-wide handoff: other domains then use the DNS servers configured on the network adapter, while only the two LEDERG namespaces use the Windows NRPT Google/Cloudflare DoH rules. Restart the browser after turning acceleration on. Verify policy application at `chrome://policy` or `browser://policy`; the standard personal Yandex Browser build may not honor every enterprise policy, in which case disable its Secure DNS setting manually or use the system-provider setting.
+**Scope note:** the login API is hosted separately at `lederg-core.lederg.workers.dev`. Per your request, that host is deliberately excluded from this PAC and connects directly. Only the LEDERG NET site hostname and its subdomains use the proxy.
