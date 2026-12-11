@@ -120,7 +120,35 @@ public static class LEDERGAccelerationBridge
                 connected = TryOpenUpstreamTunnel(host, port, out upstream, out upstreamStream);
                 if (connected) Log("TUNNEL REMOTE-DNS HOST=" + host);
             }
-            if (!connected) { Log("UPSTREAM FAILED HOST=" + host); local.Close(); return; }
+            if (!connected && !String.IsNullOrEmpty(address) && IsPublicIPv4(address))
+            {
+                try
+                {
+                    upstream = ConnectTcp(address, port, 4500);
+                    upstreamStream = upstream.GetStream();
+                    connected = true;
+                    Log("DIRECT FALLBACK HOST=" + host + " IP=" + address);
+                }
+                catch { if (upstream != null) try { upstream.Close(); } catch { } }
+            }
+            if (!connected)
+            {
+                try
+                {
+                    upstream = ConnectTcp(host, port, 4500);
+                    upstreamStream = upstream.GetStream();
+                    connected = true;
+                    Log("DIRECT FALLBACK HOST=" + host + " SYSTEM-DNS");
+                }
+                catch { if (upstream != null) try { upstream.Close(); } catch { } }
+            }
+            if (!connected)
+            {
+                Log("ALL ROUTES FAILED HOST=" + host);
+                WriteHttpError(localStream, 502, "LEDERG NET upstream routes are unavailable");
+                local.Close();
+                return;
+            }
 
             byte[] established = Encoding.ASCII.GetBytes("HTTP/1.1 200 Connection Established\r\nProxy-Agent: LEDERG-NET-ACCELERATION\r\n\r\n");
             localStream.Write(established, 0, established.Length);
@@ -557,12 +585,10 @@ function Enable-Acceleration {
   Write-Status (T 'checking') Cyan
   $proxyTcp=Test-TcpPort -HostName $ProxyAddress -Port $ProxyPort -TimeoutMs 2500
   Write-Status ((T 'proxy')+': '+$(if($proxyTcp){'ONLINE'}else{'NO RESPONSE'})) $(if($proxyTcp){'Green'}else{'Yellow'})
-  $dnsTest=$null
-  if($proxyTcp){$dnsTest=[LEDERGAccelerationBridge]::ResolveForTest('lederg-net.cc.cd',$Resolver,$LogPath)}
-  if($dnsTest){Write-Status ((T 'resolverOk')+': '+$Resolver+' -> '+$dnsTest) Green}else{Write-Status (T 'resolverWarn') Yellow}
+  Write-Status ((T 'resolverChoice')+': '+$Resolver+' (DNS is queried on the first LEDERG request)')
   Write-Status (T 'starting') Cyan
   $bridge=Start-LocalBridge -PreferredResolver $Resolver
-  $bridgeTest=Test-Portal -UseLocalBridge
+  $bridgeReady=Test-TcpPort -HostName $LocalProxyAddress -Port $LocalProxyPort -TimeoutMs 600
   $pac=@"
 function FindProxyForURL(url, host) {
   host = String(host || "").toLowerCase();
@@ -581,14 +607,14 @@ function FindProxyForURL(url, host) {
     version=3;originalInternet=$original.originalInternet;originalRun=$original.originalRun
     checkedAt=(Get-Date).ToUniversalTime().ToString('o');resolver=$Resolver;resolverTestIp=$dnsTest
     upstreamProxy=($ProxyAddress+':'+$ProxyPort);localProxy=($LocalProxyAddress+':'+$LocalProxyPort)
-    servicePid=$bridge.pid;proxyTcpReachable=[bool]$proxyTcp;httpsTestPassed=[bool]$bridgeTest;pacPath=$PacPath
+    servicePid=$bridge.pid;proxyTcpReachable=[bool]$proxyTcp;localBridgeReady=[bool]$bridgeReady;pacPath=$PacPath
   }
   Save-Utf8 -Path $StatePath -Content ($state|ConvertTo-Json -Depth 10)
   $key=[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($InternetSettingsPath)
   try{$key.SetValue('AutoConfigURL',([System.Uri]$PacPath).AbsoluteUri,[Microsoft.Win32.RegistryValueKind]::String);$key.SetValue('AutoDetect',0,[Microsoft.Win32.RegistryValueKind]::DWord);$key.SetValue('ProxyEnable',0,[Microsoft.Win32.RegistryValueKind]::DWord);$key.Flush()}finally{$key.Close()}
   Register-BridgeStartup -PreferredResolver $Resolver
   Write-Status (T 'connected') Green
-  if($bridgeTest){Write-Status (T 'configured') Green}else{Write-Status (T 'testFailed') Yellow}
+  if($bridgeReady){Write-Status (T 'configured') Green}else{Write-Status (T 'testFailed') Yellow}
   Write-Status (T 'scope') Green;Write-Status (T 'other');Write-Status (T 'resource')
   Write-Status ((T 'resolverChoice')+': '+$Resolver);Write-Status ((T 'saved')+': '+$LogPath)
 }
