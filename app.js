@@ -1,7 +1,6 @@
 (() => {
   'use strict';
   const CORE = 'https://lederg-core.lederg.workers.dev';
-  const MAIL = 'https://lederg-net.cc.cd/';
   const $ = (id) => document.getElementById(id);
   let mailLoaded = false, mailBridgeNonce = '', tracks = [], chosenFile = null, authUser = null, pendingModule = null, authMode = 'login';
   let adminNav = null, adminConversation = [], adminLoaded = false;
