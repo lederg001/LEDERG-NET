@@ -424,7 +424,7 @@ async function deleteTrack(request, env, rawId) {
   try {
     const metadata = await readMusicMetadata(env);
     const entry = metadata.entries[path] || {};
-    const coverPath = safeCoverPath(String(entry.coverPath || "").replace(/^music-covers\\//, ""));
+    const coverPath = safeCoverPath(String(entry.coverPath || "").replace(/^music-covers\//, ""));
     delete metadata.entries[path];
     await writeMusicMetadata(env, path, null);
     if (coverPath) {
