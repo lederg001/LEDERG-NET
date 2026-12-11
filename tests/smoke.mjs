@@ -468,7 +468,7 @@ test('LEDERG NET accelerator is self-contained, scoped to DNS-over-HTTPS, and co
     assert.match(launcher, /END EMBEDDED POWERSHELL/);
   }
 
-  const payload = bat.match(/BEGIN EMBEDDED POWERSHELL\r?\n([\s\S]*?)\r?\n\).*END EMBEDDED POWERSHELL/);
+  const payload = bat.match(/rem BEGIN EMBEDDED POWERSHELL\r?\n\(\r?\n([\s\S]*?)\r?\n\)> "%LED_NET_PAYLOAD%"/);
   assert.ok(payload, 'BAT must carry its PowerShell module without an internet bootstrap');
   const encoded = payload[1].split(/\r?\n/).map(line => line.replace(/^echo\s+/, '').trim()).join('');
   assert.equal(Buffer.from(encoded, 'base64').toString('utf8'), ps, 'embedded PowerShell must exactly match the checked-in module');
@@ -482,7 +482,7 @@ test('LEDERG NET accelerator is self-contained, scoped to DNS-over-HTTPS, and co
   assert.match(ps, /https:\/\/cloudflare-dns\.com\/dns-query/);
   assert.match(ps, /lederg-net\.cc\.cd/);
   assert.match(ps, /lederg-core\.lederg\.workers\.dev/);
-  assert.match(ps, /netsh dnsclient (add|set) encryption/);
+  assert.match(ps, /'dnsclient',\$verb,'encryption'/);
   assert.match(ps, /autoupgrade=yes/);
   assert.match(ps, /udpfallback=no/);
   assert.match(ps, /function Remove-LegacyHttpProxy/);
@@ -495,8 +495,8 @@ test('LEDERG NET accelerator is self-contained, scoped to DNS-over-HTTPS, and co
 test('LEDERG NET accelerator keeps Google first, Cloudflare second and checks both site and auth API', async () => {
   const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
   const bat = await readFile(new URL('../LEDERG-NET-ACCELERATION.bat', import.meta.url), 'utf8');
-  const google = ps.indexOf("Name = 'Google'");
-  const cloudflare = ps.indexOf("Name = 'Cloudflare'");
+  const google = ps.indexOf("Name='Google'");
+  const cloudflare = ps.indexOf("Name='Cloudflare'");
   assert.ok(google >= 0 && cloudflare > google, 'Google must be the preferred DNS resolver');
   assert.match(ps, /8\.8\.8\.8/);
   assert.match(ps, /1\.1\.1\.1/);
