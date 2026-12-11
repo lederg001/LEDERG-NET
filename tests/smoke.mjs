@@ -438,6 +438,23 @@ test('LEDERG NET accelerator restores only its own DNS changes and removes the p
   assert.doesNotMatch(ps, /Set-DnsClientServerAddress|netsh dnsclient set dnsserver/i);
 });
 
+test('browser DNS clients hand LEDERG domain lookups to Windows NRPT and restore prior browser policies', async () => {
+  const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
+  assert.match(ps, /function Get-MachineRegistrySnapshot/);
+  assert.match(ps, /function Restore-MachineRegistrySnapshot/);
+  assert.match(ps, /function Set-BrowserDnsPolicies/);
+  assert.match(ps, /function Restore-BrowserDnsPolicies/);
+  assert.match(ps, /browserPolicySnapshots/);
+  assert.match(ps, /Software\\Policies\\Google\\Chrome/);
+  assert.match(ps, /Software\\Policies\\YandexBrowser/);
+  assert.match(ps, /DnsOverHttpsMode/);
+  assert.match(ps, /BuiltInDnsClientEnabled/);
+  assert.match(ps, /'off'/);
+  assert.match(ps, /Restore-BrowserDnsPolicies/);
+  assert.match(ps, /SYSTEM DNS/);
+  assert.doesNotMatch(ps, /Set-DnsClientServerAddress|netsh dnsclient set dnsserver/);
+});
+
 test('LEDERG NET accelerator is localized in Ukrainian, English and Russian', async () => {
   const bat = await readFile(new URL('../LEDERG-NET-ACCELERATION.bat', import.meta.url), 'utf8');
   const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
