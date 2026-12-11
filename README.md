@@ -60,3 +60,16 @@ The previous `AutoConfigURL` and startup entry are saved and restored by menu op
 Restart Chrome or Yandex Browser after enabling. This PAC setting is intended for browsers that use the Windows system proxy settings. WinHTTP-based background services may not use this per-domain browser PAC configuration.
 
 **Scope note:** the login API is hosted separately at `lederg-core.lederg.workers.dev`. Per your request, that host is deliberately excluded from this PAC and connects directly. Only the LEDERG NET site hostname and its subdomains use the proxy.
+
+## LEDERG MUSIC
+
+- Every signed-in LEDERG account can upload supported audio files (up to 15 MiB per track); deletion remains administrator-only.
+- MP3 uploads are parsed in the browser for ID3 title, artist, album and embedded JPEG/PNG/WebP artwork. Audio and artwork are stored in the private GitHub Contents repository through LEDERG CORE.
+- The player includes seeking, volume, previous/next, shuffle, repeat and a searchable library. On smaller screens the player and library become a single-column layout.
+
+## LEDERG PANZER
+
+- Requires a signed-in LEDERG account and applies per-IP rate limits.
+- IP lookup returns approximate network geolocation, ISP and ASN for public IP addresses only. It does not reveal a device's GPS location.
+- Russian +7 lookup reports the operator and region of the original numbering range only. It does not identify a subscriber or their location; number portability can make the current carrier differ. The unauthenticated Kodtelefona demo is limited to 20 lookups per day per source IP.
+- Domain lookup returns public DNS records (A, AAAA, MX, NS, TXT and CAA) and available RDAP registration events/nameservers. It performs passive lookups only; no arbitrary port scanning or probing of third-party hosts is included.
