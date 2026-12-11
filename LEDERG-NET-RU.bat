@@ -74,14 +74,14 @@ call :say "%LED_NET_MSG_LOADING%"
 
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; try { [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $urls=@($env:LED_NET_ACCEL_GITHUB,$env:LED_NET_ACCEL_URL); $downloaded=$false; foreach($u in $urls) { foreach($useProxy in @($true,$false)) { try { Remove-Item -LiteralPath $env:LED_NET_ACCEL_SCRIPT -Force -ErrorAction SilentlyContinue; $p=@{Uri=$u;OutFile=$env:LED_NET_ACCEL_SCRIPT;TimeoutSec=12;UseBasicParsing=$true;ErrorAction='Stop'}; if($useProxy){$p.Proxy=$env:LED_NET_ACCEL_PROXY}; Invoke-WebRequest @p; if((Get-Item -LiteralPath $env:LED_NET_ACCEL_SCRIPT).Length -gt 12000){$downloaded=$true;break} } catch {} }; if($downloaded){break} }; if(-not $downloaded){$message=[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($env:LED_NET_MSG_DOWNLOAD)); throw $message}; $invoke=@{Language=$env:LED_NET_ACCEL_LANG}; if($env:LED_NET_ACCEL_ACTION){$invoke.Action=$env:LED_NET_ACCEL_ACTION}; & $env:LED_NET_ACCEL_SCRIPT @invoke } catch { [Console]::OutputEncoding=[Text.Encoding]::UTF8; Write-Host ('[ERROR] '+$_.Exception.Message); exit 1 }"
 
-if errorlevel 1 (
+set "LED_NET_RESULT=%ERRORLEVEL%"
+if not "%LED_NET_RESULT%"=="0" (
   echo.
   call :say "%LED_NET_MSG_FAILED%"
   pause >nul
 )
 
-endlocal
-exit /b
+endlocal & exit /b %LED_NET_RESULT%
 
 :say
 powershell.exe -NoLogo -NoProfile -Command "$b='%~1'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; [Console]::WriteLine([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($b)))"
