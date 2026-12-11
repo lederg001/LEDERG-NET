@@ -829,7 +829,7 @@ export default {
       catch (_) { return fail("MAIL_APP_UPSTREAM", "Не удалось загрузить почтовый интерфейс.", 502, PORTAL_ORIGIN); }
     }
     if (url.pathname.startsWith("/api/mail/proxy/")) {
-      if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "Почтовый API доступен только из LEDERG NET.", 403, origin);
+      if (!allowedOrigin(request) && origin !== "null") return fail("ORIGIN_REJECTED", "Почтовый API доступен только из LEDERG NET.", 403, origin);
       try { return await mailProxyRoute(request, url); }
       catch (_) { return fail("MAIL_PROXY_UPSTREAM", "Почтовый сервис временно недоступен.", 502, PORTAL_ORIGIN); }
     }
