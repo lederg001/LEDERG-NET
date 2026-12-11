@@ -316,19 +316,17 @@ public static class LEDERGAccelerationBridge
     private static TlsChannel OpenTlsChannel(string ip, int port, string serverName)
     {
         TcpClient tcp = null; NetworkStream network = null;
-        if (!TryOpenUpstreamTunnel(ip, port, out tcp, out network))
-        {
-            try { tcp = ConnectTcp(ip, port, 5000); network = tcp.GetStream(); }
-            catch { return null; }
-        }
         try
         {
-            network.ReadTimeout = 6500; network.WriteTimeout = 6500;
+            // DNS discovery is deliberately completed before the HTTP proxy is enabled.
+            tcp = ConnectTcp(ip, port, 3500);
+            network = tcp.GetStream();
+            network.ReadTimeout = 4500; network.WriteTimeout = 4500;
             SslStream ssl = new SslStream(network, false);
             ssl.AuthenticateAsClient(serverName, null, SslProtocols.Tls12, false);
             return new TlsChannel { Client = tcp, Stream = ssl };
         }
-        catch { try { tcp.Close(); } catch { } return null; }
+        catch { if (tcp != null) try { tcp.Close(); } catch { } return null; }
     }
 
     private static string QueryDohJson(string ip, string serverName, string path)
