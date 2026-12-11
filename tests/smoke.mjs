@@ -97,6 +97,8 @@ test('LEDERG MUSIC renders ID3 metadata and a custom responsive player', () => {
   assert.match(app, /TALB/);
   assert.match(worker, /music-metadata\.json/);
   assert.match(worker, /music-covers/);
+  assert.match(html, /id=\"music-cover\" crossorigin=\"use-credentials\"/);
+  assert.match(app, /track-art\" crossorigin=\"use-credentials\"/);
   assert.match(cssV3, /@media\s*\(max-width:\s*480px\)/);
   assert.match(cssV3, /\.music-player/);
 });
