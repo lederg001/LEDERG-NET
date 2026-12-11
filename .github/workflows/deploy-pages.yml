@@ -54,46 +54,27 @@ jobs:
           $tokens = $null
           [System.Management.Automation.Language.Parser]::ParseFile("LEDERG-NET-ACCELERATION.ps1", [ref]$tokens, [ref]$parseErrors) > $null
           if ($parseErrors.Count) { $parseErrors | Format-List; exit 1 }
+
           $powerShellSource = Get-Content -LiteralPath "LEDERG-NET-ACCELERATION.ps1" -Raw -Encoding utf8
           $batchSource = Get-Content -LiteralPath "LEDERG-NET-ACCELERATION.bat" -Raw -Encoding utf8
           $pattern = '(?ms)^rem BEGIN EMBEDDED POWERSHELL\r?\n\(\r?\n(?<body>.*?)\r?\n\)> "%LED_NET_PAYLOAD%"'
           $match = [regex]::Match($batchSource, $pattern)
           if (-not $match.Success) { throw "Embedded PowerShell payload was not found in the BAT file" }
+
           $encodedLines = foreach ($line in ($match.Groups['body'].Value -split '\r?\n')) {
-            if ($line -notmatch '^echo ([A-Za-z0-9+/=]+)
-          test -s LEDERG-NET-RU.bat
-          test -s LEDERG-NET-RU.ps1
-          grep -Fx 'lederg-net.cc.cd' CNAME
-          mkdir -p public
-          cp index.html styles.css styles-v3.css app.js manifest.webmanifest favicon.svg 404.html CNAME sw.js LEDERG-NET-AGENT.bat LEDERG-NET-AGENT.ps1 LEDERG-NET-ACCELERATION.bat LEDERG-NET-ACCELERATION.ps1 LEDERG-NET-RU.bat LEDERG-NET-RU.ps1 public/
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v4
-        with:
-          path: public
-
-  deploy:
-    if: github.event_name != 'pull_request'
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
-) { throw "Invalid embedded BAT payload line" }
+            if ($line -notmatch '^echo ([A-Za-z0-9+/=]+)$') { throw "Invalid embedded BAT payload line" }
             $Matches[1]
           }
           $decodedSource = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(($encodedLines -join '')))
           if ($decodedSource -cne $powerShellSource) { throw "The embedded PowerShell module differs from LEDERG-NET-ACCELERATION.ps1" }
+
           $embeddedErrors = $null
           $embeddedTokens = $null
           [System.Management.Automation.Language.Parser]::ParseInput($decodedSource, [ref]$embeddedTokens, [ref]$embeddedErrors) > $null
           if ($embeddedErrors.Count) { $embeddedErrors | Format-List; exit 1 }
           PS
           pwsh -NoLogo -NoProfile -File /tmp/validate-acceleration.ps1
+
           test -s LEDERG-NET-RU.bat
           test -s LEDERG-NET-RU.ps1
           grep -Fx 'lederg-net.cc.cd' CNAME
