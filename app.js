@@ -597,7 +597,16 @@
       ['ПРОВАЙДЕР',data.isp],['ОРГАНИЗАЦИЯ',data.organization],['ASN',data.asn],['ЧАСОВОЙ ПОЯС',data.timezone],
       ['КООРДИНАТЫ',data.latitude!==null&&data.longitude!==null?data.latitude+', '+data.longitude:'']
     ].filter(item=>item[1]);
-    return '<div class="panzer-data-grid">'+rows.map(row=>'<div><small>'+escapeHtml(row[0])+'</small><b>'+escapeHtml(String(row[1]))+'</b></div>').join('')+'</div><p class="panzer-result-note">География определена по публичной IP-сети, а не по GPS устройства.</p>';
+    const ports = data.portsIndexed
+      ? (data.ports.length ? data.ports.map(port=>'<span class="panzer-port-chip">'+escapeHtml(String(port))+'</span>').join('') : '<span>В индексе открытые порты не обнаружены.</span>')
+      : '<span>Shodan пока не располагает данными по этому IP.</span>';
+    const hosts = (data.portHostnames||[]).map(value=>'<code>'+escapeHtml(value)+'</code>').join(' ');
+    const cves = (data.portVulns||[]).map(value=>'<code>'+escapeHtml(value)+'</code>').join(' ');
+    const portSection = '<section class="panzer-port-section"><div class="panzer-port-head"><b>ПОРТЫ ИЗ SHODAN INTERNETDB</b><small>ПАССИВНЫЙ ИНДЕКС</small></div><div class="panzer-port-list">'+ports+'</div>' +
+      (hosts?'<p><small>HOSTNAMES</small><br>'+hosts+'</p>':'') +
+      (cves?'<p><small>VULN REFERENCES · НЕ ПОДТВЕРЖДЕНЫ LIVE-ПРОВЕРКОЙ</small><br>'+cves+'</p>':'') +
+      '<p class="panzer-result-note">'+escapeHtml(data.portDataNote||'Порты ранее наблюдались индексом Shodan и могут быть уже закрыты. Это не live-проверка.')+'</p></section>';
+    return '<div class="panzer-data-grid">'+rows.map(row=>'<div><small>'+escapeHtml(row[0])+'</small><b>'+escapeHtml(String(row[1]))+'</b></div>').join('')+'</div>'+portSection+'<p class="panzer-result-note">География определена по публичной IP-сети, а не по GPS устройства.</p>';
   }
   async function submitPanzerForm(formId, resultId, endpoint, fieldId, render) {
     $(formId).addEventListener('submit',async event=>{
