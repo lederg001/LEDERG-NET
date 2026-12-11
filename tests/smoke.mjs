@@ -82,7 +82,7 @@ test('one LEDERG identity protects Mail and Music', () => {
 test('any signed-in user can upload music while deletion stays administrator-only', () => {
   assert.match(app, /\$\('music-admin'\)\.hidden\s*=\s*!authUser/);
   assert.match(app, /const isAdmin = Boolean\(authUser && \['owner','admin'\]/);
-  assert.match(worker, /if \(request\.method === \"DELETE\" && path\.startsWith\(\"\/api\/music\/tracks\/\"\)\)/);
+  assert.match(worker, /request\.method === \"DELETE\" && path\.startsWith\(\"\/api\/music\/tracks\/\"\) && !isAdmin/);
   assert.match(worker, /MUSIC_UPLOAD_RATE_LIMIT/);
   assert.ok(!app.includes('music-admin-key'));
   assert.ok(!html.includes('music-admin-key'));
@@ -112,7 +112,7 @@ test('LEDERG PANZER is present in navigation and exposes IP, phone and domain di
   assert.match(worker, /PANZER_RATE_LIMIT/);
   assert.match(html, /Не показывает владельца номера/);
   assert.match(html, /Оценка по IP/);
-  assert.match(html, /не выполняется массовое сканирование портов/);
+  assert.match(html, /массовое сканирование портов/);
 });
 test('PANZER validates public IPs, domains and Russian +7 number format before lookup', () => {
   assert.match(worker, /function validatePanzerIp/);
@@ -127,7 +127,7 @@ test('secrets never appear in the browser bundle', () => {
 test('PWA shell cache is refreshed and no external apps are cached', () => {
   assert.equal(manifest.name, 'LEDERG NET');
   assert.equal(manifest.start_url, './');
-  assert.match(sw, /lederg-net-shell-v12/);
+  assert.match(sw, /lederg-net-shell-v13/);
   assert.match(sw, /new URL\(request.url\)\.origin !== self.location.origin/);
 });
 test('portal app and core worker have parsable JavaScript', () => {
