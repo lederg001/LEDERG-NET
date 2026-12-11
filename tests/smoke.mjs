@@ -295,6 +295,10 @@ test('LEDERG Acceleration auto-selects DNS first and then validates the unauthen
   assert.match(ps, /8\.8\.8\.8/);
   assert.match(ps, /9\.9\.9\.9/);
   assert.match(ps, /public static string SelectResolver/);
+  const selectSection = ps.slice(ps.indexOf('public static string SelectResolver'), ps.indexOf('public static string CheckProxy'));
+  assert.match(selectSection, /new string\[\] \{ "Google", "Cloudflare", "Quad9" \}/);
+  assert.ok(selectSection.indexOf('ResolveGoogle(host)') < selectSection.indexOf('ResolveCloudflare(host)'), 'Google DNS must be probed first');
+  assert.match(ps, /dnsGoogle='Google Public DNS is the primary resolver/);
   assert.match(ps, /public static string CheckProxy/);
   assert.match(ps, /TryOpenUpstreamTunnel/);
   assert.match(ps, /CONNECT /);
