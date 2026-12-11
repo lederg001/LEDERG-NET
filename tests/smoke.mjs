@@ -21,7 +21,7 @@ test('renders internal mail without an address bar', () => {
   assert.match(html, /id="mail-frame"/);
   assert.match(html, /id="view-mail"/);
   assert.ok(!html.includes('type="url"') && !html.includes('placeholder="Адрес сайта'));
-  assert.match(app, /const MAIL = 'https:\/\/ledmail\.cc\.cd\/'/);
+  assert.ok(app.includes("const MAIL = 'https://lederg-net.cc.cd/';"));
 });
 test('search uses the LEDERG CORE API and its own result renderer', () => {
   assert.match(app, /\/api\/search\?q=/);
