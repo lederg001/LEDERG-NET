@@ -283,7 +283,7 @@ test('LEDERG NET Acceleration has a multilingual ASCII bootstrapper', async () =
   assert.match(bat, /LEDERG-NET-ACCELERATION\.ps1/);
 });
 
-test('LEDERG Acceleration bridges selected DNS resolution through the HTTP proxy', async () => {
+test('LEDERG Acceleration auto-selects DNS first and then validates the unauthenticated HTTP proxy', async () => {
   const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
   assert.match(ps, /Cloudflare DNS over HTTPS/);
   assert.match(ps, /Google Public DNS over HTTPS/);
@@ -294,16 +294,25 @@ test('LEDERG Acceleration bridges selected DNS resolution through the HTTP proxy
   assert.match(ps, /1\.1\.1\.1/);
   assert.match(ps, /8\.8\.8\.8/);
   assert.match(ps, /9\.9\.9\.9/);
+  assert.match(ps, /public static string SelectResolver/);
+  assert.match(ps, /public static string CheckProxy/);
   assert.match(ps, /TryOpenUpstreamTunnel/);
   assert.match(ps, /CONNECT /);
+  assert.match(ps, /DNS SELECTED provider=/);
   assert.match(ps, /DNS OK provider=/);
   assert.match(ps, /DNS FALLBACK/);
-  assert.match(ps, /DIRECT FALLBACK HOST=/);
-  assert.match(ps, /ALL ROUTES FAILED HOST=/);
+  assert.doesNotMatch(ps, /DIRECT FALLBACK HOST=/);
+  assert.match(ps, /PROXY ROUTES FAILED HOST=/);
   assert.match(ps, /WriteHttpError\(localStream, 502/);
-  assert.match(ps, /dnsFirstRequest='DNS is queried when the first LEDERG request is made\.'/);
+  assert.match(ps, /dnsFirstRequest='DNS is selected at startup; answers are cached for 120 seconds\.'/);
+  assert.match(ps, /CONNECT lederg-net\.cc\.cd:443 HTTP\/1\.1/);
+  assert.match(ps, /HTTP CONNECT=200 no-auth/);
+  assert.match(ps, /code == 407/);
+  assert.doesNotMatch(ps, /Proxy-Authorization/i);
   const enableSection = ps.slice(ps.indexOf('function Enable-Acceleration'), ps.indexOf('function Stop-LocalBridge'));
-  assert.ok(!enableSection.includes('ResolveForTest'), 'installation must not block on an eager external DNS probe');
+  assert.ok(enableSection.indexOf('SelectResolver') >= 0);
+  assert.ok(enableSection.indexOf('CheckProxy') > enableSection.indexOf('SelectResolver'), 'DNS selection must precede proxy verification');
+  assert.ok(!enableSection.includes("Read-Host (T 'dnsChoose')"), 'DNS must be selected without a prompt');
   assert.match(enableSection, /localBridgeReady/);
   assert.match(ps, /127\.0\.0\.1/);
   assert.match(ps, /176\.111\.37\.5/);
@@ -314,8 +323,22 @@ test('LEDERG Acceleration bridges selected DNS resolution through the HTTP proxy
   assert.match(ps, /AutoConfigURL/);
   assert.match(ps, /InternetSettingsPath/);
   assert.match(ps, /Restore-RegistrySnapshot/);
+  const route = ps.match(/return "PROXY 127\.0\.0\.1:39181; PROXY 176\.111\.37\.5:39811"/);
+  assert.ok(route, 'LEDERG hosts must use the local bridge and upstream HTTP proxy');
   assert.ok(!ps.includes('Set-DnsClientServerAddress'), 'global adapter DNS settings must not be changed');
   assert.ok(!ps.includes('netsh winhttp set proxy'), 'global WinHTTP proxy must not be changed');
+});
+
+test('LEDERG acceleration keeps resource use bounded and never directly bypasses the upstream proxy', async () => {
+  const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
+  assert.match(ps, /new SemaphoreSlim\(16, 16\)/);
+  assert.match(ps, /byte\[\] buffer = new byte\[32768\]/);
+  assert.match(ps, /Cache\.Count >= 128/);
+  assert.match(ps, /AddSeconds\(120\)/);
+  assert.match(ps, /Length > 1048576/);
+  assert.doesNotMatch(ps, /DIRECT FALLBACK HOST=/);
+  assert.doesNotMatch(ps, /ConnectTcp\(host, port, 4500\)/);
+  assert.match(ps, /127\.0\.0\.1/);
 });
 
 test('LEDERG Acceleration only relays LEDERG CONNECT requests and does not create an open proxy', async () => {
