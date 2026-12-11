@@ -542,3 +542,15 @@ test('LEDERG NET acceleration BAT prompt runs as a command and works from arbitr
   assert.match(bat, /OutFile=\$env:LED_NET_ACCEL_SCRIPT/);
   assert.equal(legacyBat, bat);
 });
+
+
+test('serves LEDERG MAIL inside the LEDERG NET origin', () => {
+  assert.match(app, /const MAIL = 'https:\\/\\/lederg-net\\.cc\\.cd\\/'/);
+  assert.match(app, /mail-frame'\\)\\.srcdoc = html/);
+  assert.match(app, /api\\/mail\\/app/);
+  assert.doesNotMatch(app, /https:\\/\\/ledmail\\.cc\\.cd/);
+  assert.match(worker, /async function mailAppRoute/);
+  assert.match(worker, /async function mailProxyRoute/);
+  assert.match(worker, /api\\/mail\\/proxy/);
+  assert.match(worker, /Authorization/);
+});
