@@ -28,6 +28,33 @@ $Targets = @(
   [pscustomobject]@{ Name='LEDERG NET portal'; Namespace=@('lederg-net.cc.cd','.lederg-net.cc.cd') },
   [pscustomobject]@{ Name='LEDERG CORE auth API'; Namespace=@('lederg-core.lederg.workers.dev') }
 )
+$BrowserTargets = @(
+  [pscustomobject]@{
+    Name='Google Chrome'
+    KeyPath='Software\Policies\Google\Chrome'
+    Executables=@(
+      (Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'),
+      (Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Google\Chrome\Application\chrome.exe'),
+      (Join-Path $env:LOCALAPPDATA 'Google\Chrome\Application\chrome.exe')
+    )
+    Values=@(
+      [pscustomobject]@{ Name='DnsOverHttpsMode'; Value='off'; Kind='String' },
+      [pscustomobject]@{ Name='BuiltInDnsClientEnabled'; Value=0; Kind='DWord' }
+    )
+  },
+  [pscustomobject]@{
+    Name='Yandex Browser'
+    KeyPath='Software\Policies\YandexBrowser'
+    Executables=@(
+      (Join-Path $env:LOCALAPPDATA 'Yandex\YandexBrowser\Application\browser.exe'),
+      (Join-Path $env:ProgramFiles 'Yandex\YandexBrowser\Application\browser.exe'),
+      (Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Yandex\YandexBrowser\Application\browser.exe')
+    )
+    Values=@(
+      [pscustomobject]@{ Name='DnsOverHttpsMode'; Value='off'; Kind='String' }
+    )
+  }
+)
 
 $Text = @{
   ru = @{
@@ -40,6 +67,9 @@ $Text = @{
     dnsTargets='Только lederg-net.cc.cd и lederg-core.lederg.workers.dev используют Google/Cloudflare DoH. Остальные домены и DNS адаптеров не меняются.'
     cleanup='Удаляем старый HTTP-мост LEDERG и восстанавливаем настройки прокси, сохранённые до его включения...'
     resolverError='Не удалось безопасно настроить DoH-сервер {0}: {1}'
+    browserDns='Браузеры переводятся на системный DNS: только LEDERG-домены используют Windows DoH Google/Cloudflare; остальные домены — DNS сетевого адаптера.'
+    browserRestart='Перезапусти Chrome/Яндекс Браузер. Проверь chrome://policy или browser://policy.'
+    browserConflict='Политика {0} в {1} уже задана другим администратором и не изменена.'
   }
   uk = @{
     title='LEDERG NET DNS ACCELERATION'; menu='ГОЛОВНЕ МЕНЮ'; enable='Налаштувати DNS для LEDERG NET'; disable='Вимкнути та відновити попередні налаштування'; status='Перевірити стан'; exit='Вихід'; choose='Ваш вибір'
@@ -51,6 +81,9 @@ $Text = @{
     dnsTargets='Лише lederg-net.cc.cd та lederg-core.lederg.workers.dev використовують Google/Cloudflare DoH. Інші домени та DNS адаптерів не змінюються.'
     cleanup='Видаляємо старий HTTP-міст LEDERG та відновлюємо налаштування проксі, збережені до його увімкнення...'
     resolverError='Не вдалося безпечно налаштувати DoH-сервер {0}: {1}'
+    browserDns='Браузери переведені на системний DNS: лише домени LEDERG використовують Windows DoH Google/Cloudflare; інші домени — DNS мережевого адаптера.'
+    browserRestart='Перезапусти Chrome/Яндекс Браузер. Перевір chrome://policy або browser://policy.'
+    browserConflict='Політика {0} у {1} уже задана іншим адміністратором і не змінена.'
   }
   en = @{
     title='LEDERG NET DNS ACCELERATION'; menu='MAIN MENU'; enable='Configure DNS for LEDERG NET'; disable='Disable and restore previous settings'; status='Check status'; exit='Exit'; choose='Select'
@@ -62,6 +95,9 @@ $Text = @{
     dnsTargets='Only lederg-net.cc.cd and lederg-core.lederg.workers.dev use Google/Cloudflare DoH. Other domains and adapter DNS settings remain unchanged.'
     cleanup='Removing the old LEDERG HTTP bridge and restoring proxy settings saved before it was enabled...'
     resolverError='Could not safely configure DoH server {0}: {1}'
+    browserDns='Browsers now use the Windows DNS client: only LEDERG domains use Windows Google/Cloudflare DoH; other domains keep the adapter DNS.'
+    browserRestart='Restart Chrome/Yandex Browser. Check chrome://policy or browser://policy.'
+    browserConflict='Policy {0} in {1} is already set by another administrator and was not changed.'
   }
 }
 
@@ -241,6 +277,104 @@ function Restore-RegistrySnapshot {
     $key.Flush()
   } finally { $key.Close() }
 }
+
+function Get-MachineRegistrySnapshot {
+  param([string]$KeyPath,[string[]]$Names)
+  $snapshot = [ordered]@{}
+  $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($KeyPath,$false)
+  try {
+    foreach ($name in $Names) {
+      $exists = $false; $value = $null; $kind = 'String'
+      if ($key) {
+        $exists = $key.GetValueNames() -contains $name
+        if ($exists) {
+          $value = $key.GetValue($name,$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+          $kind = $key.GetValueKind($name).ToString()
+        }
+      }
+      $snapshot[$name] = [ordered]@{ exists=$exists; value=$value; kind=$kind }
+    }
+  } finally { if ($key) { $key.Close() } }
+  return [pscustomobject]$snapshot
+}
+function Restore-MachineRegistrySnapshot {
+  param([string]$KeyPath,$Snapshot)
+  $key = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($KeyPath)
+  try {
+    foreach ($property in $Snapshot.PSObject.Properties) {
+      $entry = $property.Value
+      if ($entry.exists) {
+        $kind = [Microsoft.Win32.RegistryValueKind]$entry.kind
+        $key.SetValue($property.Name,$entry.value,$kind)
+      } else {
+        $key.DeleteValue($property.Name,$false)
+      }
+    }
+    $key.Flush()
+  } finally { $key.Close() }
+}
+function Set-BrowserDnsPolicies {
+  param($State)
+  if ($State -is [System.Collections.IDictionary]) {
+    if (-not $State.Contains('browserPolicySnapshots')) { $State['browserPolicySnapshots'] = @() }
+  } elseif ($null -eq $State.PSObject.Properties['browserPolicySnapshots']) {
+    $State | Add-Member -NotePropertyName browserPolicySnapshots -NotePropertyValue @()
+  }
+  foreach ($browser in $BrowserTargets) {
+    $installed = @($browser.Executables | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
+    if (-not $installed) {
+      Write-Log ('BROWSER NOT INSTALLED name=' + $browser.Name)
+      continue
+    }
+    $snapshot = @($State.browserPolicySnapshots | Where-Object { $_.keyPath -eq $browser.KeyPath } | Select-Object -First 1)
+    if (-not $snapshot) {
+      $names = @($browser.Values | ForEach-Object { $_.Name })
+      $values = Get-MachineRegistrySnapshot -KeyPath $browser.KeyPath -Names $names
+      $snapshot = [pscustomobject]@{ name=$browser.Name; keyPath=$browser.KeyPath; values=$values }
+      $State.browserPolicySnapshots = @($State.browserPolicySnapshots) + @($snapshot)
+      Save-DnsState -State $State
+    }
+    $key = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($browser.KeyPath)
+    try {
+      foreach ($setting in $browser.Values) {
+        $saved = $snapshot[0].values.PSObject.Properties[$setting.Name].Value
+        $exists = [bool]$saved.exists
+        $already = $false
+        if ($exists) {
+          $already = ($saved.kind -eq $setting.Kind -and [string]$saved.value -eq [string]$setting.Value)
+          if (-not $already) {
+            Write-Status ((T 'browserConflict') -f $setting.Name,$browser.Name) Yellow
+            Write-Log ('BROWSER POLICY CONFLICT browser=' + $browser.Name + ' value=' + $setting.Name)
+            continue
+          }
+        }
+        if (-not $already) {
+          $kind = [Microsoft.Win32.RegistryValueKind]$setting.Kind
+          $key.SetValue($setting.Name,$setting.Value,$kind)
+          Write-Log ('BROWSER POLICY SET browser=' + $browser.Name + ' value=' + $setting.Name)
+        }
+      }
+      $key.Flush()
+    } finally { $key.Close() }
+  }
+  Save-DnsState -State $State
+  Write-Status (T 'browserDns') Cyan
+  Write-Status (T 'browserRestart') Yellow
+  Write-Log 'SYSTEM DNS HANDOFF: browser DoH disabled temporarily; Windows NRPT handles LEDERG domains'
+}
+function Restore-BrowserDnsPolicies {
+  param($State)
+  foreach ($snapshot in @($State.browserPolicySnapshots)) {
+    if (-not $snapshot -or -not $snapshot.keyPath -or -not $snapshot.values) { continue }
+    try {
+      Restore-MachineRegistrySnapshot -KeyPath $snapshot.keyPath -Snapshot $snapshot.values
+      Write-Log ('BROWSER POLICY RESTORED browser=' + $snapshot.name)
+    } catch {
+      Write-Log ('BROWSER POLICY RESTORE FAILED browser=' + $snapshot.name + ' ' + $_.Exception.Message)
+    }
+  }
+}
+
 function Remove-LegacyService {
   param($LegacyState)
   $legacyPid = 0
@@ -289,6 +423,7 @@ function Remove-LegacyHttpProxy {
 function Save-DnsState { param($State); Save-Json -Path $StatePath -Value $State }
 function Restore-DnsState {
   param($State,[switch]$RemoveStateFile)
+  Restore-BrowserDnsPolicies -State $State
   foreach ($rule in @($State.createdRules)) {
     if ($rule.name) {
       try { Remove-DnsClientNrptRule -Name $rule.name -Force -ErrorAction Stop | Out-Null; Write-Log ('NRPT REMOVED ' + $rule.name) } catch { Write-Log ('NRPT REMOVE FAILED ' + $rule.name + ' ' + $_.Exception.Message) }
@@ -353,6 +488,8 @@ function Enable-DnsAcceleration {
     Save-DnsState -State $state
   }
   Assert-NoForeignNrptRules -State $state
+
+  Set-BrowserDnsPolicies -State $state
 
   foreach ($resolver in $Resolvers) {
     $snapshot = @($state.dohSnapshots | Where-Object { $_.server -eq $resolver.Address } | Select-Object -First 1)
