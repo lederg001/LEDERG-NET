@@ -48,7 +48,18 @@ jobs:
           test -s workers/lederg-core.js
           test -s LEDERG-NET-ACCELERATION.bat
           test -s LEDERG-NET-ACCELERATION.ps1
-          pwsh -NoLogo -NoProfile -Command '$e=$null; $t=$null; [System.Management.Automation.Language.Parser]::ParseFile("LEDERG-NET-ACCELERATION.ps1",[ref]$t,[ref]$e) > $null; if($e.Count){$e | Format-List; exit 1}'
+          cat > /tmp/validate-acceleration.ps1 <<'PS'
+          $parseErrors = $null
+          $tokens = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("LEDERG-NET-ACCELERATION.ps1", [ref]$tokens, [ref]$parseErrors) > $null
+          if ($parseErrors.Count) { $parseErrors | Format-List; exit 1 }
+          $source = Get-Content -LiteralPath "LEDERG-NET-ACCELERATION.ps1" -Raw
+          $pattern = '(?ms)^\$BridgeSource\s*=\s*@''\r?\n(?<code>.*?)\r?\n''@'
+          $match = [regex]::Match($source, $pattern)
+          if (-not $match.Success) { throw "BridgeSource here-string was not found" }
+          Add-Type -TypeDefinition $match.Groups['code'].Value -Language CSharp -ErrorAction Stop
+          PS
+          pwsh -NoLogo -NoProfile -File /tmp/validate-acceleration.ps1
           test -s LEDERG-NET-RU.bat
           test -s LEDERG-NET-RU.ps1
           grep -Fx 'lederg-net.cc.cd' CNAME
