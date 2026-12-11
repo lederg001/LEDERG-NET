@@ -29,9 +29,9 @@ $ScriptPath = $PSCommandPath
 if (-not $LogPath) { $LogPath = Join-Path $Root 'acceleration.log' }
 
 $Text = @{
-  uk = @{ title='LEDERG NET ACCELERATION'; menu='ГОЛОВНЕ МЕНЮ'; enable='Увімкнути прискорення LEDERG NET'; disable='Вимкнути прискорення та відновити налаштування'; exit='Вийти'; choose='Ваш вибір'; dnsTitle='ОБЕРІТЬ DNS-РЕЗОЛВЕР'; dnsAuto='Автоматично: доступний DNS із резервами'; dnsCloudflare='Cloudflare DNS over HTTPS'; dnsGoogle='Google Public DNS over HTTPS'; dnsQuad9='Quad9 DNS over TLS'; dnsChoose='Оберіть DNS (1-4)'; checking='Перевіряємо доступність проксі...'; resolverOk='DNS-резолвер відповідає'; resolverWarn='DNS не відповідає. Спробуємо резервні DNS та DNS через проксі.'; proxy='Проксі-маршрут'; starting='Запускаємо локальний захищений міст...'; connected='Локальний міст активний.'; configured='Прискорення LEDERG NET увімкнено.'; scope='Через DNS + проксі проходять лише домени LEDERG.'; other='Інші сайти та системні DNS не змінюються.'; warnProxy='Проксі не пройшов перевірку. PAC зберігає резервний прямий маршрут.'; bridgeNotReady='Локальний міст не відповідає. Перевірте журнал.'; disabled='Прискорення вимкнено, попередні налаштування відновлено.'; saved='Журнал'; press='Натисніть Enter, щоб повернутися до меню.'; error='ПОМИЛКА'; resolverChoice='Обраний DNS'; resource='Міст використовує ресурси ПК лише під час ваших запитів до LEDERG. Фоновий трафік та доступ для інших користувачів не створюються.'; proxyOnline='ДОСТУПНИЙ'; proxyOffline='НЕДОСТУПНИЙ'; dnsFirstRequest='DNS запитується під час першого звернення до LEDERG.'; bridgePortBusy='Локальний порт {0} уже зайнятий іншою програмою. Закрийте її та повторіть запуск.'; bridgeFailed='Не вдалося запустити локальний міст. Подробиці: {0}' }
-  en = @{ title='LEDERG NET ACCELERATION'; menu='MAIN MENU'; enable='Enable LEDERG NET acceleration'; disable='Disable acceleration and restore settings'; exit='Exit'; choose='Select'; dnsTitle='SELECT DNS RESOLVER'; dnsAuto='Auto: available resolver with fallback'; dnsCloudflare='Cloudflare DNS over HTTPS'; dnsGoogle='Google Public DNS over HTTPS'; dnsQuad9='Quad9 DNS over TLS'; dnsChoose='Select DNS (1-4)'; checking='Checking the upstream proxy connection...'; resolverOk='DNS resolver responds'; resolverWarn='DNS resolver did not respond. Trying backup resolvers and proxy-side DNS.'; proxy='Proxy route'; starting='Starting the local secure bridge...'; connected='Local bridge is online.'; configured='LEDERG NET acceleration is enabled.'; scope='Only LEDERG domains use DNS + proxy routing.'; other='Other websites and system DNS settings remain unchanged.'; warnProxy='Proxy check failed. PAC keeps a direct fallback.'; bridgeNotReady='The local bridge is not responding. Check the log.'; disabled='Acceleration is disabled and previous settings have been restored.'; saved='Log'; press='Press Enter to return to the menu.'; error='ERROR'; resolverChoice='Selected DNS'; resource='The bridge uses PC resources only while your own LEDERG requests pass through it. No background traffic or relay for other users is created.'; proxyOnline='ONLINE'; proxyOffline='UNAVAILABLE'; dnsFirstRequest='DNS is queried when the first LEDERG request is made.'; bridgePortBusy='Local port {0} is already used by another application. Close it and try again.'; bridgeFailed='The local bridge could not start. Details: {0}' }
-  ru = @{ title='LEDERG NET ACCELERATION'; menu='ГЛАВНОЕ МЕНЮ'; enable='Включить ускорение LEDERG NET'; disable='Отключить ускорение и восстановить настройки'; exit='Выход'; choose='Ваш выбор'; dnsTitle='ВЫБЕРИТЕ DNS-РЕЗОЛВЕР'; dnsAuto='Автоматически: доступный DNS с резервами'; dnsCloudflare='Cloudflare DNS over HTTPS'; dnsGoogle='Google Public DNS over HTTPS'; dnsQuad9='Quad9 DNS over TLS'; dnsChoose='Выберите DNS (1-4)'; checking='Проверяем соединение с прокси...'; resolverOk='DNS-резолвер отвечает'; resolverWarn='DNS не ответил. Проверим резервные DNS и DNS через прокси.'; proxy='Маршрут через прокси'; starting='Запускаем локальный защищённый мост...'; connected='Локальный мост работает.'; configured='Ускорение LEDERG NET включено.'; scope='Через DNS + прокси проходят только домены LEDERG.'; other='Другие сайты и системные DNS не изменяются.'; warnProxy='Прокси не прошёл проверку. PAC оставляет прямой резервный маршрут.'; bridgeNotReady='Локальный мост не отвечает. Проверьте журнал.'; disabled='Ускорение отключено, предыдущие настройки восстановлены.'; saved='Журнал'; press='Нажмите Enter, чтобы вернуться в меню.'; error='ОШИБКА'; resolverChoice='Выбранный DNS'; resource='Мост использует ресурсы ПК только во время ваших запросов к LEDERG. Фоновый трафик и ретрансляция для других пользователей не создаются.'; proxyOnline='ДОСТУПЕН'; proxyOffline='НЕДОСТУПЕН'; dnsFirstRequest='DNS запрашивается при первом обращении к LEDERG.'; bridgePortBusy='Локальный порт {0} уже занят другой программой. Закройте её и повторите запуск.'; bridgeFailed='Не удалось запустить локальный мост. Подробности: {0}' }
+  uk = @{ title='LEDERG NET ACCELERATION'; menu='ГОЛОВНЕ МЕНЮ'; enable='Увімкнути прискорення LEDERG NET'; disable='Вимкнути прискорення та відновити налаштування'; exit='Вийти'; choose='Ваш вибір'; dnsTitle='АВТОМАТИЧНИЙ ВИБІР DNS'; dnsAuto='Перевіряємо Cloudflare, Google і Quad9 та обираємо перший доступний DNS'; dnsCloudflare='Cloudflare DNS over HTTPS'; dnsGoogle='Google Public DNS over HTTPS'; dnsQuad9='Quad9 DNS over TLS'; dnsChoose='Оберіть DNS (1-4)'; checking='Перевіряємо HTTP CONNECT проксі без авторизації...'; resolverOk='DNS-резолвер відповідає'; resolverWarn='DNS не відповідає. Спробуємо резервні DNS та DNS через проксі.'; proxy='Проксі-маршрут'; starting='Запускаємо локальний захищений міст...'; connected='Локальний міст активний.'; configured='Прискорення LEDERG NET увімкнено.'; scope='Через DNS + проксі проходять лише домени LEDERG.'; other='Інші сайти та системні DNS не змінюються.'; warnProxy='Проксі не пройшов перевірку. PAC зберігає резервний прямий маршрут.'; bridgeNotReady='Локальний міст не відповідає. Перевірте журнал.'; disabled='Прискорення вимкнено, попередні налаштування відновлено.'; saved='Журнал'; press='Натисніть Enter, щоб повернутися до меню.'; error='ПОМИЛКА'; resolverChoice='Обраний DNS'; resource='Лише LEDERG-трафік проходить через міст. До 16 одночасних з’єднань, DNS-кеш до 128 записів, короткі буфери; у простої CPU майже не використовується.'; proxyOnline='HTTP CONNECT 200 — ПРОКСІ ПРАЦЮЄ БЕЗ ЛОГІНУ'; proxyOffline='НЕДОСТУПНИЙ'; proxyAuth='Проксі вимагає авторизацію (HTTP 407). Логін і пароль не надсилаються.'; proxyFail='HTTP CONNECT до 176.111.37.5:39811 не пройшов перевірку. Налаштування Windows не змінено.'; dnsFirstRequest='DNS обирається під час запуску, а результати кешуються на 120 секунд.'; bridgePortBusy='Локальний порт {0} уже зайнятий іншою програмою. Закрийте її та повторіть запуск.'; bridgeFailed='Не вдалося запустити локальний міст. Подробиці: {0}' }
+  en = @{ title='LEDERG NET ACCELERATION'; menu='MAIN MENU'; enable='Enable LEDERG NET acceleration'; disable='Disable acceleration and restore settings'; exit='Exit'; choose='Select'; dnsTitle='AUTOMATIC DNS SELECTION'; dnsAuto='Testing Cloudflare, Google and Quad9; selecting the first reachable resolver'; dnsCloudflare='Cloudflare DNS over HTTPS'; dnsGoogle='Google Public DNS over HTTPS'; dnsQuad9='Quad9 DNS over TLS'; dnsChoose='Select DNS (1-4)'; checking='Verifying unauthenticated HTTP CONNECT to the upstream proxy...'; resolverOk='DNS resolver responds'; resolverWarn='DNS resolver did not respond. Trying backup resolvers and proxy-side DNS.'; proxy='Proxy route'; starting='Starting the local secure bridge...'; connected='Local bridge is online.'; configured='LEDERG NET acceleration is enabled.'; scope='Only LEDERG domains use DNS + proxy routing.'; other='Other websites and system DNS settings remain unchanged.'; warnProxy='Proxy check failed. PAC keeps a direct fallback.'; bridgeNotReady='The local bridge is not responding. Check the log.'; disabled='Acceleration is disabled and previous settings have been restored.'; saved='Log'; press='Press Enter to return to the menu.'; error='ERROR'; resolverChoice='Selected DNS'; resource='Only LEDERG traffic uses the bridge. Up to 16 concurrent tunnels, DNS cache capped at 128 entries, small relay buffers; almost no CPU while idle.'; proxyOnline='HTTP CONNECT 200 — PROXY ONLINE, NO AUTH'; proxyOffline='UNAVAILABLE'; proxyAuth='The proxy requires authentication (HTTP 407). No username or password is sent.'; proxyFail='Unauthenticated HTTP CONNECT to 176.111.37.5:39811 failed. Windows settings were not changed.'; dnsFirstRequest='DNS is selected at startup; answers are cached for 120 seconds.'; bridgePortBusy='Local port {0} is already used by another application. Close it and try again.'; bridgeFailed='The local bridge could not start. Details: {0}' }
+  ru = @{ title='LEDERG NET ACCELERATION'; menu='ГЛАВНОЕ МЕНЮ'; enable='Включить ускорение LEDERG NET'; disable='Отключить ускорение и восстановить настройки'; exit='Выход'; choose='Ваш выбор'; dnsTitle='АВТОМАТИЧЕСКИЙ ВЫБОР DNS'; dnsAuto='Проверяем Cloudflare, Google и Quad9 и выбираем первый доступный DNS'; dnsCloudflare='Cloudflare DNS over HTTPS'; dnsGoogle='Google Public DNS over HTTPS'; dnsQuad9='Quad9 DNS over TLS'; dnsChoose='Выберите DNS (1-4)'; checking='Проверяем HTTP CONNECT к прокси без авторизации...'; resolverOk='DNS-резолвер отвечает'; resolverWarn='DNS не ответил. Проверим резервные DNS и DNS через прокси.'; proxy='Маршрут через прокси'; starting='Запускаем локальный защищённый мост...'; connected='Локальный мост работает.'; configured='Ускорение LEDERG NET включено.'; scope='Через DNS + прокси проходят только домены LEDERG.'; other='Другие сайты и системные DNS не изменяются.'; warnProxy='Прокси не прошёл проверку. PAC оставляет прямой резервный маршрут.'; bridgeNotReady='Локальный мост не отвечает. Проверьте журнал.'; disabled='Ускорение отключено, предыдущие настройки восстановлены.'; saved='Журнал'; press='Нажмите Enter, чтобы вернуться в меню.'; error='ОШИБКА'; resolverChoice='Выбранный DNS'; resource='Через мост идёт только трафик LEDERG. До 16 одновременных туннелей, DNS-кеш до 128 записей, небольшие буферы; в простое CPU почти не используется.'; proxyOnline='HTTP CONNECT 200 — ПРОКСИ РАБОТАЕТ БЕЗ ЛОГИНА'; proxyOffline='НЕДОСТУПЕН'; proxyAuth='Прокси требует авторизацию (HTTP 407). Логин и пароль не отправляются.'; proxyFail='Проверка HTTP CONNECT к 176.111.37.5:39811 не пройдена. Настройки Windows не изменены.'; dnsFirstRequest='DNS выбирается при запуске, результаты кешируются на 120 секунд.'; bridgePortBusy='Локальный порт {0} уже занят другой программой. Закройте её и повторите запуск.'; bridgeFailed='Не удалось запустить локальный мост. Подробности: {0}' }
 }
 function T { param([string]$Key); return [string]$Text[$Language][$Key] }
 function Write-Status { param([string]$Message,[ConsoleColor]$Color=[ConsoleColor]::Gray); Write-Host $Message -ForegroundColor $Color }
@@ -56,6 +56,7 @@ public static class LEDERGAccelerationBridge
     private static string _resolver = "Auto";
     private static string _logPath = "";
     private static TcpListener _listener;
+    private static readonly SemaphoreSlim ClientSlots = new SemaphoreSlim(16, 16);
     private static readonly object CacheLock = new object();
     private static readonly Dictionary<string, CacheEntry> Cache = new Dictionary<string, CacheEntry>(StringComparer.OrdinalIgnoreCase);
     private static readonly object LogLock = new object();
@@ -68,6 +69,56 @@ public static class LEDERGAccelerationBridge
         _resolver = preference; _logPath = logPath; return ResolveHost(host);
     }
 
+    public static string SelectResolver(string host, string logPath)
+    {
+        _logPath = logPath;
+        _resolver = "Auto";
+        string[] providers = new string[] { "Cloudflare", "Google", "Quad9" };
+        foreach (string provider in providers)
+        {
+            try
+            {
+                string address = provider == "Cloudflare" ? ResolveCloudflare(host) :
+                                 provider == "Google" ? ResolveGoogle(host) : ResolveQuad9(host);
+                if (!String.IsNullOrEmpty(address) && IsPublicIPv4(address))
+                {
+                    _resolver = provider;
+                    StoreCache(host, address);
+                    Log("DNS SELECTED provider=" + provider + " host=" + host + " ip=" + address);
+                    return provider;
+                }
+            }
+            catch (Exception ex) { Log("DNS SELECT " + provider + " failed: " + ex.GetType().Name); }
+        }
+        Log("DNS SELECTED provider=ProxyRemote (upstream proxy will resolve hostnames)");
+        return "Auto";
+    }
+
+    public static string CheckProxy()
+    {
+        TcpClient client = null;
+        try
+        {
+            client = ConnectTcp(ProxyIp, ProxyPort, 4000);
+            NetworkStream network = client.GetStream();
+            network.ReadTimeout = 5000; network.WriteTimeout = 5000;
+            string request = "CONNECT ledgerg-net.cc.cd:443 HTTP/1.1\\r\\n" +
+                             "Host: ledgerg-net.cc.cd:443\\r\\nProxy-Connection: close\\r\\n\\r\\n";
+            byte[] bytes = Encoding.ASCII.GetBytes(request);
+            network.Write(bytes, 0, bytes.Length); network.Flush();
+            string response = ReadHeader(network, 8192);
+            Match status = Regex.Match(response, "^HTTP/\\d\\.\\d\\s+(?<code>\\d{3})\\b", RegexOptions.IgnoreCase);
+            if (!status.Success) { Log("PROXY CHECK invalid response"); return "UNAVAILABLE"; }
+            int code = Int32.Parse(status.Groups["code"].Value);
+            if (code == 200) { Log("PROXY CHECK ONLINE HTTP CONNECT=200 no-auth"); return "ONLINE"; }
+            if (code == 407) { Log("PROXY CHECK AUTH_REQUIRED HTTP 407"); return "AUTH_REQUIRED"; }
+            Log("PROXY CHECK REJECTED HTTP " + code);
+            return "REJECTED";
+        }
+        catch (Exception ex) { Log("PROXY CHECK FAILED " + ex.GetType().Name); return "UNAVAILABLE"; }
+        finally { if (client != null) try { client.Close(); } catch { } }
+    }
+
     public static void Run(int port, string resolver, string logPath)
     {
         _resolver = resolver; _logPath = logPath;
@@ -77,7 +128,18 @@ public static class LEDERGAccelerationBridge
         while (true)
         {
             TcpClient client = _listener.AcceptTcpClient();
-            ThreadPool.QueueUserWorkItem(delegate(object state) { HandleClient((TcpClient)state); }, client);
+            if (!ClientSlots.Wait(0))
+            {
+                try { WriteHttpError(client.GetStream(), 503, "LEDERG NET acceleration is busy; retry shortly"); } catch { }
+                try { client.Close(); } catch { }
+                continue;
+            }
+            bool queued = ThreadPool.QueueUserWorkItem(delegate(object state)
+            {
+                try { HandleClient((TcpClient)state); }
+                finally { ClientSlots.Release(); }
+            }, client);
+            if (!queued) { ClientSlots.Release(); try { client.Close(); } catch { } }
         }
     }
 
@@ -120,31 +182,9 @@ public static class LEDERGAccelerationBridge
                 connected = TryOpenUpstreamTunnel(host, port, out upstream, out upstreamStream);
                 if (connected) Log("TUNNEL REMOTE-DNS HOST=" + host);
             }
-            if (!connected && !String.IsNullOrEmpty(address) && IsPublicIPv4(address))
-            {
-                try
-                {
-                    upstream = ConnectTcp(address, port, 4500);
-                    upstreamStream = upstream.GetStream();
-                    connected = true;
-                    Log("DIRECT FALLBACK HOST=" + host + " IP=" + address);
-                }
-                catch { if (upstream != null) try { upstream.Close(); } catch { } }
-            }
             if (!connected)
             {
-                try
-                {
-                    upstream = ConnectTcp(host, port, 4500);
-                    upstreamStream = upstream.GetStream();
-                    connected = true;
-                    Log("DIRECT FALLBACK HOST=" + host + " SYSTEM-DNS");
-                }
-                catch { if (upstream != null) try { upstream.Close(); } catch { } }
-            }
-            if (!connected)
-            {
-                Log("ALL ROUTES FAILED HOST=" + host);
+                Log("PROXY ROUTES FAILED HOST=" + host);
                 WriteHttpError(localStream, 502, "LEDERG NET upstream routes are unavailable");
                 local.Close();
                 return;
@@ -203,6 +243,11 @@ public static class LEDERGAccelerationBridge
             CacheEntry cached;
             if (Cache.TryGetValue(host, out cached) && cached.Expires > DateTime.UtcNow) return cached.Address;
         }
+        if (_resolver == "Auto")
+        {
+            Log("DNS REMOTE host=" + host + " (local resolver unavailable; proxy resolves hostname)");
+            return null;
+        }
         string[] order;
         if (_resolver == "Cloudflare") order = new string[] { "Cloudflare", "Google", "Quad9" };
         else if (_resolver == "Google") order = new string[] { "Google", "Cloudflare", "Quad9" };
@@ -217,7 +262,7 @@ public static class LEDERGAccelerationBridge
                                 provider == "Google" ? ResolveGoogle(host) : ResolveQuad9(host);
                 if (!String.IsNullOrEmpty(address) && IsPublicIPv4(address))
                 {
-                    lock (CacheLock) Cache[host] = new CacheEntry { Address = address, Expires = DateTime.UtcNow.AddSeconds(60) };
+                    StoreCache(host, address);
                     Log("DNS OK provider=" + provider + " host=" + host + " ip=" + address);
                     return address;
                 }
@@ -226,6 +271,26 @@ public static class LEDERGAccelerationBridge
         }
         Log("DNS FALLBACK host=" + host + " (upstream proxy will resolve hostname)");
         return null;
+    }
+
+    private static void StoreCache(string host, string address)
+    {
+        lock (CacheLock)
+        {
+            DateTime now = DateTime.UtcNow;
+            List<string> expired = new List<string>();
+            foreach (KeyValuePair<string, CacheEntry> item in Cache)
+                if (item.Value.Expires <= now) expired.Add(item.Key);
+            foreach (string key in expired) Cache.Remove(key);
+            if (Cache.Count >= 128)
+            {
+                string oldestKey = null; DateTime oldestExpiry = DateTime.MaxValue;
+                foreach (KeyValuePair<string, CacheEntry> item in Cache)
+                    if (item.Value.Expires < oldestExpiry) { oldestExpiry = item.Value.Expires; oldestKey = item.Key; }
+                if (oldestKey != null) Cache.Remove(oldestKey);
+            }
+            Cache[host] = new CacheEntry { Address = address, Expires = now.AddSeconds(120) };
+        }
     }
 
     private static string ResolveCloudflare(string host)
@@ -446,11 +511,22 @@ public static class LEDERGAccelerationBridge
     private static void Relay(TcpClient local, TcpClient upstream)
     {
         NetworkStream a = local.GetStream(), b = upstream.GetStream();
-        Task first = Task.Factory.StartNew(delegate { try { a.CopyTo(b); } catch { } });
-        Task second = Task.Factory.StartNew(delegate { try { b.CopyTo(a); } catch { } });
+        Task first = Task.Factory.StartNew(delegate { try { CopySmallBuffer(a, b); } catch { } });
+        Task second = Task.Factory.StartNew(delegate { try { CopySmallBuffer(b, a); } catch { } });
         Task.WaitAny(first, second);
         try { local.Close(); } catch { }
         try { upstream.Close(); } catch { }
+    }
+
+    private static void CopySmallBuffer(Stream source, Stream destination)
+    {
+        byte[] buffer = new byte[32768];
+        int count;
+        while ((count = source.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            destination.Write(buffer, 0, count);
+            destination.Flush();
+        }
     }
 
     private static void Log(string value)
@@ -458,7 +534,17 @@ public static class LEDERGAccelerationBridge
         if (String.IsNullOrEmpty(_logPath)) return;
         try
         {
-            lock (LogLock) File.AppendAllText(_logPath, DateTime.UtcNow.ToString("o") + " " + value + Environment.NewLine, new UTF8Encoding(false));
+            lock (LogLock)
+            {
+                if (File.Exists(_logPath) && new FileInfo(_logPath).Length > 1048576)
+                {
+                    string second = _logPath + ".2", first = _logPath + ".1";
+                    if (File.Exists(second)) File.Delete(second);
+                    if (File.Exists(first)) File.Move(first, second);
+                    File.Move(_logPath, first);
+                }
+                File.AppendAllText(_logPath, DateTime.UtcNow.ToString("o") + " " + value + Environment.NewLine, new UTF8Encoding(false));
+            }
         }
         catch { }
     }
@@ -582,11 +668,23 @@ function Enable-Acceleration {
   New-Item -ItemType Directory -Path $Root -Force|Out-Null
   $original=Get-SavedOriginal
   Install-BridgeType
+  Write-Status (T 'dnsTitle') Cyan
+  Write-Status (T 'dnsAuto')
+  $Resolver=[LEDERGAccelerationBridge]::SelectResolver('lederg-net.cc.cd',$LogPath)
+  if($Resolver -eq 'Auto') {
+    Write-Status (T 'resolverWarn') Yellow
+    Write-Status ((T 'resolverChoice')+': ProxyRemote (DNS will be resolved by the HTTP proxy)')
+  } else {
+    Write-Status ((T 'resolverOk')+': '+$Resolver) Green
+  }
+
   Write-Status (T 'checking') Cyan
-  $proxyTcp=Test-TcpPort -HostName $ProxyAddress -Port $ProxyPort -TimeoutMs 2500
-  $proxyState = if($proxyTcp){T 'proxyOnline'}else{T 'proxyOffline'}
-  Write-Status ((T 'proxy')+': '+$proxyState) $(if($proxyTcp){'Green'}else{'Yellow'})
-  Write-Status ((T 'resolverChoice')+': '+$Resolver+'. '+(T 'dnsFirstRequest'))
+  $proxyStatus=[LEDERGAccelerationBridge]::CheckProxy()
+  if($proxyStatus -eq 'AUTH_REQUIRED'){throw (T 'proxyAuth')}
+  if($proxyStatus -ne 'ONLINE'){throw (T 'proxyFail')}
+  Write-Status ((T 'proxy')+': '+(T 'proxyOnline')) Green
+
+  Stop-LocalBridge
   Write-Status (T 'starting') Cyan
   $bridge=Start-LocalBridge -PreferredResolver $Resolver
   $bridgeReady=Test-TcpPort -HostName $LocalProxyAddress -Port $LocalProxyPort -TimeoutMs 600
@@ -596,24 +694,24 @@ function FindProxyForURL(url, host) {
   var led = host === "lederg-net.cc.cd" ||
             host === "ledmail.cc.cd" ||
             host === "lederg-core.lederg.workers.dev" ||
-            (/^lederg-neiro-edge\.[a-z0-9-]+\.workers\.dev$/).test(host);
+            (/^lederg-neiro-edge\\.[a-z0-9-]+\\.workers\\.dev$/).test(host);
   if (led) {
-    return "PROXY 127.0.0.1:39181; PROXY 176.111.37.5:39811; DIRECT";
+    return "PROXY 127.0.0.1:39181; PROXY 176.111.37.5:39811";
   }
   return "DIRECT";
 }
 "@
   Save-Utf8 -Path $PacPath -Content $pac
   $state=[ordered]@{
-    version=3;originalInternet=$original.originalInternet;originalRun=$original.originalRun
+    version=4;originalInternet=$original.originalInternet;originalRun=$original.originalRun
     checkedAt=(Get-Date).ToUniversalTime().ToString('o');resolver=$Resolver;resolverSelected=$Resolver
     upstreamProxy=($ProxyAddress+':'+$ProxyPort);localProxy=($LocalProxyAddress+':'+$LocalProxyPort)
-    servicePid=$bridge.pid;proxyTcpReachable=[bool]$proxyTcp;localBridgeReady=[bool]$bridgeReady;pacPath=$PacPath
+    servicePid=$bridge.pid;proxyTcpReachable=$true;proxyNoAuthVerified=$true;localBridgeReady=[bool]$bridgeReady;pacPath=$PacPath
   }
   Save-Utf8 -Path $StatePath -Content ($state|ConvertTo-Json -Depth 10)
   $key=[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($InternetSettingsPath)
   try{$key.SetValue('AutoConfigURL',([System.Uri]$PacPath).AbsoluteUri,[Microsoft.Win32.RegistryValueKind]::String);$key.SetValue('AutoDetect',0,[Microsoft.Win32.RegistryValueKind]::DWord);$key.SetValue('ProxyEnable',0,[Microsoft.Win32.RegistryValueKind]::DWord);$key.Flush()}finally{$key.Close()}
-  Register-BridgeStartup -PreferredResolver $Resolver
+  Register-BridgeStartup -PreferredResolver 'Auto'
   Write-Status (T 'connected') Green
   if($bridgeReady){Write-Status (T 'configured') Green}else{Write-Status (T 'bridgeNotReady') Yellow}
   Write-Status (T 'scope') Green;Write-Status (T 'other');Write-Status (T 'resource')
@@ -643,7 +741,12 @@ function Disable-Acceleration {
 }
 
 if($Service){
-  try{New-Item -ItemType Directory -Path $Root -Force|Out-Null;Install-BridgeType;[LEDERGAccelerationBridge]::Run($LocalProxyPort,$Resolver,$LogPath)}
+  try{
+    New-Item -ItemType Directory -Path $Root -Force|Out-Null
+    Install-BridgeType
+    if($Resolver -eq 'Auto'){$Resolver=[LEDERGAccelerationBridge]::SelectResolver('lederg-net.cc.cd',$LogPath)}
+    [LEDERGAccelerationBridge]::Run($LocalProxyPort,$Resolver,$LogPath)
+  }
   catch{Write-Status ((T 'error')+': '+$_.Exception.Message) Red;exit 1}
   exit 0
 }
@@ -658,10 +761,6 @@ if($Action -eq 'menu'){
 }
 try{
   if($Action -eq 'off'){Disable-Acceleration;[void](Read-Host (T 'press'));exit 0}
-  Write-Status '';Write-Status (T 'dnsTitle') Cyan
-  Write-Host ('1. '+(T 'dnsAuto'));Write-Host ('2. '+(T 'dnsCloudflare'));Write-Host ('3. '+(T 'dnsGoogle'));Write-Host ('4. '+(T 'dnsQuad9'))
-  $dnsChoice=Read-Host (T 'dnsChoose')
-  switch($dnsChoice){'1'{$Resolver='Auto'}'2'{$Resolver='Cloudflare'}'3'{$Resolver='Google'}'4'{$Resolver='Quad9'}default{$Resolver='Auto'}}
-  Enable-Acceleration
+  Write-Status '';Enable-Acceleration
   [void](Read-Host (T 'press'));exit 0
 }catch{Write-Status ((T 'error')+': '+$_.Exception.Message) Red;[void](Read-Host (T 'press'));exit 1}
