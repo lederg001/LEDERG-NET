@@ -433,12 +433,10 @@ test('all Windows acceleration launchers are ASCII and use the new multilingual 
 
 test('LEDERG NET acceleration BAT passes named PowerShell parameters safely', async () => {
   const bat = await readFile(new URL('../LEDERG-NET-ACCELERATION.bat', import.meta.url), 'utf8');
-  assert.match(bat, /\\$invoke\\s*=\\s*@\\{/);
-  assert.match(bat, /Language\\s*=\\s*\\$env:LED_NET_ACCEL_LANG/);
-  assert.match(bat, /&\\s*\\$env:LED_NET_ACCEL_SCRIPT\\s+@invoke/i);
-  assert.doesNotMatch(bat, /\\$a\\s*=\\s*@\\(\\s*'-Language'/);
+  assert.ok(bat.includes('$invoke=@{Language=$env:LED_NET_ACCEL_LANG}'));
+  assert.ok(bat.includes('& $env:LED_NET_ACCEL_SCRIPT @invoke'));
+  assert.ok(!bat.includes("$a=@('-Language'"));
 });
-
 test('LEDERG NET acceleration BAT bootstrap messages are translated into Ukrainian, English and Russian', async () => {
   const bat = await readFile(new URL('../LEDERG-NET-ACCELERATION.bat', import.meta.url), 'utf8');
   const expected = {
@@ -466,4 +464,14 @@ test('LEDERG NET acceleration PowerShell manager includes localized runtime stat
       assert.match(table[0], new RegExp(key + '='));
     }
   }
+});
+
+test('LEDERG NET acceleration language picker and both launchers are complete', async () => {
+  const bat = await readFile(new URL('../LEDERG-NET-ACCELERATION.bat', import.meta.url), 'utf8');
+  const legacyBat = await readFile(new URL('../LEDERG-NET-RU.bat', import.meta.url), 'utf8');
+  const picker = bat.match(/call :say "([A-Za-z0-9+/=]+)"\nchoice \/C UER/);
+  assert.ok(picker, 'language picker must be translated before the choice');
+  const prompt = Buffer.from(picker[1], 'base64').toString('utf16le');
+  for (const phrase of ['Choose language', 'Оберіть мову', 'Выберите язык']) assert.ok(prompt.includes(phrase));
+  assert.equal(legacyBat, bat, 'legacy BAT must use the same fixed launcher');
 });
