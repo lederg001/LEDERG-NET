@@ -463,7 +463,8 @@ async function mailAppRoute(request) {
     headers: {
       "Accept": "text/html",
     },
-    redirect: "follow"
+    redirect: "follow",
+    cf: { cacheTtl: 0 }
   });
   if (!upstream.ok) {
     return fail("MAIL_APP_UPSTREAM", "Почтовый интерфейс временно недоступен.", 502, PORTAL_ORIGIN);
@@ -492,11 +493,11 @@ async function mailAppRoute(request) {
     'window.addEventListener("message",acceptMessage);',
     'var previousFetch=window.fetch.bind(window);',
     'window.fetch=async function(input,init){',
-    'var request;',
-    'try{request=input instanceof Request?input.clone():new Request(input,init);}catch(_){return previousFetch(input,init);}',
     'var target;',
-    'try{target=new URL(request.url,window.location.href);}catch(_){return previousFetch(input,init);}',
-    'if(target.origin!==window.location.origin||!target.pathname.startsWith("/api/")||target.pathname.startsWith("/api/auth/")||target.pathname.startsWith("/api/agent/"))return previousFetch(input,init);',
+    'try{target=new URL(input instanceof Request?input.url:String(input),document.baseURI);}catch(_){return previousFetch(input,init);}',
+    'if(target.origin!==PORTAL||!target.pathname.startsWith("/api/")||target.pathname.startsWith("/api/auth/")||target.pathname.startsWith("/api/agent/"))return previousFetch(input,init);',
+    'var request;',
+    'try{request=input instanceof Request?new Request(input,init||{}):new Request(target.href,init||{});}catch(_){return previousFetch(input,init);}',
     'if(!token)await firstToken;',
     'if(!token)return new Response(JSON.stringify({error:{code:"AUTH_REQUIRED",message:"Войди в LEDERG NET."}}),{status:401,headers:{"Content-Type":"application/json; charset=utf-8"}});',
     'var headers=new Headers(request.headers);',
@@ -508,7 +509,7 @@ async function mailAppRoute(request) {
     'var xhrOpen=XMLHttpRequest.prototype.open;',
     'var xhrSend=XMLHttpRequest.prototype.send;',
     'XMLHttpRequest.prototype.open=function(method,url,async,user,password){',
-    'try{var target=new URL(String(url),window.location.href);if(target.origin===window.location.origin&&target.pathname.startsWith("/api/")&&!target.pathname.startsWith("/api/auth/")&&!target.pathname.startsWith("/api/agent/")){this.__ledergMailProxy=true;return xhrOpen.call(this,method,CORE+"/api/mail/proxy"+target.pathname+target.search,async,user,password);}}catch(_){}',
+    'try{var target=new URL(String(url),document.baseURI);if(target.origin===PORTAL&&target.pathname.startsWith("/api/")&&!target.pathname.startsWith("/api/auth/")&&!target.pathname.startsWith("/api/agent/")){this.__ledergMailProxy=true;return xhrOpen.call(this,method,CORE+"/api/mail/proxy"+target.pathname+target.search,async,user,password);}}catch(_){}',
     'return xhrOpen.call(this,method,url,async,user,password);',
     '};',
     'XMLHttpRequest.prototype.send=function(body){',
@@ -524,7 +525,9 @@ async function mailAppRoute(request) {
     const headStart = html.toLowerCase().indexOf("<head");
     const headOpenEnd = headStart >= 0 ? html.indexOf(">", headStart) : -1;
     if (headOpenEnd < 0) return fail("MAIL_APP_INVALID", "Почтовый интерфейс не содержит секцию head.", 502, PORTAL_ORIGIN);
-    html = html.slice(0, headOpenEnd + 1) + proxyScript + html.slice(headOpenEnd + 1);
+    const csp = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://lederg-core.lederg.workers.dev; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'";
+    const cspMeta = '<meta http-equiv="Content-Security-Policy" content="' + csp + '">';
+    html = html.slice(0, headOpenEnd + 1) + cspMeta + proxyScript + html.slice(headOpenEnd + 1);
   }
   html = html.replace(/\/favicon\.png(?:\?v=\d+)?/g, PORTAL_ORIGIN + "/favicon.svg");
   const headers = new Headers(corsHeaders(PORTAL_ORIGIN));
