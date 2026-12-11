@@ -351,7 +351,7 @@
     }
     if (offset >= bytes.length) return null;
     const type = mime === 'image/jpg' ? 'image/jpeg' : mime;
-    if (!['image/jpeg','image/png','image/webp','image/gif'].includes(type)) return null;
+    if (!['image/jpeg','image/png','image/webp'].includes(type)) return null;
     const blob = new Blob([bytes.subarray(offset)], {type:type});
     return blob.size > 0 && blob.size <= 300*1024 ? blob : null;
   }
@@ -506,7 +506,7 @@
     if (!chosenFile) { showMusic(t('chooseFile'),true); return; }
     const body = new FormData();
     body.append('file',chosenFile,chosenFile.name);
-    body.append('title',chosenMetadata.title || chosenFile.name.replace(/\\.[^.]+$/,''));
+    body.append('title',chosenMetadata.title || chosenFile.name.replace(/\.[^.]+$/,''));
     body.append('artist',chosenMetadata.artist || '');
     body.append('album',chosenMetadata.album || '');
     if (chosenMetadata.cover) body.append('cover',chosenMetadata.cover,'cover.'+(chosenMetadata.cover.type==='image/png'?'png':chosenMetadata.cover.type==='image/webp'?'webp':'jpg'));
