@@ -981,7 +981,7 @@ async function panzerRoute(request, env, url) {
 
   if (path === "/api/panzer/phone" && request.method === "GET") {
     const phone = normalizeRussianPhone(url.searchParams.get("phone"));
-    if (!phone) return fail("PANZER_INVALID_PHONE", "Введи российский мобильный номер в формате +7XXXXXXXXXX.", 422, PORTAL_ORIGIN);
+    if (!phone) return fail("PANZER_INVALID_PHONE", "Укажи российский номер в формате +7XXXXXXXXXX.", 422, PORTAL_ORIGIN);
     const key = "phone:" + phone;
     const cached = PANZER_CACHE.get(key);
     if (cached && cached.expires > Date.now()) return json(cached.value, 200, corsHeaders(PORTAL_ORIGIN));
