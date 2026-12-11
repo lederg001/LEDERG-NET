@@ -9,6 +9,7 @@
 <link rel="icon" href="./favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="stylesheet" href="./styles.css">
+<link rel="stylesheet" href="./styles-v3.css">
 <title>LEDERG NET — Digital Space</title>
 </head>
 <body>
@@ -114,7 +115,7 @@
             </form>
           </article>
           <article class="admin-card"><div class="admin-card-head"><div><small>CONNECTED PROVIDERS</small><h3>МОИ ПОДКЛЮЧЕНИЯ</h3></div><span id="admin-integration-count" class="admin-muted">0</span></div><div id="admin-integrations-list" class="admin-integration-list"><p class="admin-muted">Загружаем подключения…</p></div></article>
-          <article class="admin-card"><div class="admin-card-head"><div><small>RESOURCE POLICY</small><h3>КАК ИСПОЛЬЗУЮТСЯ ТОКЕНЫ</h3></div></div><div class="admin-policy-grid"><div><b>CLOUDFLARE</b><p>Проверяем AI, Workers, D1 и зоны по доступным API. AI-запросы можно распределять между активными AI-аккаунтами. Основной LEDERG CORE остаётся на аккаунте dns.</p></div><div><b>GITHUB</b><p>Проверяем пользователя, видимые репозитории и фактические права pull/push. Токен используется только для API GitHub, не для выполнения произвольного кода.</p></div><div><b>GITHUB MODELS</b><p>Inference API GitHub Models больше недоступен. Для LEDERG NEIRO используется Workers AI.</p></div></div></article>
+          <article class="admin-card"><div class="admin-card-head"><div><small>RESOURCE POLICY</small><h3>КАК ИСПОЛЬЗУЮТСЯ ТОКЕНЫ</h3></div></div><div class="admin-policy-grid"><div><b>CLOUDFLARE</b><p>Проверяем AI, Workers, D1 и зоны по доступным API. AI-запросы можно распределять между активными AI-аккаунтами. Основной LEDERG CORE остаётся на аккаунте dns.</p></div><div><b>GITHUB</b><p>Проверяем пользователя, видимые репозитории и фактические права pull/push. Токен используется только для API GitHub, не для выполнения произвольного кода.</p></div><div><b>GITHUB MODELS</b><p>Разрешение Models / models:read в PAT может отображаться в настройках токена, но GitHub отключил GitHub Models Inference API 30.07.2026. Этот флаг не включает генерацию. GitHub PAT используется для разрешённых GitHub API и репозиториев.</p></div></div></article>
         </section>
 
         <section class="admin-panel" data-admin-panel="neiro" hidden>
@@ -172,13 +173,12 @@
   </button>
   <section id="neiro-panel" class="neiro-panel" aria-label="LEDERG NEIRO" hidden>
     <header class="neiro-header">
-      <div><small>LEDERG INTELLIGENCE</small><b>LEDERG <em>NEIRO</em></b><span class="neiro-nodes-state" id="neiro-nodes-state">AI NODES · ПРОВЕРКА</span></div>
+      <div><small>LEDERG INTELLIGENCE</small><b>LEDERG <em>NEIRO</em></b><span id="neiro-nodes-state" class="neiro-header-status">AI NODES · ПРОВЕРКА</span></div>
       <div class="neiro-header-actions">
         <button id="neiro-clear" type="button" aria-label="Очистить диалог">↻</button>
         <button id="neiro-close" type="button" aria-label="Закрыть">×</button>
       </div>
     </header>
-    <div id="neiro-nodes-state" class="neiro-nodes-state">ПРОВЕРКА AI-УЗЛОВ…</div>
     <div id="neiro-messages" class="neiro-messages" aria-live="polite">
       <div class="neiro-welcome"><b>Привет. Я LEDERG NEIRO.</b><p>Задай вопрос или начни голосовой разговор.</p></div>
     </div>
