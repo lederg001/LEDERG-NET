@@ -1,5 +1,5 @@
 param(
-  [ValidateSet('menu','on','off','status')][string]$Action = 'menu',
+  [ValidateSet('menu','on','off','status','pacserver')][string]$Action = 'menu',
   [ValidateSet('uk','en','ru')][string]$Language = 'ru'
 )
 
@@ -17,6 +17,9 @@ $PacPath = Join-Path $Root 'lederg-net-proxy.pac'
 $ProxyAddress = '176.111.37.5'
 $ProxyPort = 39811
 $ProxyUrl = 'http://' + $ProxyAddress + ':' + $ProxyPort
+$PacServerPort = 39182
+$PacUrl = 'http://127.0.0.1:' + $PacServerPort + '/lederg-net-proxy.pac'
+$PacRunValueName = 'LEDERG NET PAC Server'
 $LegacyStatePath = Join-Path $Root 'acceleration-state.json'
 $LegacyPacPath = Join-Path $Root 'lederg-net-acceleration.pac'
 $PacContent = @'
@@ -492,14 +495,81 @@ function Get-SavedProxyState {
   } catch {}
   throw 'The saved LEDERG HTTP proxy state is damaged. Review the state file before continuing.'
 }
+function Start-PacServer {
+  $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback,$PacServerPort)
+  $listener.Start()
+  while ($true) {
+    $client = $null; $reader = $null
+    try {
+      $client = $listener.AcceptTcpClient()
+      $stream = $client.GetStream()
+      $reader = New-Object System.IO.StreamReader($stream,[System.Text.Encoding]::ASCII)
+      $requestLine = $reader.ReadLine()
+      while ($null -ne ($headerLine = $reader.ReadLine())) { if ($headerLine -eq '') { break } }
+      if ($requestLine -match '^GET /lederg-net-proxy\.pac(?:\?| )') {
+        $body = [System.IO.File]::ReadAllBytes($PacPath)
+        $head = [System.Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Type: application/x-ns-proxy-autoconfig`r`nContent-Length: $($body.Length)`r`nCache-Control: no-store`r`nConnection: close`r`n`r`n")
+      } else {
+        $body = [System.Text.Encoding]::ASCII.GetBytes('Not Found')
+        $head = [System.Text.Encoding]::ASCII.GetBytes("HTTP/1.1 404 Not Found`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n")
+      }
+      $stream.Write($head,0,$head.Length); $stream.Write($body,0,$body.Length); $stream.Flush()
+    } catch { Write-Log ('PAC SERVER REQUEST ERROR ' + $_.Exception.Message) }
+    finally { if ($reader) { $reader.Dispose() }; if ($client) { $client.Close() } }
+  }
+}
+function Test-PacServer {
+  try {
+    $request = [System.Net.HttpWebRequest]::Create($PacUrl)
+    $request.Method = 'GET'; $request.Proxy = $null; $request.Timeout = 1500
+    $response = $request.GetResponse()
+    try {
+      $reader = New-Object System.IO.StreamReader($response.GetResponseStream())
+      try { return ($reader.ReadToEnd() -eq $PacContent) } finally { $reader.Dispose() }
+    } finally { $response.Close() }
+  } catch { return $false }
+}
+function Start-PacServerProcess {
+  if (-not (Test-PacServer)) {
+    $powershell = Join-Path $PSHOME 'powershell.exe'
+    $arguments = '-NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $ScriptPath + '" -Action pacserver -Language ' + $Language
+    $process = Start-Process -FilePath $powershell -ArgumentList $arguments -WindowStyle Hidden -PassThru
+    $State.pacServerPid = $process.Id
+    Save-Json -Path $ProxyStatePath -Value $State
+    $ready = $false
+    for ($attempt=0; $attempt -lt 24; $attempt++) {
+      if (Test-PacServer) { $ready = $true; break }
+      Start-Sleep -Milliseconds 250
+    }
+    if (-not $ready) {
+      try {
+        $candidate = Get-CimInstance Win32_Process -Filter ('ProcessId = ' + $process.Id) -ErrorAction Stop
+        if ($candidate.CommandLine -and $candidate.CommandLine.Contains($ScriptPath) -and $candidate.CommandLine -match '(?i)-Action\s+pacserver') {
+          Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        }
+      } catch {}
+      throw 'The local LEDERG PAC server did not start on 127.0.0.1:39182.'
+    }
+  }
+}
+function Stop-PacServerProcess {
+  param($State)
+  $processes = @()
+  try {
+    $processes = @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction Stop | Where-Object {
+      $_.CommandLine -and $_.CommandLine.Contains($ScriptPath) -and $_.CommandLine -match '(?i)-Action\s+pacserver'
+    })
+  } catch {}
+  foreach ($process in $processes) {
+    try { Stop-Process -Id ([int]$process.ProcessId) -Force -ErrorAction Stop; Write-Log ('PAC SERVER STOPPED pid=' + $process.ProcessId) } catch {}
+  }
+}
 function Test-HttpProxyPortal {
   $request = [System.Net.HttpWebRequest]::Create('https://lederg-net.cc.cd/')
   $request.Method = 'GET'
-  $request.Proxy = New-Object System.Net.WebProxy($ProxyUrl)
-  $request.Timeout = 12000
-  $request.ReadWriteTimeout = 12000
-  $request.AllowAutoRedirect = $true
-  $request.KeepAlive = $false
+  $request.Proxy = New-Object -TypeName System.Net.WebProxy -ArgumentList $ProxyUrl
+  $request.Timeout = 12000; $request.ReadWriteTimeout = 12000
+  $request.AllowAutoRedirect = $true; $request.KeepAlive = $false
   try {
     $response = $request.GetResponse()
     try { return [int]$response.StatusCode } finally { $response.Close() }
@@ -522,16 +592,22 @@ function Enable-HttpProxyAcceleration {
   $state = Get-SavedProxyState
   if (-not $state) {
     $snapshot = Get-RegistrySnapshot -KeyPath $InternetSettingsPath -Names @('AutoConfigURL')
-    $state = [ordered]@{ version=1; createdAt=(Get-Date).ToUniversalTime().ToString('o'); originalInternet=$snapshot; pacPath=$PacPath }
+    $runSnapshot = Get-RegistrySnapshot -KeyPath $RunKeyPath -Names @($PacRunValueName)
+    $state = [ordered]@{ version=1; createdAt=(Get-Date).ToUniversalTime().ToString('o'); originalInternet=$snapshot; originalRun=$runSnapshot; pacPath=$PacPath }
     Save-Json -Path $ProxyStatePath -Value $state
   }
   try {
     [System.IO.File]::WriteAllText($PacPath,$PacContent,(New-Object System.Text.ASCIIEncoding))
-    $pacUrl = ([System.Uri]$PacPath).AbsoluteUri
+    $pacUrl = $PacUrl
     $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($InternetSettingsPath)
     try { $key.SetValue('AutoConfigURL',$pacUrl,[Microsoft.Win32.RegistryValueKind]::String); $key.Flush() } finally { $key.Close() }
+    $runCommand = '"' + (Join-Path $PSHOME 'powershell.exe') + '" -NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $ScriptPath + '" -Action pacserver -Language ' + $Language
+    $runKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($RunKeyPath)
+    try { $runKey.SetValue($PacRunValueName,$runCommand,[Microsoft.Win32.RegistryValueKind]::String); $runKey.Flush() } finally { $runKey.Close() }
   } catch {
     Restore-RegistrySnapshot -KeyPath $InternetSettingsPath -Snapshot $state.originalInternet
+    if ($state.originalRun) { Restore-RegistrySnapshot -KeyPath $RunKeyPath -Snapshot $state.originalRun }
+    Stop-PacServerProcess -State $state
     if (Test-Path -LiteralPath $PacPath) { Remove-Item -LiteralPath $PacPath -Force }
     if (Test-Path -LiteralPath $ProxyStatePath) { Remove-Item -LiteralPath $ProxyStatePath -Force }
     throw
@@ -540,6 +616,7 @@ function Enable-HttpProxyAcceleration {
   Write-Status (T 'proxyScope') Green
   Write-Status ((T 'backup') + ': ' + $ProxyStatePath) DarkGray
   Write-Log ('HTTP PAC ENABLED proxy=' + $ProxyUrl + ' scope=lederg-net.cc.cd')
+  Start-PacServerProcess
   Write-Status (T 'browserRestart') Yellow
   $status = Test-HttpProxyPortal
   Write-Status ((T 'portal') + ': HTTP ' + $status) Cyan
@@ -562,8 +639,8 @@ function Show-HttpProxyStatus {
   $state = Get-SavedProxyState
   if (-not $state) { Write-Status (T 'noState') Yellow; return }
   $current = Get-RegistrySnapshot -KeyPath $InternetSettingsPath -Names @('AutoConfigURL')
-  $active = $current.AutoConfigURL.exists -and ([string]$current.AutoConfigURL.value -eq ([System.Uri]$PacPath).AbsoluteUri)
-  if ($active -and (Test-Path -LiteralPath $PacPath)) {
+  $active = $current.AutoConfigURL.exists -and ([string]$current.AutoConfigURL.value -eq $PacUrl)
+  if ($active -and (Test-Path -LiteralPath $PacPath) -and (Test-PacServer)) {
     Write-Status (T 'statusOn') Green
     Write-Status (T 'proxyAddress') Cyan
     Write-Status (T 'proxyScope')
@@ -589,6 +666,7 @@ function Run-Menu {
 }
 
 try {
+  if ($Action -eq 'pacserver') { Start-PacServer; exit 0 }
   Ensure-Administrator
   if ($Action -eq 'menu') { $Action = Run-Menu }
   if ($Action -eq 'exit') { exit 0 }
