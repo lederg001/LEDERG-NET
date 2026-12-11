@@ -341,6 +341,18 @@ test('LEDERG acceleration keeps resource use bounded and never directly bypasses
   assert.match(ps, /127\.0\.0\.1/);
 });
 
+test('DNS probes use direct encrypted resolvers before the unauthenticated HTTP proxy is checked', async () => {
+  const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
+  const dnsChannel = ps.slice(ps.indexOf('private static TlsChannel OpenTlsChannel'), ps.indexOf('private static string QueryDohJson'));
+  assert.match(dnsChannel, /ConnectTcp\(ip, port, 3500\)/);
+  assert.doesNotMatch(dnsChannel, /TryOpenUpstreamTunnel/);
+  const enable = ps.slice(ps.indexOf('function Enable-Acceleration'), ps.indexOf('function Stop-LocalBridge'));
+  assert.ok(enable.indexOf('SelectResolver') < enable.indexOf('CheckProxy'));
+  assert.match(enable, /Register-BridgeStartup -PreferredResolver 'Auto'/);
+});
+
+
+
 test('LEDERG Acceleration only relays LEDERG CONNECT requests and does not create an open proxy', async () => {
   const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
   assert.match(ps, /IsAllowedHost/);
