@@ -24,7 +24,7 @@ let NEIRO_NEXT_NODE = 0;
 function corsHeaders(origin) {
   return {
     "Access-Control-Allow-Origin": origin === PORTAL_ORIGIN ? PORTAL_ORIGIN : "null",
-    "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, HEAD, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Accept, Range, Authorization",
     "Access-Control-Allow-Credentials": "true",
     "Access-Control-Expose-Headers": "Accept-Ranges, Content-Length, Content-Range, Content-Type",
@@ -453,6 +453,137 @@ async function authRoute(request, url) {
 }
 
 
+
+async function mailAppRoute(request) {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return fail("METHOD_NOT_ALLOWED", "Метод не поддерживается.", 405, PORTAL_ORIGIN);
+  }
+  const upstream = await fetch(MAIL_ORIGIN + "/", {
+    method: "GET",
+    headers: {
+      "Accept": "text/html",
+      "Sec-Fetch-Mode": "cors",
+      "Sec-Fetch-Dest": "empty"
+    },
+    redirect: "follow"
+  });
+  if (!upstream.ok) {
+    return fail("MAIL_APP_UPSTREAM", "Почтовый интерфейс временно недоступен.", 502, PORTAL_ORIGIN);
+  }
+  let html = await upstream.text();
+  if (!html || !html.toLowerCase().includes("</head>")) {
+    return fail("MAIL_APP_INVALID", "Почтовый интерфейс не удалось загрузить.", 502, PORTAL_ORIGIN);
+  }
+  const proxyScript = [
+    '<script id="lederg-net-mail-proxy">',
+    '(function(){',
+    '"use strict";',
+    'var PORTAL="https://lederg-net.cc.cd";',
+    'var CORE="https://lederg-core.lederg.workers.dev";',
+    'var token="";',
+    'var resolveFirstToken=null;',
+    'var firstToken=new Promise(function(resolve){resolveFirstToken=resolve;setTimeout(function(){if(resolveFirstToken){resolveFirstToken("");resolveFirstToken=null;}},10000);});',
+    'function acceptMessage(event){',
+    'if(event.source!==window.parent||event.origin!==PORTAL)return;',
+    'var data=event.data||{};',
+    'if(data.type==="LEDERG_NET_AUTH"&&typeof data.token==="string"&&data.token.length>=30&&data.token.length<=4096){',
+    'token=data.token;',
+    'if(resolveFirstToken){resolveFirstToken(token);resolveFirstToken=null;}',
+    '}else if(data.type==="LEDERG_NET_LOGOUT"){token="";}',
+    '}',
+    'window.addEventListener("message",acceptMessage);',
+    'var previousFetch=window.fetch.bind(window);',
+    'window.fetch=async function(input,init){',
+    'var request;',
+    'try{request=input instanceof Request?input.clone():new Request(input,init);}catch(_){return previousFetch(input,init);}',
+    'var target;',
+    'try{target=new URL(request.url,window.location.href);}catch(_){return previousFetch(input,init);}',
+    'if(target.origin!==window.location.origin||!target.pathname.startsWith("/api/")||target.pathname.startsWith("/api/auth/")||target.pathname.startsWith("/api/agent/"))return previousFetch(input,init);',
+    'if(!token)await firstToken;',
+    'if(!token)return new Response(JSON.stringify({error:{code:"AUTH_REQUIRED",message:"Войди в LEDERG NET."}}),{status:401,headers:{"Content-Type":"application/json; charset=utf-8"}});',
+    'var headers=new Headers(request.headers);',
+    'headers.set("Authorization","Bearer "+token);',
+    'var options={method:request.method,headers:headers,mode:"cors",credentials:"omit",cache:"no-store",redirect:"follow"};',
+    'if(request.method!=="GET"&&request.method!=="HEAD")options.body=await request.arrayBuffer();',
+    'return previousFetch(CORE+"/api/mail/proxy"+target.pathname+target.search,options);',
+    '};',
+    'var xhrOpen=XMLHttpRequest.prototype.open;',
+    'var xhrSend=XMLHttpRequest.prototype.send;',
+    'XMLHttpRequest.prototype.open=function(method,url,async,user,password){',
+    'try{var target=new URL(String(url),window.location.href);if(target.origin===window.location.origin&&target.pathname.startsWith("/api/")&&!target.pathname.startsWith("/api/auth/")&&!target.pathname.startsWith("/api/agent/")){this.__ledergMailProxy=true;return xhrOpen.call(this,method,CORE+"/api/mail/proxy"+target.pathname+target.search,async,user,password);}}catch(_){}',
+    'return xhrOpen.call(this,method,url,async,user,password);',
+    '};',
+    'XMLHttpRequest.prototype.send=function(body){',
+    'var xhr=this;',
+    'if(xhr.__ledergMailProxy&&!token){firstToken.then(function(){if(token)xhr.setRequestHeader("Authorization","Bearer "+token);xhrSend.call(xhr,body);});return;}',
+    'if(xhr.__ledergMailProxy&&token)xhr.setRequestHeader("Authorization","Bearer "+token);',
+    'return xhrSend.call(xhr,body);',
+    '};',
+    '})();',
+    '</script>'
+  ].join("");
+  if (!html.includes('id="lederg-net-mail-proxy"')) {
+    const headEnd = html.toLowerCase().lastIndexOf("</head>");
+    html = html.slice(0, headEnd) + proxyScript + html.slice(headEnd);
+  }
+  html = html.replace(/\/favicon\.png(?:\?v=\d+)?/g, PORTAL_ORIGIN + "/favicon.svg");
+  const headers = new Headers(corsHeaders(PORTAL_ORIGIN));
+  headers.set("Content-Type", "text/html; charset=utf-8");
+  headers.set("Cache-Control", "no-store, no-cache, must-revalidate");
+  headers.set("X-Frame-Options", "SAMEORIGIN");
+  return new Response(request.method === "HEAD" ? null : html, { status: 200, headers: headers });
+}
+
+async function mailProxyRoute(request, url) {
+  if (!allowedOrigin(request)) {
+    return fail("ORIGIN_REJECTED", "Почтовый API доступен только из LEDERG NET.", 403, PORTAL_ORIGIN);
+  }
+  if (!["GET", "HEAD", "POST", "PATCH", "DELETE"].includes(request.method)) {
+    return fail("METHOD_NOT_ALLOWED", "Метод не поддерживается.", 405, PORTAL_ORIGIN);
+  }
+  const path = url.pathname.slice("/api/mail/proxy".length);
+  if (!path.startsWith("/api/") || path.length > 512 || path.includes("\\\\") || path.split("/").includes("..")) {
+    return fail("INVALID_MAIL_PATH", "Недопустимый адрес почтового API.", 400, PORTAL_ORIGIN);
+  }
+  if (path.startsWith("/api/auth/") || path.startsWith("/api/agent/")) {
+    return fail("MAIL_ROUTE_FORBIDDEN", "Этот почтовый API маршрут недоступен через портал.", 403, PORTAL_ORIGIN);
+  }
+  const authorization = String(request.headers.get("Authorization") || "");
+  if (!/^Bearer [A-Za-z0-9._-]{30,4096}$/.test(authorization)) {
+    return fail("AUTH_REQUIRED", "Требуется действующая сессия LEDERG NET.", 401, PORTAL_ORIGIN);
+  }
+  const headers = new Headers({
+    "Authorization": authorization,
+    "Origin": MAIL_ORIGIN,
+    "Accept": request.headers.get("Accept") || "application/json, */*"
+  });
+  for (const name of ["Content-Type", "Range", "If-None-Match"]) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  let body;
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    body = await request.arrayBuffer();
+    if (body.byteLength > 25 * 1024 * 1024) {
+      return fail("MAIL_PAYLOAD_TOO_LARGE", "Запрос почты слишком большой.", 413, PORTAL_ORIGIN);
+    }
+  }
+  const upstream = await fetch(MAIL_ORIGIN + path + url.search, {
+    method: request.method,
+    headers: headers,
+    body: body,
+    redirect: "manual"
+  });
+  const responseHeaders = new Headers(corsHeaders(PORTAL_ORIGIN));
+  for (const name of ["Content-Type", "Content-Disposition", "Accept-Ranges", "Content-Length", "Content-Range", "ETag", "Last-Modified"]) {
+    const value = upstream.headers.get(name);
+    if (value) responseHeaders.set(name, value);
+  }
+  responseHeaders.set("Cache-Control", "no-store");
+  const responseBody = request.method === "HEAD" || upstream.status === 204 || upstream.status === 304 ? null : upstream.body;
+  return new Response(responseBody, { status: upstream.status, headers: responseHeaders });
+}
+
 async function adminRoute(request, url) {
   const session = await getNetSession(request);
   if (!session) return fail("AUTH_REQUIRED", "Войди в LEDERG NET.", 401, PORTAL_ORIGIN);
@@ -669,6 +800,16 @@ export default {
       if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "LEDERG NEIRO доступна только из LEDERG NET.", 403, origin);
       try { return await neiroRoute(request, url); }
       catch (_) { return fail("NEIRO_UPSTREAM", "LEDERG NEIRO временно недоступна.", 503, PORTAL_ORIGIN); }
+    }
+    if (url.pathname === "/api/mail/app" && (request.method === "GET" || request.method === "HEAD")) {
+      if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "Почтовый интерфейс доступен только из LEDERG NET.", 403, origin);
+      try { return await mailAppRoute(request); }
+      catch (_) { return fail("MAIL_APP_UPSTREAM", "Не удалось загрузить почтовый интерфейс.", 502, PORTAL_ORIGIN); }
+    }
+    if (url.pathname.startsWith("/api/mail/proxy/")) {
+      if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "Почтовый API доступен только из LEDERG NET.", 403, origin);
+      try { return await mailProxyRoute(request, url); }
+      catch (_) { return fail("MAIL_PROXY_UPSTREAM", "Почтовый сервис временно недоступен.", 502, PORTAL_ORIGIN); }
     }
     if (url.pathname.startsWith("/api/admin/")) {
       if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "Admin API доступен только из LEDERG NET.", 403, origin);
