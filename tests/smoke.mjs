@@ -574,6 +574,9 @@ test('LEDERG MAIL HTML is delivered by LEDERG CORE for the portal iframe', async
     const body = await response.text();
     assert.match(body, /lederg-net-mail-proxy/);
     assert.match(body, /LEDERG MAIL/);
+    assert.match(body, /Content-Security-Policy/);
+    assert.match(body, /https:\/\/lederg-core\.lederg\.workers\.dev/);
+    assert.match(body, /document\.baseURI/);
   } finally {
     globalThis.fetch = originalFetch;
   }
