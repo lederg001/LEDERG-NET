@@ -301,7 +301,7 @@ test('LEDERG Acceleration bridges selected DNS resolution through the HTTP proxy
   assert.match(ps, /DIRECT FALLBACK HOST=/);
   assert.match(ps, /ALL ROUTES FAILED HOST=/);
   assert.match(ps, /WriteHttpError\(localStream, 502/);
-  assert.match(ps, /DNS is queried on the first LEDERG request/);
+  assert.match(ps, /dnsFirstRequest='DNS is queried when the first LEDERG request is made\.'/);
   const enableSection = ps.slice(ps.indexOf('function Enable-Acceleration'), ps.indexOf('function Stop-LocalBridge'));
   assert.ok(!enableSection.includes('ResolveForTest'), 'installation must not block on an eager external DNS probe');
   assert.match(enableSection, /localBridgeReady/);
@@ -458,10 +458,10 @@ test('LEDERG NET acceleration BAT bootstrap messages are translated into Ukraini
 test('LEDERG NET acceleration PowerShell manager includes localized runtime status messages', async () => {
   const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
   for (const language of ['uk', 'en', 'ru']) {
-    const table = ps.match(new RegExp('(?:^|\\n)  ' + language + ' = \\{@([^\\n]*)', 'm'));
-    assert.ok(table, 'missing language dictionary ' + language);
-    for (const key of ['proxyOnline', 'proxyOffline', 'dnsFirstRequest', 'bridgePortBusy', 'bridgeFailed']) {
-      assert.match(table[0], new RegExp(key + '='));
+    const tableLine = ps.split('\\n').find(line => line.startsWith('  ' + language + ' = @{')) || '';
+    assert.ok(tableLine, 'missing language dictionary ' + language);
+    for (const key of ['proxyOnline', 'proxyOffline', 'dnsFirstRequest', 'bridgePortBusy', 'bridgeFailed', 'bridgeNotReady']) {
+      assert.ok(tableLine.includes(key + '='), 'missing ' + key + ' translation for ' + language);
     }
   }
 });
