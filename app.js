@@ -17,7 +17,7 @@
 
   async function api(path, options={}) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 12000);
+    const timeout = setTimeout(() => controller.abort(), 20000);
     let response;
     try {
       response = await fetch(CORE + path, {
