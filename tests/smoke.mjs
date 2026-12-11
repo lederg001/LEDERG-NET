@@ -20,6 +20,7 @@ test('shows only the three integrated LEDERG modules', () => {
 test('renders internal mail without an address bar', () => {
   assert.match(html, /id="mail-frame"/);
   assert.match(html, /id="view-mail"/);
+  assert.ok(!html.includes('allow-same-origin'), 'mail must not share the portal DOM origin');
   assert.ok(!html.includes('type="url"') && !html.includes('placeholder="Адрес сайта'));
   assert.ok(!app.includes("https://ledmail.cc.cd"));
 });
@@ -649,6 +650,8 @@ test('LEDERG MAIL proxy preflight accepts PATCH from LEDERG NET', async () => {
   });
   const response = await core.fetch(request, {});
   assert.equal(response.status, 204);
+  assert.equal(response.headers.get('Access-Control-Allow-Origin'), 'null');
+  assert.equal(response.headers.get('Access-Control-Allow-Credentials'), null);
   assert.match(response.headers.get('Access-Control-Allow-Methods') || '', /PATCH/);
   assert.match(response.headers.get('Access-Control-Allow-Headers') || '', /Authorization/i);
 });
