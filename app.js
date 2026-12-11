@@ -1,9 +1,8 @@
 (() => {
   'use strict';
   const CORE = 'https://lederg-core.lederg.workers.dev';
-  const MAIL = 'https://ledmail.cc.cd/';
   const $ = (id) => document.getElementById(id);
-  let mailLoaded = false, tracks = [], chosenFile = null, authUser = null, pendingModule = null, authMode = 'login';
+  let mailLoaded = false, mailBridgeNonce = '', tracks = [], chosenFile = null, authUser = null, pendingModule = null, authMode = 'login';
   let adminNav = null, adminConversation = [], adminLoaded = false;
   const languages = {
     ru:{searchPlaceholder:'Что будем искать?',searchButton:'ИСКАТЬ',online:'АКТИВНА',offline:'ОФЛАЙН',checking:'ПРОВЕРКА DNS',dohOn:'DOH ДОСТУПЕН',dohOff:'DOH НЕДОСТУПЕН',searchStart:'Введи запрос, чтобы начать поиск.',searching:'Ищем в сети LEDERG...',empty:'По этому запросу ничего не найдено.',searchError:'Поиск временно недоступен.',musicLoading:'Загрузка библиотеки...',musicNotReady:'GitHub хранилище недоступно. Проверь GITHUB_TOKEN и права Contents в приватном репозитории.',musicError:'Не удалось загрузить библиотеку.',libraryEmpty:'Библиотека пуста. Добавь первый трек через управление библиотекой.',play:'СЛУШАТЬ',delete:'УДАЛИТЬ',nothing:'Ничего не выбрано',fileNone:'Файл не выбран',upload:'ЗАГРУЗИТЬ В БИБЛИОТЕКУ',chooseFile:'Сначала выбери аудиофайл.',adminKey:'Введи ключ администратора музыки.',uploading:'Загружаем трек...',uploaded:'Трек добавлен.',uploadError:'Ошибка загрузки:',deleting:'Удаляем трек...',deleted:'Трек удалён.',deleteError:'Ошибка удаления:',confirmDelete:'Удалить этот трек?',noTrack:'Трек недоступен.'},
@@ -94,7 +93,7 @@
   $('account-button').addEventListener('click', () => openAuth('login'));
   $('logout-button').addEventListener('click', async () => {
     try { await api('/api/auth/logout', {method:'POST'}); } catch (_) {}
-    if ($('mail-frame').contentWindow) $('mail-frame').contentWindow.postMessage({type:'LEDERG_NET_LOGOUT'}, new URL(MAIL).origin);
+    if ($('mail-frame').contentWindow && mailBridgeNonce) $('mail-frame').contentWindow.postMessage({type:'LEDERG_NET_LOGOUT',nonce:mailBridgeNonce}, '*');
     authUser = null;
     neiroHistory = [];
     if (window.speechSynthesis) window.speechSynthesis.cancel();
@@ -244,29 +243,48 @@
     }
   });
 
-  function loadMail() {
+  async function loadMail() {
     if (!authUser) { pendingModule = 'mail'; openAuth('login'); return; }
     if (!mailLoaded) {
-      mailLoaded = true;
-      $('mail-frame').src = MAIL;
+      $('mail-loading').classList.remove('loaded');
+      try {
+        const response = await fetch(CORE + '/api/mail/app', {
+          method: 'GET',
+          headers: { Accept: 'text/html' },
+          cache: 'no-store',
+          credentials: 'omit'
+        });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const html = await response.text();
+        const bridgeMatch = html.match(/<script id="lederg-net-mail-proxy" data-bridge-nonce="([A-Za-z0-9_-]+)">/);
+        if (!html.includes('LEDERG MAIL') || !bridgeMatch) {
+          throw new Error('Почтовый интерфейс вернул некорректный ответ.');
+        }
+        mailBridgeNonce = bridgeMatch[1];
+        $('mail-frame').srcdoc = html;
+        mailLoaded = true;
+      } catch (error) {
+        mailLoaded = false;
+        $('mail-loading').classList.add('loaded');
+        const status = $('mail-loading').querySelector('small');
+        if (status) status.textContent = 'Не удалось подключить LEDERG MAIL: ' + (error.message || 'ошибка загрузки');
+      }
     } else sendMailBridgeToken();
   }
   async function sendMailBridgeToken() {
-    if (!authUser || !mailLoaded || !$('mail-frame').contentWindow) return;
+    if (!authUser || !mailLoaded || !mailBridgeNonce || !$('mail-frame').contentWindow) return;
     try {
       const data = await api('/api/auth/bridge-token', {headers:{Accept:'application/json'}});
-      $('mail-frame').contentWindow.postMessage({type:'LEDERG_NET_AUTH',token:data.token},new URL(MAIL).origin);
+      $('mail-frame').contentWindow.postMessage({type:'LEDERG_NET_AUTH',token:data.token,nonce:mailBridgeNonce},'*');
     } catch (_) {}
   }
   $('mail-frame').addEventListener('load', () => {
     $('mail-loading').classList.add('loaded');
-    sendMailBridgeToken();
   });
   window.addEventListener('message', event => {
-    if (event.origin !== new URL(MAIL).origin || event.source !== $('mail-frame').contentWindow) return;
-    if (event.data?.type === 'LEDERG_MAIL_READY') sendMailBridgeToken();
+    if (event.source !== $('mail-frame').contentWindow || event.origin !== 'null') return;
+    if (event.data?.type === 'LEDERG_MAIL_READY' && event.data?.nonce === mailBridgeNonce) sendMailBridgeToken();
   });
-  setInterval(() => { if (authUser && mailLoaded) sendMailBridgeToken(); }, 240000);
 
   function showMusic(message, error=false) {
     $('music-message').textContent = message;

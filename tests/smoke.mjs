@@ -20,8 +20,9 @@ test('shows only the three integrated LEDERG modules', () => {
 test('renders internal mail without an address bar', () => {
   assert.match(html, /id="mail-frame"/);
   assert.match(html, /id="view-mail"/);
+  assert.ok(!html.includes('allow-same-origin'), 'mail must not share the portal DOM origin');
   assert.ok(!html.includes('type="url"') && !html.includes('placeholder="Адрес сайта'));
-  assert.match(app, /const MAIL = 'https:\/\/ledmail\.cc\.cd\/'/);
+  assert.ok(!app.includes("https://ledmail.cc.cd"));
 });
 test('search uses the LEDERG CORE API and its own result renderer', () => {
   assert.match(app, /\/api\/search\?q=/);
@@ -541,4 +542,116 @@ test('LEDERG NET acceleration BAT prompt runs as a command and works from arbitr
   assert.match(bat, /set "LED_NET_ACCEL_SCRIPT=%LED_NET_ACCEL_DIR%\\LEDERG-NET-ACCELERATION\.ps1"/);
   assert.match(bat, /OutFile=\$env:LED_NET_ACCEL_SCRIPT/);
   assert.equal(legacyBat, bat);
+});
+
+
+test('serves LEDERG MAIL inside the LEDERG NET origin', () => {
+  assert.ok(!app.includes("https://ledmail.cc.cd"));
+  assert.ok(app.includes("$('mail-frame').srcdoc = html;"));
+  assert.ok(app.includes("/api/mail/app"));
+  assert.ok(!app.includes("https://ledmail.cc.cd"));
+  assert.ok(worker.includes("async function mailAppRoute"));
+  assert.ok(worker.includes("async function mailProxyRoute"));
+  assert.ok(worker.includes("/api/mail/proxy"));
+  assert.ok(worker.includes('headers.set("Authorization","Bearer "+token)'));
+  assert.ok(worker.includes('data.nonce===NONCE'));
+  assert.ok(worker.includes('event.origin !== \'null\'') || worker.includes('requestOrigin !== "null"'));
+});
+
+test('LEDERG MAIL HTML is delivered by LEDERG CORE for the portal iframe', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    assert.equal(String(input), 'https://ledmail.cc.cd/');
+    assert.equal(new Headers(init.headers).get('Accept'), 'text/html');
+    return new Response('<!doctype html><html><head></head><body>LEDERG MAIL</body></html>', {
+      status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' }
+    });
+  };
+  try {
+    const request = new Request('https://lederg-core.lederg.workers.dev/api/mail/app', {
+      headers: { Origin: 'https://lederg-net.cc.cd', Accept: 'text/html' }
+    });
+    const response = await core.fetch(request, {});
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Access-Control-Allow-Origin'), 'https://lederg-net.cc.cd');
+    const body = await response.text();
+    assert.match(body, /lederg-net-mail-proxy/);
+    assert.match(body, /LEDERG MAIL/);
+    assert.match(body, /Content-Security-Policy/);
+    assert.match(body, /https:\/\/lederg-core\.lederg\.workers\.dev/);
+    assert.match(body, /document\.baseURI/);
+    assert.match(body, /data-bridge-nonce/);
+    assert.match(body, /data\.nonce===NONCE/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('LEDERG MAIL API proxy forwards only signed portal sessions to the mail engine', async () => {
+  const originalFetch = globalThis.fetch;
+  let forwarded = false;
+  globalThis.fetch = async (input, init = {}) => {
+    forwarded = true;
+    assert.equal(String(input), 'https://ledmail.cc.cd/api/me?folder=inbox');
+    const headers = new Headers(init.headers);
+    assert.equal(headers.get('Authorization'), 'Bearer ' + 'x'.repeat(64));
+    assert.equal(headers.get('Origin'), 'https://ledmail.cc.cd');
+    return new Response(JSON.stringify({ ok: true, mailboxes: [] }), {
+      status: 200, headers: { 'Content-Type': 'application/json' }
+    });
+  };
+  try {
+    const request = new Request('https://lederg-core.lederg.workers.dev/api/mail/proxy/api/me?folder=inbox', {
+      headers: {
+        Origin: 'null',
+        Authorization: 'Bearer ' + 'x'.repeat(64),
+        Accept: 'application/json'
+      }
+    });
+    const response = await core.fetch(request, {});
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Access-Control-Allow-Origin'), 'null');
+    assert.equal(response.headers.get('Access-Control-Allow-Credentials'), null);
+    assert.equal((await response.json()).ok, true);
+    assert.equal(forwarded, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('LEDERG MAIL API proxy rejects guests and blocks standalone authentication routes', async () => {
+  const request = new Request('https://lederg-core.lederg.workers.dev/api/mail/proxy/api/me', {
+    headers: { Origin: 'https://lederg-net.cc.cd' }
+  });
+  const guestResponse = await core.fetch(request, {});
+  assert.equal(guestResponse.status, 401);
+
+  const authRequest = new Request('https://lederg-core.lederg.workers.dev/api/mail/proxy/api/auth/register', {
+    method: 'POST',
+    headers: {
+      Origin: 'https://lederg-net.cc.cd',
+      Authorization: 'Bearer ' + 'x'.repeat(64),
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ login: 'bypass', password: 'not-allowed-123' })
+  });
+  const authResponse = await core.fetch(authRequest, {});
+  assert.equal(authResponse.status, 403);
+});
+
+test('LEDERG MAIL proxy preflight accepts PATCH from LEDERG NET', async () => {
+  const request = new Request('https://lederg-core.lederg.workers.dev/api/mail/proxy/api/mailboxes/test', {
+    method: 'OPTIONS',
+    headers: {
+      Origin: 'null',
+      'Access-Control-Request-Method': 'PATCH',
+      'Access-Control-Request-Headers': 'authorization,content-type'
+    }
+  });
+  const response = await core.fetch(request, {});
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get('Access-Control-Allow-Origin'), 'null');
+  assert.equal(response.headers.get('Access-Control-Allow-Credentials'), null);
+  assert.match(response.headers.get('Access-Control-Allow-Methods') || '', /PATCH/);
+  assert.match(response.headers.get('Access-Control-Allow-Headers') || '', /Authorization/i);
 });
