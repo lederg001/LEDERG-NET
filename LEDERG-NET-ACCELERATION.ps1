@@ -51,8 +51,7 @@ $BrowserTargets = @(
       (Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Yandex\YandexBrowser\Application\browser.exe')
     )
     Values=@(
-      [pscustomobject]@{ Name='DnsOverHttpsMode'; Value='off'; Kind='String' },
-      [pscustomobject]@{ Name='BuiltInDnsClientEnabled'; Value=0; Kind='DWord' }
+      [pscustomobject]@{ Name='DnsOverHttpsMode'; Value='off'; Kind='String' }
     )
   }
 )
