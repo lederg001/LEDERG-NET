@@ -539,7 +539,7 @@ async function mailAppRoute(request) {
     const headStart = html.toLowerCase().indexOf("<head");
     const headOpenEnd = headStart >= 0 ? html.indexOf(">", headStart) : -1;
     if (headOpenEnd < 0) return fail("MAIL_APP_INVALID", "Почтовый интерфейс не содержит секцию head.", 502, PORTAL_ORIGIN);
-    const csp = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://lederg-core.lederg.workers.dev; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'";
+    const csp = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https://lederg-net.cc.cd data: blob:; connect-src 'self' https://lederg-net.cc.cd https://lederg-core.lederg.workers.dev; font-src 'self' https://lederg-net.cc.cd data:; media-src 'self' https://lederg-net.cc.cd blob: data:; object-src 'none'; base-uri https://lederg-net.cc.cd; form-action 'self' https://lederg-net.cc.cd";
     const cspMeta = '<meta http-equiv="Content-Security-Policy" content="' + csp + '">';
     html = html.slice(0, headOpenEnd + 1) + cspMeta + proxyScript + html.slice(headOpenEnd + 1);
   }
