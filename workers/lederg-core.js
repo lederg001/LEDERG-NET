@@ -336,7 +336,7 @@ async function playTrack(request, env, rawId) {
     method: "GET", headers: headers, redirect: "follow"
   });
   if (!upstream.ok) return fail("TRACK_NOT_FOUND", "Трек не найден или недоступен (" + upstream.status + ").", upstream.status === 404 ? 404 : 502, PORTAL_ORIGIN);
-  const responseHeaders = new Headers(mailCorsHeaders(requestOrigin));
+  const responseHeaders = new Headers(corsHeaders(PORTAL_ORIGIN));
   responseHeaders.set("Content-Type", trackContentType(path));
   responseHeaders.set("Cache-Control", "private, max-age=60");
   responseHeaders.set("Accept-Ranges", upstream.headers.get("Accept-Ranges") || "bytes");
@@ -592,7 +592,7 @@ async function mailProxyRoute(request, url) {
     body: body,
     redirect: "manual"
   });
-  const responseHeaders = new Headers(corsHeaders(PORTAL_ORIGIN));
+  const responseHeaders = new Headers(mailCorsHeaders(requestOrigin));
   for (const name of ["Content-Type", "Content-Disposition", "Accept-Ranges", "Content-Range", "ETag", "Last-Modified"]) {
     const value = upstream.headers.get(name);
     if (value) responseHeaders.set(name, value);
