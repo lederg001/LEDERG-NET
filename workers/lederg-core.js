@@ -882,15 +882,14 @@ async function serveMusicCover(request, env, rawId) {
 function isPublicIpv4(value) {
   const parts = String(value).split(".");
   if (parts.length !== 4 || parts.some(part => !/^\\d{1,3}$/.test(part) || Number(part) > 255)) return false;
-  const [a,b,d] = parts.map(Number);
+  const [a,b,c] = parts.map(Number);
   if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
+  if (a === 100 && b >= 64 && b <= 127) return false;
   if (a === 169 && b === 254) return false;
   if (a === 172 && b >= 16 && b <= 31) return false;
-  if (a === 192 && b === 168) return false;
-  if (a === 192 && b === 0) return false;
-  if (a === 192 && b === 2) return false;
-  if (a === 198 && (b === 18 || b === 19 || b === 51)) return false;
-  if (a === 203 && b === 0 && d === 113) return false;
+  if (a === 192 && (b === 0 || b === 2 || b === 168 || (b === 88 && c === 99))) return false;
+  if (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) return false;
+  if (a === 203 && b === 0 && c === 113) return false;
   return true;
 }
 function isPublicIp(value) {
@@ -907,9 +906,11 @@ function validatePanzerIp(value) {
   return ip.length <= 45 && isPublicIp(ip) ? ip : "";
 }
 function normalizePanzerDomain(value) {
-  const raw = String(value || "").trim().toLowerCase();
+  let raw = String(value || "").trim().toLowerCase();
+  if (raw.startsWith("https://")) raw = raw.slice(8);
+  else if (raw.startsWith("http://")) raw = raw.slice(7);
   if (!raw || raw.length > 255 || /[\\s/@?#]/.test(raw)) return "";
-  let domain = raw.replace(/^https?:\\/\\//, "").replace(/\\.$/, "");
+  let domain = raw.replace(/\\.$/, "");
   if (domain.includes(":") || domain.includes("/") || domain.includes("@")) return "";
   try {
     const parsed = new URL("https://" + domain);
