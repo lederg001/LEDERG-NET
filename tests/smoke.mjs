@@ -108,6 +108,9 @@ test('LEDERG PANZER is present in navigation and exposes IP, phone and domain di
   assert.match(worker, /function isPublicIp/);
   assert.match(worker, /rdap\.org/);
   assert.match(worker, /ipwho\.is/);
+  assert.match(worker, /internetdb\.shodan\.io/);
+  assert.match(worker, /portDataNote/);
+  assert.match(app, /ПОРТЫ ИЗ SHODAN INTERNETDB/);
   assert.match(worker, /kodtelefona\.ru\/api\/v1\/demo/);
   assert.match(worker, /PANZER_RATE_LIMIT/);
   assert.match(html, /Не показывает владельца номера/);
