@@ -486,3 +486,16 @@ test('LEDERG NET acceleration PowerShell source avoids smart quotes that termina
   const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
   assert.doesNotMatch(ps, /[\u2018\u2019\u201c\u201d]/);
 });
+
+
+test('LEDERG NET acceleration BAT prompt runs as a command and works from arbitrary folders', async () => {
+  const bat = await readFile(new URL('../LEDERG-NET-ACCELERATION.bat', import.meta.url), 'utf8');
+  const legacyBat = await readFile(new URL('../LEDERG-NET-RU.bat', import.meta.url), 'utf8');
+  assert.match(bat, /^call :say "[A-Za-z0-9+/=]+"$/m);
+  assert.doesNotMatch(bat, /^"call :say /m, 'subroutine call must not be wrapped in quotes');
+  assert.match(bat, /if not defined LOCALAPPDATA set "LOCALAPPDATA=%USERPROFILE%\\AppData\\Local"/);
+  assert.match(bat, /set "LED_NET_ACCEL_DIR=%LOCALAPPDATA%\\LEDERG\\NET-ACCELERATION"/);
+  assert.match(bat, /set "LED_NET_ACCEL_SCRIPT=%LED_NET_ACCEL_DIR%\\LEDERG-NET-ACCELERATION\.ps1"/);
+  assert.match(bat, /OutFile=\$env:LED_NET_ACCEL_SCRIPT/);
+  assert.equal(legacyBat, bat);
+});
