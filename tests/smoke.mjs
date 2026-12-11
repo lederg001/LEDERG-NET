@@ -475,3 +475,9 @@ test('LEDERG NET acceleration language picker and both launchers are complete', 
   for (const phrase of ['Choose language', 'Оберіть мову', 'Выберите язык']) assert.ok(prompt.includes(phrase));
   assert.equal(legacyBat, bat, 'legacy BAT must use the same fixed launcher');
 });
+
+test('LEDERG NET acceleration BAT preserves the PowerShell exit code', async () => {
+  const bat = await readFile(new URL('../LEDERG-NET-ACCELERATION.bat', import.meta.url), 'utf8');
+  assert.match(bat, /set "LED_NET_RESULT=%ERRORLEVEL%"/);
+  assert.match(bat, /endlocal & exit \/b %LED_NET_RESULT%/);
+});
