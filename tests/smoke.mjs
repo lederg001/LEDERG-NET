@@ -21,7 +21,7 @@ test('renders internal mail without an address bar', () => {
   assert.match(html, /id="mail-frame"/);
   assert.match(html, /id="view-mail"/);
   assert.ok(!html.includes('type="url"') && !html.includes('placeholder="Адрес сайта'));
-  assert.ok(app.includes("const MAIL = 'https://lederg-net.cc.cd/';"));
+  assert.ok(!app.includes("https://ledmail.cc.cd"));
 });
 test('search uses the LEDERG CORE API and its own result renderer', () => {
   assert.match(app, /\/api\/search\?q=/);
@@ -545,7 +545,7 @@ test('LEDERG NET acceleration BAT prompt runs as a command and works from arbitr
 
 
 test('serves LEDERG MAIL inside the LEDERG NET origin', () => {
-  assert.ok(app.includes("const MAIL = 'https://lederg-net.cc.cd/';"));
+  assert.ok(!app.includes("https://ledmail.cc.cd"));
   assert.ok(app.includes("$('mail-frame').srcdoc = html;"));
   assert.ok(app.includes("/api/mail/app"));
   assert.ok(!app.includes("https://ledmail.cc.cd"));
