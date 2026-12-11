@@ -295,12 +295,18 @@ test('LEDERG Acceleration auto-selects DNS first and then validates the unauthen
   assert.match(ps, /8\.8\.8\.8/);
   assert.match(ps, /9\.9\.9\.9/);
   assert.match(ps, /public static string SelectResolver/);
+  const selectSection = ps.slice(ps.indexOf('public static string SelectResolver'), ps.indexOf('public static string CheckProxy'));
+  assert.match(selectSection, /new string\[\] \{ "Google", "Cloudflare", "Quad9" \}/);
+  assert.ok(selectSection.indexOf('"Google"') < selectSection.indexOf('"Cloudflare"'), 'Google DNS must be probed first');
+  assert.match(ps, /dnsGoogle='Google Public DNS over HTTPS \(primary\)'/);
   assert.match(ps, /public static string CheckProxy/);
   assert.match(ps, /TryOpenUpstreamTunnel/);
   assert.match(ps, /CONNECT /);
   assert.match(ps, /DNS SELECTED provider=/);
   assert.match(ps, /DNS OK provider=/);
-  assert.match(ps, /DNS FALLBACK/);
+  assert.match(ps, /DNS SELECT FAILED/);
+  assert.match(ps, /No DNS resolver is available; local proxy bridge will not start/);
+  assert.doesNotMatch(ps, /ProxyRemote/);
   assert.doesNotMatch(ps, /DIRECT FALLBACK HOST=/);
   assert.match(ps, /PROXY ROUTES FAILED HOST=/);
   assert.match(ps, /WriteHttpError\(localStream, 502/);
@@ -314,6 +320,8 @@ test('LEDERG Acceleration auto-selects DNS first and then validates the unauthen
   assert.ok(enableSection.indexOf('CheckProxy') > enableSection.indexOf('SelectResolver'), 'DNS selection must precede proxy verification');
   assert.ok(!enableSection.includes("Read-Host (T 'dnsChoose')"), 'DNS must be selected without a prompt');
   assert.match(enableSection, /localBridgeReady/);
+  assert.match(enableSection, /if\(\$Resolver -eq 'Unavailable'\)/);
+  assert.ok(enableSection.indexOf("throw 'Google DNS and all backup resolvers are unreachable") < enableSection.indexOf('CheckProxy'), 'proxy must not be checked when DNS failed');
   assert.match(ps, /127\.0\.0\.1/);
   assert.match(ps, /176\.111\.37\.5/);
   assert.match(ps, /lederg-net\.cc\.cd/);
