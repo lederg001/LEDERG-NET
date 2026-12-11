@@ -6,6 +6,9 @@ const GH_API_VERSION = "2022-11-28";
 const AUDIO_EXTENSIONS = /\.(mp3|m4a|aac|ogg|opus|wav|flac|mp4)$/i;
 const MAX_TRACK_BYTES = 15 * 1024 * 1024;
 const RATE_BUCKETS = new Map();
+const MUSIC_METADATA_PATH = "music-metadata.json";
+const MAX_COVER_BYTES = 300 * 1024;
+const PANZER_CACHE = new Map();
 const NEIRO_NODES = [
   { name: "dns", url: "https://lederg-neiro-edge.lederg.workers.dev" },
   { name: "dns1", url: "https://lederg-neiro-edge.lederg001.workers.dev" },
@@ -274,9 +277,84 @@ function trackContentType(name) {
   const types = { mp3:"audio/mpeg",m4a:"audio/mp4",aac:"audio/aac",ogg:"audio/ogg",opus:"audio/ogg",wav:"audio/wav",flac:"audio/flac",mp4:"video/mp4" };
   return types[ext] || "application/octet-stream";
 }
-function musicFile(file) {
-  const name = String(file.name || "").replace(/^[0-9a-f-]{36}__/, "");
-  return { id: file.path, name: name, size: Number(file.size || 0), contentType: trackContentType(name), sha: file.sha };
+function musicFile(file, metadata) {
+  const fallbackName = String(file.name || "").replace(/^[0-9a-f-]{36}__/, "");
+  const meta = metadata || {};
+  const name = String(meta.title || fallbackName.replace(/\\.[^.]+$/, "")).slice(0, 120);
+  const coverFile = typeof meta.coverPath === "string" ? meta.coverPath.replace(/^music-covers\\//, "") : "";
+  return {
+    id: file.path,
+    name: name || fallbackName,
+    title: name || fallbackName,
+    artist: String(meta.artist || "").slice(0, 100),
+    album: String(meta.album || "").slice(0, 100),
+    size: Number(file.size || 0),
+    contentType: trackContentType(fallbackName),
+    duration: Number(meta.duration || 0),
+    coverUrl: /^[0-9a-f-]{36}\\.(?:jpg|jpeg|png|webp)$/i.test(coverFile) ? "/api/music/cover/" + coverFile : "",
+    sha: file.sha
+  };
+}
+function decodeGitHubText(content) {
+  const binary = atob(String(content || "").replace(/\\s+/g, ""));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+async function readMusicMetadata(env) {
+  const config = githubConfig(env);
+  try {
+    const file = await githubJson(githubContentsPath(config, MUSIC_METADATA_PATH) + githubRefQuery(config), env);
+    const parsed = file && file.content ? JSON.parse(decodeGitHubText(file.content)) : {};
+    return { entries: parsed && parsed.version === 1 && parsed.tracks && typeof parsed.tracks === "object" ? parsed.tracks : {}, sha: file.sha || null };
+  } catch (error) {
+    if (error && error.status === 404) return { entries: {}, sha: null };
+    throw error;
+  }
+}
+async function writeMusicMetadata(env, trackPath, entry) {
+  const config = githubConfig(env);
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const current = await readMusicMetadata(env);
+    const tracks = Object.assign({}, current.entries);
+    if (entry) tracks[trackPath] = entry;
+    else delete tracks[trackPath];
+    const payload = JSON.stringify({ version: 1, tracks: tracks });
+    const body = Object.assign({
+      message: "LEDERG MUSIC: update metadata",
+      content: bytesToBase64(new TextEncoder().encode(payload))
+    }, current.sha ? { sha: current.sha } : {}, githubBranchBody(config));
+    try {
+      await githubJson(githubContentsPath(config, MUSIC_METADATA_PATH), env, { method: "PUT", body: body });
+      return true;
+    } catch (error) {
+      if (!(error && error.status === 409) || attempt === 2) throw error;
+    }
+  }
+  return false;
+}
+async function saveMusicCover(env, id, cover) {
+  if (!cover || typeof cover.arrayBuffer !== "function" || cover.size < 1 || cover.size > MAX_COVER_BYTES) return "";
+  const type = String(cover.type || "").toLowerCase();
+  const extensions = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+  const extension = extensions[type];
+  if (!extension) return "";
+  const path = "music-covers/" + id + "." + extension;
+  const config = githubConfig(env);
+  const bytes = new Uint8Array(await cover.arrayBuffer());
+  await githubJson(githubContentsPath(config, path), env, {
+    method: "PUT",
+    body: Object.assign({
+      message: "LEDERG MUSIC: add cover",
+      content: bytesToBase64(bytes)
+    }, githubBranchBody(config))
+  });
+  return path;
+}
+function safeCoverPath(raw) {
+  const value = String(raw || "");
+  if (!/^[0-9a-f-]{36}\\.(?:jpg|jpeg|png|webp)$/i.test(value)) return null;
+  return "music-covers/" + value;
 }
 function bytesToBase64(bytes) {
   let binary = "";
@@ -288,13 +366,14 @@ function bytesToBase64(bytes) {
 async function listTracks(env) {
   const config = githubConfig(env);
   const path = githubContentsPath(config, "music") + githubRefQuery(config);
-  const files = await githubJson(path, env);
+  const [files, metadata] = await Promise.all([githubJson(path, env), readMusicMetadata(env)]);
   if (!Array.isArray(files)) throw new Error("GitHub returned an unexpected response while reading the music/ folder.");
   const tracks = files.filter(file => file && file.type === "file" && AUDIO_EXTENSIONS.test(file.name || ""))
-    .map(musicFile).sort((a,b) => a.name.localeCompare(b.name));
+    .map(file => musicFile(file, metadata.entries[file.path])).sort((a,b) => a.name.localeCompare(b.name));
   return { ok: true, configured: true, storage: "github-contents", tracks: tracks };
 }
 async function uploadTrack(request, env) {
+  if (!rateLimit(request, "music-upload", 5, 60000)) return fail("MUSIC_UPLOAD_RATE_LIMIT", "Слишком много загрузок. Попробуй позже.", 429, PORTAL_ORIGIN);
   const form = await request.formData();
   const file = form.get("file");
   if (!file || typeof file.arrayBuffer !== "function" || !file.name) return fail("FILE_REQUIRED", "Выберите аудиофайл.", 400, PORTAL_ORIGIN);
@@ -302,8 +381,9 @@ async function uploadTrack(request, env) {
   if (!AUDIO_EXTENSIONS.test(filename)) return fail("UNSUPPORTED_AUDIO", "Поддерживаются MP3, M4A, AAC, OGG, OPUS, WAV, FLAC и MP4.", 415, PORTAL_ORIGIN);
   if (file.size < 1 || file.size > MAX_TRACK_BYTES) return fail("FILE_TOO_LARGE", "Лимит одного трека — 15 MiB.", 413, PORTAL_ORIGIN);
   const config = githubConfig(env);
+  const id = crypto.randomUUID();
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const path = "music/" + crypto.randomUUID() + "__" + filename;
+  const path = "music/" + id + "__" + filename;
   const created = await githubJson(githubContentsPath(config, path), env, {
     method: "PUT",
     body: Object.assign({
@@ -311,7 +391,25 @@ async function uploadTrack(request, env) {
       content: bytesToBase64(bytes)
     }, githubBranchBody(config))
   });
-  return json({ ok: true, track: musicFile(created.content || { path:path, name:filename, size:file.size, sha:null }) }, 201, corsHeaders(PORTAL_ORIGIN));
+  const title = String(form.get("title") || "").trim().slice(0, 120);
+  const artist = String(form.get("artist") || "").trim().slice(0, 100);
+  const album = String(form.get("album") || "").trim().slice(0, 100);
+  const duration = Math.max(0, Math.min(86400, Number(form.get("duration") || 0) || 0));
+  let coverPath = "";
+  try {
+    coverPath = await saveMusicCover(env, id, form.get("cover"));
+    await writeMusicMetadata(env, path, {
+      title: title || filename.replace(/\\.[^.]+$/, ""),
+      artist: artist,
+      album: album,
+      duration: duration,
+      coverPath: coverPath
+    });
+  } catch (_) {
+    // The audio file remains usable even if optional metadata storage is unavailable.
+  }
+  const metadata = { title: title || filename.replace(/\\.[^.]+$/, ""), artist: artist, album: album, duration: duration, coverPath: coverPath };
+  return json({ ok: true, track: musicFile(created.content || { path:path, name:filename, size:file.size, sha:null }, metadata) }, 201, corsHeaders(PORTAL_ORIGIN));
 }
 async function deleteTrack(request, env, rawId) {
   const config = githubConfig(env);
@@ -323,6 +421,20 @@ async function deleteTrack(request, env, rawId) {
     method: "DELETE",
     body: Object.assign({ message: "LEDERG MUSIC: delete " + target.name, sha: target.sha }, githubBranchBody(config))
   });
+  try {
+    const metadata = await readMusicMetadata(env);
+    const entry = metadata.entries[path] || {};
+    const coverPath = safeCoverPath(String(entry.coverPath || "").replace(/^music-covers\\//, ""));
+    delete metadata.entries[path];
+    await writeMusicMetadata(env, path, null);
+    if (coverPath) {
+      const cover = await githubJson(githubContentsPath(config, coverPath) + githubRefQuery(config), env).catch(() => null);
+      if (cover && cover.sha) await githubJson(githubContentsPath(config, coverPath), env, {
+        method: "DELETE",
+        body: Object.assign({ message: "LEDERG MUSIC: remove cover", sha: cover.sha }, githubBranchBody(config))
+      }).catch(() => {});
+    }
+  } catch (_) {}
   return json({ ok: true, deleted: path }, 200, corsHeaders(PORTAL_ORIGIN));
 }
 async function playTrack(request, env, rawId) {
@@ -751,6 +863,161 @@ async function neiroRoute(request, url) {
   return fail("NEIRO_UNAVAILABLE", "Все вычислительные узлы NEIRO временно недоступны. Повтори запрос позже.", 503, PORTAL_ORIGIN);
 }
 
+async function serveMusicCover(request, env, rawId) {
+  const config = githubConfig(env);
+  const path = safeCoverPath(rawId);
+  if (!path) return fail("INVALID_COVER_ID", "Некорректная обложка.", 400, PORTAL_ORIGIN);
+  const headers = githubHeaders(env, "application/vnd.github.raw+json");
+  const upstream = await fetch(GH_API + githubContentsPath(config, path) + githubRefQuery(config), { method: "GET", headers: headers, redirect: "follow" });
+  if (!upstream.ok) return fail("COVER_NOT_FOUND", "Обложка не найдена.", upstream.status === 404 ? 404 : 502, PORTAL_ORIGIN);
+  const extension = path.split(".").pop().toLowerCase();
+  const type = extension === "png" ? "image/png" : extension === "webp" ? "image/webp" : "image/jpeg";
+  const responseHeaders = new Headers(corsHeaders(PORTAL_ORIGIN));
+  responseHeaders.set("Content-Type", type);
+  responseHeaders.set("Cache-Control", "private, max-age=3600");
+  responseHeaders.set("X-Content-Type-Options", "nosniff");
+  return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
+}
+
+function isPublicIpv4(value) {
+  const parts = String(value).split(".");
+  if (parts.length !== 4 || parts.some(part => !/^\\d{1,3}$/.test(part) || Number(part) > 255)) return false;
+  const [a,b,d] = parts.map(Number);
+  if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
+  if (a === 169 && b === 254) return false;
+  if (a === 172 && b >= 16 && b <= 31) return false;
+  if (a === 192 && b === 168) return false;
+  if (a === 192 && b === 0) return false;
+  if (a === 192 && b === 2) return false;
+  if (a === 198 && (b === 18 || b === 19 || b === 51)) return false;
+  if (a === 203 && b === 0 && d === 113) return false;
+  return true;
+}
+function isPublicIp(value) {
+  const ip = String(value || "").trim();
+  if (isPublicIpv4(ip)) return true;
+  if (!/^[0-9a-f:]+$/i.test(ip) || (ip.match(/:/g) || []).length < 2) return false;
+  try { new URL("http://[" + ip + "]/"); } catch (_) { return false; }
+  const lower = ip.toLowerCase();
+  if (lower === "::" || lower === "::1" || lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe8") || lower.startsWith("fe9") || lower.startsWith("fea") || lower.startsWith("feb") || lower.startsWith("ff") || lower.startsWith("2001:db8")) return false;
+  return lower.startsWith("2") || lower.startsWith("3");
+}
+function validatePanzerIp(value) {
+  const ip = String(value || "").trim();
+  return ip.length <= 45 && isPublicIp(ip) ? ip : "";
+}
+function normalizePanzerDomain(value) {
+  const raw = String(value || "").trim().toLowerCase();
+  if (!raw || raw.length > 255 || /[\\s/@?#]/.test(raw)) return "";
+  let domain = raw.replace(/^https?:\\/\\//, "").replace(/\\.$/, "");
+  if (domain.includes(":") || domain.includes("/") || domain.includes("@")) return "";
+  try {
+    const parsed = new URL("https://" + domain);
+    domain = parsed.hostname.toLowerCase();
+    if (parsed.username || parsed.password || parsed.port || parsed.pathname !== "/" || parsed.search || parsed.hash) return "";
+  } catch (_) { return ""; }
+  if (!/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$/.test(domain)) return "";
+  if (domain === "localhost" || domain.endsWith(".localhost") || domain.endsWith(".local") || domain.endsWith(".internal")) return "";
+  return domain;
+}
+function normalizeRussianPhone(value) {
+  let digits = String(value || "").replace(/[^0-9]/g, "");
+  if (digits.length === 10) digits = "7" + digits;
+  else if (digits.length === 11 && digits[0] === "8") digits = "7" + digits.slice(1);
+  return /^79\\d{9}$/.test(digits) ? digits : "";
+}
+async function panzerJson(url, accept) {
+  const response = await fetch(url, { headers: { "Accept": accept || "application/json" }, redirect: "follow" });
+  let data = {};
+  try { data = await response.json(); } catch (_) {}
+  return { response: response, data: data };
+}
+async function panzerRoute(request, env, url) {
+  let session = null;
+  try { session = await getNetSession(request); }
+  catch (_) { return fail("AUTH_UPSTREAM", "Сервис учётных записей временно недоступен.", 503, PORTAL_ORIGIN); }
+  if (!session) return fail("AUTH_REQUIRED", "Войди в LEDERG NET, чтобы использовать LEDERG PANZER.", 401, PORTAL_ORIGIN);
+  const path = url.pathname;
+  if (!rateLimit(request, "panzer:" + path, 12, 60000)) return fail("PANZER_RATE_LIMIT", "Слишком много проверок. Подожди минуту.", 429, PORTAL_ORIGIN);
+
+  if (path === "/api/panzer/ip" && request.method === "GET") {
+    const ip = validatePanzerIp(url.searchParams.get("ip"));
+    if (!ip) return fail("PANZER_INVALID_IP", "Укажи корректный публичный IPv4 или IPv6 адрес.", 422, PORTAL_ORIGIN);
+    const key = "ip:" + ip;
+    const cached = PANZER_CACHE.get(key);
+    if (cached && cached.expires > Date.now()) return json(cached.value, 200, corsHeaders(PORTAL_ORIGIN));
+    const result = await panzerJson("https://ipwho.is/" + encodeURIComponent(ip));
+    if (!result.response.ok || result.data.success === false) return fail("PANZER_IP_LOOKUP", "Не удалось получить геоданные для этого IP.", 502, PORTAL_ORIGIN);
+    const data = {
+      ok: true, ip: ip, type: result.data.type || "",
+      country: result.data.country || "", countryCode: result.data.country_code || "",
+      region: result.data.region || "", city: result.data.city || "",
+      postal: result.data.postal || "", latitude: Number(result.data.latitude) || null,
+      longitude: Number(result.data.longitude) || null,
+      timezone: result.data.timezone && result.data.timezone.id || "",
+      isp: result.data.connection && result.data.connection.isp || "",
+      organization: result.data.connection && result.data.connection.org || "",
+      asn: result.data.connection && result.data.connection.asn || ""
+    };
+    PANZER_CACHE.set(key, { value: data, expires: Date.now() + 6 * 60 * 60 * 1000 });
+    return json(data, 200, corsHeaders(PORTAL_ORIGIN));
+  }
+
+  if (path === "/api/panzer/phone" && request.method === "GET") {
+    const phone = normalizeRussianPhone(url.searchParams.get("phone"));
+    if (!phone) return fail("PANZER_INVALID_PHONE", "Введи российский мобильный номер в формате +7XXXXXXXXXX.", 422, PORTAL_ORIGIN);
+    const key = "phone:" + phone;
+    const cached = PANZER_CACHE.get(key);
+    if (cached && cached.expires > Date.now()) return json(cached.value, 200, corsHeaders(PORTAL_ORIGIN));
+    const result = await panzerJson("https://www.kodtelefona.ru/api/v1/demo/?phone=" + encodeURIComponent(phone));
+    if (result.response.status === 429) return fail("PANZER_PHONE_LIMIT", "Исчерпан дневной лимит бесплатной базы номеров. Попробуй завтра.", 429, PORTAL_ORIGIN);
+    if (!result.response.ok || result.data.valid !== true) return fail("PANZER_PHONE_LOOKUP", "Не удалось найти диапазон номера в открытой базе.", 404, PORTAL_ORIGIN);
+    const data = {
+      ok: true, phone: result.data.number || result.data.phone || ("+" + phone),
+      code: String(result.data.code || ""),
+      operator: String(result.data.operator || "Не определён").slice(0, 120),
+      region: String(result.data.region || "").slice(0, 120),
+      city: result.data.city ? String(result.data.city).slice(0, 120) : "",
+      source: "open-numbering-registry",
+      note: "Определяется оператор и регион исходного диапазона, не владелец и не текущее местоположение. Перенос номера (MNP) может изменить фактического оператора."
+    };
+    PANZER_CACHE.set(key, { value: data, expires: Date.now() + 24 * 60 * 60 * 1000 });
+    return json(data, 200, corsHeaders(PORTAL_ORIGIN));
+  }
+
+  if (path === "/api/panzer/domain" && request.method === "GET") {
+    const domain = normalizePanzerDomain(url.searchParams.get("domain"));
+    if (!domain) return fail("PANZER_INVALID_DOMAIN", "Введи публичное доменное имя, например example.com.", 422, PORTAL_ORIGIN);
+    const key = "domain:" + domain;
+    const cached = PANZER_CACHE.get(key);
+    if (cached && cached.expires > Date.now()) return json(cached.value, 200, corsHeaders(PORTAL_ORIGIN));
+    const types = ["A", "AAAA", "MX", "NS", "TXT", "CAA"];
+    const dnsResults = await Promise.all(types.map(async type => {
+      try {
+        const result = await panzerJson("https://cloudflare-dns.com/dns-query?name=" + encodeURIComponent(domain) + "&type=" + type, "application/dns-json");
+        return { type: type, records: Array.isArray(result.data.Answer) ? result.data.Answer.slice(0, 12).map(item => String(item.data || "").slice(0, 300)) : [] };
+      } catch (_) { return { type: type, records: [] }; }
+    }));
+    let rdap = null;
+    try {
+      const result = await panzerJson("https://rdap.org/domain/" + encodeURIComponent(domain));
+      if (result.response.ok) {
+        const record = result.data;
+        rdap = {
+          handle: String(record.handle || "").slice(0, 120),
+          status: Array.isArray(record.status) ? record.status.slice(0, 12).map(value => String(value).slice(0, 80)) : [],
+          nameservers: Array.isArray(record.nameservers) ? record.nameservers.slice(0, 12).map(item => String(item.ldhName || "").slice(0, 253)) : [],
+          events: Array.isArray(record.events) ? record.events.slice(0, 10).map(item => ({ action: String(item.eventAction || "").slice(0, 40), date: String(item.eventDate || "").slice(0, 40) })) : []
+        };
+      }
+    } catch (_) {}
+    const data = { ok: true, domain: domain, dns: dnsResults, rdap: rdap };
+    PANZER_CACHE.set(key, { value: data, expires: Date.now() + 30 * 60 * 1000 });
+    return json(data, 200, corsHeaders(PORTAL_ORIGIN));
+  }
+  return fail("NOT_FOUND", "LEDERG PANZER route not found.", 404, PORTAL_ORIGIN);
+}
+
 async function musicRoute(request, env, url) {
   let session = null;
   try { session = await getNetSession(request); }
@@ -758,9 +1025,8 @@ async function musicRoute(request, env, url) {
   if (!session) return fail("AUTH_REQUIRED", "Войди в LEDERG NET, чтобы использовать LEDERG MUSIC.", 401, PORTAL_ORIGIN);
   const path = url.pathname;
   const isAdmin = ["owner", "admin"].includes(String(session.user.role || "").toLowerCase());
-  if ((request.method === "POST" && path === "/api/music/upload") ||
-      (request.method === "DELETE" && path.startsWith("/api/music/tracks/"))) {
-    if (!isAdmin) return fail("ADMIN_REQUIRED", "Загрузка и удаление треков доступны только администраторам LEDERG.", 403, PORTAL_ORIGIN);
+  if (request.method === "DELETE" && path.startsWith("/api/music/tracks/") && !isAdmin) {
+    return fail("ADMIN_REQUIRED", "Удаление треков доступно только администраторам LEDERG.", 403, PORTAL_ORIGIN);
   }
   if (request.method === "GET" && path === "/api/music/tracks") {
     try { return json(await listTracks(env), 200, corsHeaders(PORTAL_ORIGIN)); }
@@ -769,6 +1035,10 @@ async function musicRoute(request, env, url) {
   if (request.method === "POST" && path === "/api/music/upload") {
     try { return await uploadTrack(request, env); }
     catch (error) { return fail("MUSIC_UPLOAD_ERROR", error.message, error.status || 502, PORTAL_ORIGIN); }
+  }
+  if (request.method === "GET" && path.startsWith("/api/music/cover/")) {
+    try { return await serveMusicCover(request, env, path.slice("/api/music/cover/".length)); }
+    catch (error) { return fail("MUSIC_COVER_ERROR", error.message, error.status || 502, PORTAL_ORIGIN); }
   }
   if (request.method === "GET" && path.startsWith("/api/music/play/")) {
     try { return await playTrack(request, env, path.slice("/api/music/play/".length)); }
@@ -837,6 +1107,11 @@ export default {
       if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "Admin API доступен только из LEDERG NET.", 403, origin);
       try { return await adminRoute(request, url); }
       catch (_) { return fail("ADMIN_UPSTREAM", "Панель администрирования временно недоступна.", 503, PORTAL_ORIGIN); }
+    }
+    if (url.pathname.startsWith("/api/panzer/")) {
+      if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "PANZER API доступен только из LEDERG NET.", 403, origin);
+      try { return await panzerRoute(request, env, url); }
+      catch (_) { return fail("PANZER_UPSTREAM", "Сервис сетевой диагностики временно недоступен.", 503, PORTAL_ORIGIN); }
     }
     if (url.pathname.startsWith("/api/music/")) {
       if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "Music API доступен только из LEDERG NET.", 403, origin);
