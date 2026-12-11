@@ -328,7 +328,7 @@
       decoder = encoding === 0 ? new TextDecoder('windows-1252') : encoding === 2 ? new TextDecoder('utf-16be') : new TextDecoder('utf-16');
       if (encoding === 3) decoder = new TextDecoder('utf-8');
     } catch (_) { decoder = new TextDecoder(); }
-    return decoder.decode(payload).replace(/\\0/g,'').replace(/^\\uFEFF/,'').trim();
+    return decoder.decode(payload).replace(/\0/g,'').replace(/^\uFEFF/,'').trim();
   }
   function id3Picture(bytes, version) {
     if (!bytes || bytes.length < 8) return null;
@@ -356,7 +356,7 @@
     return blob.size > 0 && blob.size <= 300*1024 ? blob : null;
   }
   async function extractMp3Metadata(file) {
-    if (!file || !/\\.mp3$/i.test(file.name || '')) return {};
+    if (!file || !/\.mp3$/i.test(file.name || '')) return {};
     try {
       const bytes = new Uint8Array(await file.slice(0,4*1024*1024).arrayBuffer());
       if (bytes.length < 10 || bytes[0] !== 73 || bytes[1] !== 68 || bytes[2] !== 51) return {};
