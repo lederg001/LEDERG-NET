@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const app = await readFile(new URL('../app.js', import.meta.url), 'utf8');
 const css = await readFile(new URL('../styles.css', import.meta.url), 'utf8');
+const cssV3 = await readFile(new URL('../styles-v3.css', import.meta.url), 'utf8');
 const sw = await readFile(new URL('../sw.js', import.meta.url), 'utf8');
 const worker = await readFile(new URL('../workers/lederg-core.js', import.meta.url), 'utf8');
 const manifest = JSON.parse(await readFile(new URL('../manifest.webmanifest', import.meta.url), 'utf8'));
@@ -346,4 +347,35 @@ test('deployed NEIRO edge source pins the chat and multilingual transcription mo
   assert.match(edge, /internal\/net-auth\/verify/);
   assert.match(edge, /\/v1\/transcribe/);
   assert.match(edge, /\/v1\/chat/);
+});
+
+
+test('visual refresh is loaded and NEIRO node status has a single DOM id', () => {
+  assert.match(html, /styles-v3\.css/);
+  assert.equal((html.match(/id="neiro-nodes-state"/g) || []).length, 1);
+  assert.match(cssV3, /--red:#ff315c/);
+  assert.match(cssV3, /\.neiro-fab/);
+});
+
+test('GitHub Models permission labels do not imply an available inference API', () => {
+  assert.match(html, /models:read/);
+  assert.match(html, /GitHub отключил GitHub Models Inference API/);
+});
+
+test('RU launcher is ASCII-only and downloads the route manager before running it', async () => {
+  const bat = await readFile(new URL('../LEDERG-NET-RU.bat', import.meta.url), 'utf8');
+  const ps = await readFile(new URL('../LEDERG-NET-RU.ps1', import.meta.url), 'utf8');
+  assert.ok(!/[^\x00-\x7F]/.test(bat), 'BAT must remain plain ASCII for cmd.exe compatibility');
+  assert.match(bat, /LEDERG-NET-RU\.ps1/);
+  assert.match(bat, /Invoke-WebRequest/);
+  assert.match(ps, /function FindProxyForURL/);
+  assert.match(ps, /176\.111\.37\.5:39811/);
+  assert.match(ps, /lederg-net\.cc\.cd/);
+  assert.match(ps, /ledmail\.cc\.cd/);
+  assert.match(ps, /lederg-core\.lederg\.workers\.dev/);
+  assert.match(ps, /DIRECT; PROXY/);
+  assert.match(ps, /PROXY .*; DIRECT/);
+  assert.match(ps, /AutoConfigURL/);
+  assert.match(ps, /Get-SavedOriginal/);
+  assert.match(ps, /Previous Windows proxy settings have been restored/);
 });
