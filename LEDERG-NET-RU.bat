@@ -14,7 +14,7 @@ echo ==============================================
 echo          LEDERG NET ACCELERATION
 echo ==============================================
 echo.
-choice /C UER /N /M "Choose language / Мова / Язык [U/E/R]: "
+choice /C UER /N /M "Choose language [U=UKR, E=EN, R=RU]: "
 if errorlevel 3 goto lang_ru
 if errorlevel 2 goto lang_en
 goto lang_uk
