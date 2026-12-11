@@ -429,3 +429,55 @@ test('all Windows acceleration launchers are ASCII and use the new multilingual 
   assert.match(ps, /Quad9 DNS over TLS/);
   assert.match(legacyPs, /LEDERG-NET-ACCELERATION\.ps1/);
 });
+
+
+test('LEDERG NET acceleration BAT passes named PowerShell parameters safely', async () => {
+  const bat = await readFile(new URL('../LEDERG-NET-ACCELERATION.bat', import.meta.url), 'utf8');
+  assert.ok(bat.includes('$invoke=@{Language=$env:LED_NET_ACCEL_LANG}'));
+  assert.ok(bat.includes('& $env:LED_NET_ACCEL_SCRIPT @invoke'));
+  assert.ok(!bat.includes("$a=@('-Language'"));
+});
+test('LEDERG NET acceleration BAT bootstrap messages are translated into Ukrainian, English and Russian', async () => {
+  const bat = await readFile(new URL('../LEDERG-NET-ACCELERATION.bat', import.meta.url), 'utf8');
+  const expected = {
+    uk: ['Завантаження LEDERG NET ACCELERATION', 'Не вдалося завантажити модуль', 'Не вдалося запустити LEDERG NET ACCELERATION', 'Невідома команда'],
+    en: ['Loading LEDERG NET ACCELERATION', 'Could not download the module', 'LEDERG NET ACCELERATION could not start', 'Unknown command'],
+    ru: ['Загрузка LEDERG NET ACCELERATION', 'Не удалось загрузить модуль', 'Не удалось запустить LEDERG NET ACCELERATION', 'Неизвестная команда']
+  };
+  for (const [language, phrases] of Object.entries(expected)) {
+    const suffix = language.toUpperCase();
+    for (const [index, key] of ['LOADING', 'DOWNLOAD', 'FAILED', 'INVALID'].entries()) {
+      const match = bat.match(new RegExp('set "LED_NET_MSG_' + key + '_' + suffix + '=([A-Za-z0-9+/=]+)"'));
+      assert.ok(match, 'missing ' + key + ' translation for ' + language);
+      const decoded = Buffer.from(match[1], 'base64').toString('utf16le');
+      assert.ok(decoded.includes(phrases[index]), 'incorrect ' + key + ' translation for ' + language);
+    }
+  }
+});
+
+test('LEDERG NET acceleration PowerShell manager includes localized runtime status messages', async () => {
+  const ps = await readFile(new URL('../LEDERG-NET-ACCELERATION.ps1', import.meta.url), 'utf8');
+  for (const language of ['uk', 'en', 'ru']) {
+    const table = ps.match(new RegExp('(?:^|\\n)  ' + language + ' = \\{@([^\\n]*)', 'm'));
+    assert.ok(table, 'missing language dictionary ' + language);
+    for (const key of ['proxyOnline', 'proxyOffline', 'dnsFirstRequest', 'bridgePortBusy', 'bridgeFailed']) {
+      assert.match(table[0], new RegExp(key + '='));
+    }
+  }
+});
+
+test('LEDERG NET acceleration language picker and both launchers are complete', async () => {
+  const bat = await readFile(new URL('../LEDERG-NET-ACCELERATION.bat', import.meta.url), 'utf8');
+  const legacyBat = await readFile(new URL('../LEDERG-NET-RU.bat', import.meta.url), 'utf8');
+  const picker = bat.match(/call :say "([A-Za-z0-9+/=]+)"\nchoice \/C UER/);
+  assert.ok(picker, 'language picker must be translated before the choice');
+  const prompt = Buffer.from(picker[1], 'base64').toString('utf16le');
+  for (const phrase of ['Choose language', 'Оберіть мову', 'Выберите язык']) assert.ok(prompt.includes(phrase));
+  assert.equal(legacyBat, bat, 'legacy BAT must use the same fixed launcher');
+});
+
+test('LEDERG NET acceleration BAT preserves the PowerShell exit code', async () => {
+  const bat = await readFile(new URL('../LEDERG-NET-ACCELERATION.bat', import.meta.url), 'utf8');
+  assert.match(bat, /set "LED_NET_RESULT=%ERRORLEVEL%"/);
+  assert.match(bat, /endlocal & exit \/b %LED_NET_RESULT%/);
+});
