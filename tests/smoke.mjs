@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const app = await readFile(new URL('../app.js', import.meta.url), 'utf8');
 const css = await readFile(new URL('../styles.css', import.meta.url), 'utf8');
+const cssV3 = await readFile(new URL('../styles-v3.css', import.meta.url), 'utf8');
 const sw = await readFile(new URL('../sw.js', import.meta.url), 'utf8');
 const worker = await readFile(new URL('../workers/lederg-core.js', import.meta.url), 'utf8');
 const manifest = JSON.parse(await readFile(new URL('../manifest.webmanifest', import.meta.url), 'utf8'));
@@ -90,7 +91,7 @@ test('secrets never appear in the browser bundle', () => {
 test('PWA shell cache is refreshed and no external apps are cached', () => {
   assert.equal(manifest.name, 'LEDERG NET');
   assert.equal(manifest.start_url, './');
-  assert.match(sw, /lederg-net-shell-v9/);
+  assert.match(sw, /lederg-net-shell-v10/);
   assert.match(sw, /new URL\(request.url\)\.origin !== self.location.origin/);
 });
 test('portal app and core worker have parsable JavaScript', () => {
@@ -270,29 +271,38 @@ test('LEDERG NEIRO rejects guests without a LEDERG NET session', async () => {
 
 test('Russia BAT configures per-domain direct-first HTTP proxy fallback only for LEDERG endpoints', async () => {
   const bat = await readFile(new URL('../LEDERG-NET-RU.bat', import.meta.url), 'utf8');
-  assert.match(bat, /set "PROXY=176\.111\.37\.5:39811"/);
-  assert.match(bat, /return "%ROUTE%"/);
-  assert.match(bat, /set "ROUTE=DIRECT; PROXY %PROXY%"/);
-  assert.match(bat, /set "ROUTE=PROXY %PROXY%; DIRECT"/);
-  assert.match(bat, /curl\.exe --proxy/);
-  assert.match(bat, /proxy-backup\.json/);
-  assert.match(bat, /ConvertFrom-Json/);
-  assert.match(bat, /lederg-net\.cc\.cd/);
-  assert.match(bat, /ledmail\.cc\.cd/);
-  assert.match(bat, /AutoConfigURL/);
-  assert.ok(!bat.includes('netsh winhttp set proxy'));
+  const ps = await readFile(new URL('../LEDERG-NET-RU.ps1', import.meta.url), 'utf8');
+  assert.ok(!/[^\x00-\x7F]/.test(bat), 'BAT must be ASCII-only');
+  assert.match(bat, /Invoke-WebRequest/);
+  assert.match(bat, /LEDERG-NET-RU\.ps1/);
+  assert.match(ps, /176\.111\.37\.5:39811/);
+  assert.match(ps, /return "\$route"/);
+  assert.match(ps, /DIRECT; PROXY/);
+  assert.match(ps, /PROXY \$ProxyAddress; DIRECT/);
+  assert.match(ps, /curl\.exe/);
+  assert.match(ps, /proxy-backup\.json/);
+  assert.match(ps, /ConvertFrom-Json/);
+  assert.match(ps, /lederg-net\.cc\.cd/);
+  assert.match(ps, /ledmail\.cc\.cd/);
+  assert.match(ps, /AutoConfigURL/);
+  assert.ok(!ps.includes('netsh winhttp set proxy'));
 });
 
 
 test('publishes the Russia fallback launcher and limits proxy routing to LEDERG hosts', async () => {
   const bat = await readFile(new URL('../LEDERG-NET-RU.bat', import.meta.url), 'utf8');
+  const ps = await readFile(new URL('../LEDERG-NET-RU.ps1', import.meta.url), 'utf8');
   const workflow = await readFile(new URL('../.github/workflows/deploy-pages.yml', import.meta.url), 'utf8');
-  assert.match(bat, /176\.111\.37\.5:39811/);
-  assert.match(bat, /PROXY %PROXY%; DIRECT/);
-  for (const host of ['lederg-net.cc.cd','ledmail.cc.cd','lederg-core.lederg.workers.dev']) assert.ok(bat.includes(host));
-  assert.match(bat, /return "DIRECT"/);
-  assert.match(bat, /goto disable/);
+  assert.match(bat, /LEDERG-NET-RU\.ps1/);
+  assert.ok(!/[^\x00-\x7F]/.test(bat));
+  assert.match(ps, /176\.111\.37\.5:39811/);
+  assert.match(ps, /PROXY \$ProxyAddress; DIRECT/);
+  for (const host of ['lederg-net.cc.cd','ledmail.cc.cd','lederg-core.lederg.workers.dev']) assert.ok(ps.includes(host));
+  assert.match(ps, /return "DIRECT"/);
+  assert.match(ps, /Disable-LedergRoute/);
   assert.match(workflow, /LEDERG-NET-RU\.bat/);
+  assert.match(workflow, /LEDERG-NET-RU\.ps1/);
+  assert.match(workflow, /styles-v3\.css/);
   assert.ok(html.includes('class="ru-connect-link"'));
 });
 
@@ -346,4 +356,35 @@ test('deployed NEIRO edge source pins the chat and multilingual transcription mo
   assert.match(edge, /internal\/net-auth\/verify/);
   assert.match(edge, /\/v1\/transcribe/);
   assert.match(edge, /\/v1\/chat/);
+});
+
+
+test('visual refresh is loaded and NEIRO node status has a single DOM id', () => {
+  assert.match(html, /styles-v3\.css/);
+  assert.equal((html.match(/id="neiro-nodes-state"/g) || []).length, 1);
+  assert.match(cssV3, /--red:#ff315c/);
+  assert.match(cssV3, /\.neiro-fab/);
+});
+
+test('GitHub Models permission labels do not imply an available inference API', () => {
+  assert.match(html, /models:read/);
+  assert.match(html, /GitHub отключил GitHub Models Inference API/);
+});
+
+test('RU launcher is ASCII-only and downloads the route manager before running it', async () => {
+  const bat = await readFile(new URL('../LEDERG-NET-RU.bat', import.meta.url), 'utf8');
+  const ps = await readFile(new URL('../LEDERG-NET-RU.ps1', import.meta.url), 'utf8');
+  assert.ok(!/[^\x00-\x7F]/.test(bat), 'BAT must remain plain ASCII for cmd.exe compatibility');
+  assert.match(bat, /LEDERG-NET-RU\.ps1/);
+  assert.match(bat, /Invoke-WebRequest/);
+  assert.match(ps, /function FindProxyForURL/);
+  assert.match(ps, /176\.111\.37\.5:39811/);
+  assert.match(ps, /lederg-net\.cc\.cd/);
+  assert.match(ps, /ledmail\.cc\.cd/);
+  assert.match(ps, /lederg-core\.lederg\.workers\.dev/);
+  assert.match(ps, /DIRECT; PROXY/);
+  assert.match(ps, /PROXY .*; DIRECT/);
+  assert.match(ps, /AutoConfigURL/);
+  assert.match(ps, /Get-SavedOriginal/);
+  assert.match(ps, /Previous Windows proxy settings have been restored/);
 });
