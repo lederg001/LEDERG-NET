@@ -462,8 +462,6 @@ async function mailAppRoute(request) {
     method: "GET",
     headers: {
       "Accept": "text/html",
-      "Sec-Fetch-Mode": "cors",
-      "Sec-Fetch-Dest": "empty"
     },
     redirect: "follow"
   });
