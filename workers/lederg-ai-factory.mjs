@@ -658,7 +658,32 @@ export class FactoryControl extends DurableObject {
     const taskMatch = path.match(/^tasks\/([a-f0-9-]+)$/i);
     if (taskMatch && request.method === "GET") {
       const task = await this.ctx.storage.get("task:" + taskMatch[1]);
-      return task ? json({ ok: true, task }) : fail("TASK_NOT_FOUND", "Задача не найдена.", 404);
+      return task ? json({ ok: true, task: await this.getTaskView(task) }) : fail("TASK_NOT_FOUND", "Задача не найдена.", 404);
+    }
+    const taskChangesMatch = path.match(/^tasks\/([a-f0-9-]+)\/changes$/i);
+    if (taskChangesMatch && request.method === "GET") {
+      return json({ ok: true, changes: await this.listTaskChanges(taskChangesMatch[1]) });
+    }
+    const taskPublishMatch = path.match(/^tasks\/([a-f0-9-]+)\/publish$/i);
+    if (taskPublishMatch && request.method === "POST") {
+      if (role !== "owner") return fail("OWNER_REQUIRED", "Создание Git Pull Request доступно только владельцу.", 403);
+      try {
+        const result = await this.publishTaskChanges(taskPublishMatch[1], actor);
+        return json({ ok: true, publication: result });
+      } catch (error) {
+        return fail("GIT_PUBLISH_FAILED", String(error?.message || error).slice(0, 500), 502);
+      }
+    }
+    if (path === "git/status" && request.method === "GET") return json({ ok: true, git: await this.gitStatus() });
+    if (path === "git/connect" && request.method === "POST") {
+      if (role !== "owner") return fail("OWNER_REQUIRED", "Подключить Git может только владелец.", 403);
+      return this.connectGit(request, actor);
+    }
+    if (path === "git/disconnect" && request.method === "POST") {
+      if (role !== "owner") return fail("OWNER_REQUIRED", "Отключить Git может только владелец.", 403);
+      await this.ctx.storage.delete("git:config");
+      await this.addAudit({ actor, action: "git_disconnected", target: "lederg001/LEDERG-NET" });
+      return json({ ok: true, git: await this.gitStatus() });
     }
     const cancelMatch = path.match(/^tasks\/([a-f0-9-]+)\/cancel$/i);
     if (cancelMatch && request.method === "POST") {
@@ -743,7 +768,7 @@ export class FactoryControl extends DurableObject {
     if (settings.paused) return fail("FACTORY_PAUSED", "LEDERG AI FACTORY приостановлена владельцем.", 423);
     const body = await readJson(request);
     const prompt = String(body.prompt || "").trim();
-    const mode = ["site_audit", "idea_scan", "custom"].includes(body.mode) ? body.mode : "site_audit";
+    const mode = ["site_audit", "idea_scan", "build_feature", "custom"].includes(body.mode) ? body.mode : "site_audit";
     if (!prompt && mode === "custom") return fail("PROMPT_REQUIRED", "Для пользовательской задачи нужен текст.", 422);
     if (prompt.length > 1800) return fail("PROMPT_TOO_LONG", "Запрос ограничен 1800 символами.", 422);
     const all = await this.ctx.storage.list({ prefix: "task:" });
@@ -755,7 +780,11 @@ export class FactoryControl extends DurableObject {
     const task = {
       id: id(),
       mode,
-      prompt: prompt || (mode === "idea_scan" ? "Изучи весь LEDERG NET и предложи новые полезные функции и самостоятельные сервисы." : "Проведи полный аудит LEDERG NET: архитектура, продуктовые возможности, безопасность, UX и QA."),
+      prompt: prompt || (mode === "idea_scan" ? "Изучи весь LEDERG NET и предложи новые полезные функции и самостоятельные сервисы." : mode === "build_feature" ? "Подготовь план реализации и проверяемые предложения изменений LEDERG NET. Не публикуй без подтверждения владельца." : "Проведи полный аудит LEDERG NET: архитектура, продуктовые возможности, безопасность, UX, производительность и QA."),
+      phase: "scan",
+      agentQueue: [],
+      agentCursor: 0,
+      progressLabel: "Подготовка полного снимка репозитория",
       status: "queued",
       stageIndex: 0,
       progress: 0,
