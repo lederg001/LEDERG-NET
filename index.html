@@ -112,15 +112,21 @@
           </article>
           <article class="panzer-card">
             <div class="panzer-card-head"><span class="panzer-icon">#</span><div><small>RU NUMBERING DATA</small><h2>ПРОВЕРКА +7</h2><p>Оператор и регион исходного диапазона.</p></div></div>
-            <form id="panzer-phone-form" class="panzer-form"><label for="panzer-phone-input">РОССИЙСКИЙ НОМЕР</label><input id="panzer-phone-input" type="tel" inputmode="tel" autocomplete="off" placeholder="+7 900 123-45-67" required><button type="submit">НАЙТИ ОПЕРАТОРА</button></form>
-            <div id="panzer-phone-result" class="panzer-result" role="status" aria-live="polite">Ожидает номер +7.</div>
-            <small class="panzer-footnote">Не показывает владельца номера. Перенос номера может изменить фактического оператора; демо-база ограничена.</small>
+            <form id="panzer-phone-form" class="panzer-form"><label for="panzer-phone-input">МЕЖДУНАРОДНЫЙ НОМЕР</label><input id="panzer-phone-input" type="tel" inputmode="tel" autocomplete="off" placeholder="+46 70 123 45 67 или +7 900 123-45-67" required><button type="submit">ПРОВЕРИТЬ НОМЕР</button></form>
+            <div id="panzer-phone-result" class="panzer-result" role="status" aria-live="polite">Поддерживаются международные номера. Анализ выполняется локально в браузере.</div>
+            <small class="panzer-footnote">Страна, формат, валидность и тип линии по актуальным метаданным нумерации. Для российских номеров — исходный операторский диапазон. Не определяет владельца, адрес или наличие Telegram.</small>
           </article>
           <article class="panzer-card panzer-card-wide">
             <div class="panzer-card-head"><span class="panzer-icon">⌘</span><div><small>DOMAIN / DNS / RDAP</small><h2>ПРОВЕРКА ДОМЕНА</h2><p>DNS A/AAAA/MX/NS/TXT/CAA и публичная регистрационная запись.</p></div></div>
             <form id="panzer-domain-form" class="panzer-form panzer-domain-form"><label for="panzer-domain-input">ДОМЕН</label><input id="panzer-domain-input" type="text" inputmode="url" autocomplete="off" placeholder="example.com" required><button type="submit">АНАЛИЗИРОВАТЬ</button></form>
             <div id="panzer-domain-result" class="panzer-result panzer-domain-result" role="status" aria-live="polite">Ожидает домен.</div>
             <small class="panzer-footnote">Пассивная проверка записей и RDAP. Полного сканирования портов чужих IP и серверов нет.</small>
+          </article>
+          <article class="panzer-card panzer-card-wide">
+            <div class="panzer-card-head"><span class="panzer-icon">◒</span><div><small>PUBLIC SITE INTELLIGENCE</small><h2>КОНКУРЕНТНЫЙ АНАЛИЗ САЙТА</h2><p>Мобильный Lighthouse-аудит скорости, SEO, доступности и лучших практик через Google PageSpeed Insights.</p></div></div>
+            <form id="panzer-pagespeed-form" class="panzer-form panzer-domain-form"><label for="panzer-pagespeed-input">ПУБЛИЧНЫЙ САЙТ</label><input id="panzer-pagespeed-input" type="url" inputmode="url" autocomplete="url" placeholder="https://example.com" required><button type="submit">ЗАПУСТИТЬ АУДИТ</button></form>
+            <div id="panzer-pagespeed-result" class="panzer-result" role="status" aria-live="polite">Сравнивай публичные сайты по измеряемым показателям, а не по субъективным ощущениям.</div>
+            <small class="panzer-footnote">Пассивный аудит публичной страницы. Не атакует сайт. До 3 новых запусков в минуту; результат кешируется на 1 час.</small>
           </article>
         </div>
         
@@ -202,6 +208,35 @@
                 <input id="panzer-cidr-prefix" type="number" min="0" max="32" value="24" inputmode="numeric">
                 <button type="button" id="panzer-cidr-calc" class="panzer-tool-button">РАССЧИТАТЬ ПОДСЕТЬ</button>
                 <div id="panzer-cidr-output" class="panzer-tool-pre">Сеть, маска и диапазон адресов появятся здесь.</div>
+              </div>
+            </article>
+            <article class="panzer-card panzer-tool-card">
+              <div class="panzer-card-head"><span class="panzer-icon">HMAC</span><div><small>MESSAGE AUTHENTICATION</small><h2>HMAC SHA-256</h2><p>Локальная проверка целостности и подлинности сообщения с ключом.</p></div></div>
+              <div class="panzer-tool-fields">
+                <label for="panzer-hmac-key">СЕКРЕТНЫЙ КЛЮЧ</label><input id="panzer-hmac-key" type="password" autocomplete="off" placeholder="Ключ остаётся в этой вкладке">
+                <label for="panzer-hmac-input">СООБЩЕНИЕ</label><textarea id="panzer-hmac-input" rows="3" placeholder="Текст для подписи…"></textarea>
+                <button type="button" id="panzer-hmac-run" class="panzer-tool-button">ВЫЧИСЛИТЬ HMAC</button>
+                <div class="panzer-tool-output-row"><input id="panzer-hmac-output" type="text" readonly placeholder="HMAC SHA-256"><button type="button" id="panzer-hmac-copy">КОПИРОВАТЬ</button></div>
+                <small class="panzer-tool-note" id="panzer-hmac-status">Ключ и текст не отправляются на сервер.</small>
+              </div>
+            </article>
+            <article class="panzer-card panzer-tool-card">
+              <div class="panzer-card-head"><span class="panzer-icon">↗</span><div><small>URL / PHISHING TRIAGE</small><h2>АНАЛИЗАТОР URL</h2><p>Разбор домена, схемы, порта, параметров и подозрительных признаков.</p></div></div>
+              <div class="panzer-tool-fields">
+                <label for="panzer-url-input">URL ДЛЯ АНАЛИЗА</label><input id="panzer-url-input" type="url" placeholder="https://example.com/path?x=1">
+                <button type="button" id="panzer-url-analyze" class="panzer-tool-button">РАЗОБРАТЬ URL</button>
+                <pre id="panzer-url-output" class="panzer-tool-pre">Результаты анализа появятся здесь.</pre>
+                <small class="panzer-tool-note" id="panzer-url-status">Разбор выполняется локально; сетевой запрос не отправляется.</small>
+              </div>
+            </article>
+            <article class="panzer-card panzer-tool-card">
+              <div class="panzer-card-head"><span class="panzer-icon">≠</span><div><small>CONFIG / LOG REVIEW</small><h2>СРАВНЕНИЕ ТЕКСТА</h2><p>Поиск изменений между конфигурациями, логами или версиями файлов.</p></div></div>
+              <div class="panzer-tool-fields">
+                <label for="panzer-diff-a">ВЕРСИЯ A</label><textarea id="panzer-diff-a" rows="4" spellcheck="false" placeholder="Исходный текст…"></textarea>
+                <label for="panzer-diff-b">ВЕРСИЯ B</label><textarea id="panzer-diff-b" rows="4" spellcheck="false" placeholder="Новая версия…"></textarea>
+                <button type="button" id="panzer-diff-run" class="panzer-tool-button">СРАВНИТЬ ВЕРСИИ</button>
+                <pre id="panzer-diff-output" class="panzer-tool-pre">Различия появятся здесь.</pre>
+                <small class="panzer-tool-note" id="panzer-diff-status">Тексты обрабатываются локально.</small>
               </div>
             </article>
             <article class="panzer-card panzer-tool-card panzer-tool-card-wide">
@@ -331,6 +366,7 @@
     <button class="auth-switch" id="auth-switch" type="button">Создать новый аккаунт</button>
   </section>
 </div>
+<script src="https://cdn.jsdelivr.net/npm/libphonenumber-js@1.13.18/bundle/libphonenumber-max.js" defer referrerpolicy="no-referrer"></script>
 <script src="./app.js" defer></script>
 <script src="./panzer-tools.js" defer></script>
 
