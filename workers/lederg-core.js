@@ -776,7 +776,7 @@ async function adminRoute(request, url) {
 }
 
 
-const FACTORY_ORIGIN = "https://lederg-ai-factory.ledergmail.workers.dev";
+const FACTORY_ORIGIN = "https://lederg-ai-factory.lederg.workers.dev";
 async function factoryRoute(request, env, url) {
   let session;
   try { session = await getNetSession(request); }
