@@ -845,9 +845,12 @@
     $('factory-tasks-list').innerHTML = tasks.length ? tasks.map(task => {
       const state = task.cancelRequested?'paused':task.status==='completed'?'done':task.status==='completed_with_warnings'?'warning':task.status==='failed'?'failed':task.status==='cancelled'?'paused':'running';
       const statusLabel = task.cancelRequested?'STOPPING':task.status.toUpperCase();
-      const label = task.mode==='site_audit'?'ПОЛНЫЙ АУДИТ':task.mode==='idea_scan'?'ПОИСК ИДЕЙ':task.mode==='build_feature'?'РАЗРАБОТКА ФУНКЦИИ':'ПОЛЬЗОВАТЕЛЬСКАЯ ЗАДАЧА';
+      const labels={site_audit:'ПОЛНЫЙ АУДИТ',idea_scan:'ПОИСК ИДЕЙ',build_feature:'РАЗРАБОТКА ФУНКЦИИ',autonomous_build:'СОЗДАНИЕ СЕРВИСА',autonomous_maintenance:'ДЛИТЕЛЬНАЯ ДОРАБОТКА',custom:'ПОЛЬЗОВАТЕЛЬСКАЯ ЗАДАЧА'};
+      const label = labels[task.mode] || 'ЗАДАЧА КОМАНДЫ';
       const stage = task.progressLabel || task.lastEvent?.message || task.events?.at(-1)?.message || 'Ожидание запуска';
-      return '<div class="factory-task-row"><div class="factory-task-main"><b>'+label+'</b><small>'+escapeHtml(task.prompt||'')+'</small><div class="factory-progress"><i style="width:'+Math.max(0,Math.min(100,Number(task.progress||0)))+'%"></i></div><small>'+escapeHtml(stage)+' · '+Number(task.progress||0)+'%</small></div><span class="factory-task-state '+state+'">'+escapeHtml(statusLabel)+'</span><button type="button" data-factory-open="'+escapeHtml(task.id)+'">ОТКРЫТЬ</button>'+(['queued','running'].includes(task.status)?'<button type="button" class="danger" data-factory-cancel="'+escapeHtml(task.id)+'">СТОП</button>':'')+'</div>';
+      const cycleMeta = task.maxCycles>1 ? '<small>ЦИКЛ '+(Number(task.cycleIndex||0)+1)+' / '+Number(task.maxCycles)+' · '+Number(task.durationMinutes||0)+' МИН</small>' : '';
+      const projectMeta = task.projectPath ? '<small>ПРОЕКТ: '+escapeHtml(task.projectPath)+'</small>' : '';
+      return '<div class="factory-task-row"><div class="factory-task-main"><b>'+label+'</b>'+projectMeta+'<small>'+escapeHtml(task.prompt||'')+'</small>'+cycleMeta+'<div class="factory-progress"><i style="width:'+Math.max(0,Math.min(100,Number(task.progress||0)))+'%"></i></div><small>'+escapeHtml(stage)+' · '+Number(task.progress||0)+'%</small></div><span class="factory-task-state '+state+'">'+escapeHtml(statusLabel)+'</span><button type="button" data-factory-open="'+escapeHtml(task.id)+'">ОТКРЫТЬ</button>'+(['queued','running'].includes(task.status)?'<button type="button" class="danger" data-factory-cancel="'+escapeHtml(task.id)+'">СТОП</button>':'')+'</div>';
     }).join('') : '<p class="admin-muted">Пока нет задач. Запусти первый аудит сайта.</p>';
   }
   async function loadFactoryTasksOnly() {
@@ -888,7 +891,9 @@
     ).join('');
     const canPublish=(task.changes||[]).some(change=>change.status==='proposed');
     const publish=canPublish&&String(authUser.role||'').toLowerCase()==='owner'?'<div class="factory-control-actions"><button type="button" class="admin-primary-button" data-factory-publish="'+escapeHtml(task.id)+'">СОЗДАТЬ GITHUB PULL REQUEST</button></div>':'';
-    node.innerHTML='<div class="factory-detail-head"><b>'+escapeHtml(task.status.toUpperCase())+' · '+Number(task.progress||0)+'%</b><button type="button" data-factory-close-detail>ЗАКРЫТЬ</button></div><p>'+escapeHtml(task.prompt||'')+'</p><p class="admin-muted">'+escapeHtml(task.progressLabel||'')+'</p>'+snapshot+screenshot+'<h4>КОМАНДА В РАБОТЕ · '+agentStates.filter(a=>a.status==='running').length+' ACTIVE</h4><div class="factory-live-agent-grid">'+agents+'</div><h4>LIVE ACTIVITY</h4><div class="factory-live-events">'+events+'</div><h4>ОТЧЁТЫ СПЕЦИАЛИСТОВ</h4>'+(results||'<p class="admin-muted">Результаты появятся по мере выполнения.</p>')+(changes?'<h4>GIT CHANGE PROPOSALS</h4>'+changes+publish:'')+(task.warnings?.length?'<p class="admin-error">'+escapeHtml(task.warnings.join(' · '))+'</p>':'')+(task.error?'<p class="admin-error">'+escapeHtml(task.error)+'</p>':'');
+    const cycleStatus=task.maxCycles>1?'<p class="factory-cycle-meta">ЦИКЛ '+(Number(task.cycleIndex||0)+1)+' ИЗ '+Number(task.maxCycles)+' · СРОК ДО '+escapeHtml(task.deadlineAt||'')+'</p>':'';
+    const cycleHistory=(task.cycleHistory||[]).length?'<details class="factory-result"><summary>ИСТОРИЯ ЦИКЛОВ <small>'+task.cycleHistory.length+'</small></summary><pre>'+escapeHtml(JSON.stringify(task.cycleHistory,null,2))+'</pre></details>':'';
+    node.innerHTML='<div class="factory-detail-head"><b>'+escapeHtml(task.status.toUpperCase())+' · '+Number(task.progress||0)+'%</b><button type="button" data-factory-close-detail>ЗАКРЫТЬ</button></div><p>'+escapeHtml(task.prompt||'')+'</p><p class="admin-muted">'+escapeHtml(task.progressLabel||'')+'</p>'+cycleStatus+snapshot+screenshot+'<h4>КОМАНДА В РАБОТЕ · '+agentStates.filter(a=>a.status==='running').length+' ACTIVE</h4><div class="factory-live-agent-grid">'+agents+'</div><h4>LIVE ACTIVITY</h4><div class="factory-live-events">'+events+'</div><h4>ОТЧЁТЫ СПЕЦИАЛИСТОВ · ЦИКЛ '+(Number(task.cycleIndex||0)+1)+'</h4>'+(results||'<p class="admin-muted">Результаты появятся по мере выполнения.</p>')+cycleHistory+(changes?'<h4>РАБОЧИЕ ИЗМЕНЕНИЯ · '+(task.projectPath||'LEDERG NET')+'</h4>'+changes+publish:'')+(task.warnings?.length?'<p class="admin-error">'+escapeHtml(task.warnings.join(' · '))+'</p>':'')+(task.error?'<p class="admin-error">'+escapeHtml(task.error)+'</p>':'');
     node.querySelectorAll('details').forEach((item,index)=>{if(priorOpen[index])item.open=true;});
     const liveEvents=node.querySelector('.factory-live-events');
     if(liveEvents)liveEvents.scrollTop=priorScroll;
@@ -936,18 +941,34 @@
     renderFactoryTaskDetail(data.task);
     if(['completed','completed_with_warnings','failed','cancelled'].includes(data.task.status)) factoryActiveTask='';
   }
+  function syncFactoryProjectFields() {
+    const mode=$('factory-task-mode').value;
+    const show=['autonomous_build','autonomous_maintenance'].includes(mode);
+    $('factory-project-fields').hidden=!show;
+    $('factory-project-path').value=mode==='autonomous_build'&&$('factory-project-path').value==='services/'?'services/new-service':$('factory-project-path').value;
+    $('factory-duration').disabled=!show;
+    $('factory-max-cycles').disabled=!show;
+  }
+  $('factory-task-mode').addEventListener('change',syncFactoryProjectFields);
+  syncFactoryProjectFields();
   $('factory-task-form').addEventListener('submit',async event=>{
     event.preventDefault();
     const button=$('factory-task-submit');
     const mode=$('factory-task-mode').value;
     const prompt=$('factory-task-prompt').value.trim();
-    if(mode==='custom'&&!prompt){adminSetStatus('factory-task-status','Для пользовательской задачи напиши задание.','error');return;}
+    const autonomous=['autonomous_build','autonomous_maintenance'].includes(mode);
+    if((mode==='custom'||autonomous)&&!prompt){adminSetStatus('factory-task-status','Для этой задачи обязательно опиши требуемый результат.','error');return;}
+    const projectPath=$('factory-project-path').value.trim().replace(/\\/g,'/').replace(/^\\/+|\\/+$/g,'');
+    if(autonomous&&!projectPath){adminSetStatus('factory-task-status','Укажи папку проекта.','error');return;}
+    if(mode==='autonomous_build'&&!/^services\\/[a-z0-9][a-z0-9._-]{1,48}$/i.test(projectPath)){adminSetStatus('factory-task-status','Для нового сервиса используй папку services/название-сервиса.','error');return;}
     button.disabled=true;
-    adminSetStatus('factory-task-status','Ставим задачу в долговечную очередь…');
+    adminSetStatus('factory-task-status',autonomous?'Ставим длительную задачу в Cloudflare Durable Queue…':'Ставим задачу в очередь…');
     try{
-      const data=await factoryApi('tasks',{method:'POST',body:JSON.stringify({mode,prompt})});
+      const payload={mode,prompt,projectName:$('factory-project-name').value.trim(),projectPath,durationMinutes:Number($('factory-duration').value),maxCycles:Number($('factory-max-cycles').value)};
+      const data=await factoryApi('tasks',{method:'POST',body:JSON.stringify(payload)});
       $('factory-task-prompt').value='';
-      adminSetStatus('factory-task-status','Задача создана. Полный репозиторий индексируется, специалисты работают параллельными группами.','ok');
+      const message=autonomous?'Задача запущена. Циклы разработки будут повторяться до истечения времени или лимита циклов. Можно закрыть вкладку.':'Задача создана. Репозиторий индексируется, специалисты работают параллельными группами.';
+      adminSetStatus('factory-task-status',message,'ok');
       await loadFactoryTasksOnly();
       await loadFactoryTaskDetail(data.task.id);
     }catch(error){adminSetStatus('factory-task-status',error.message,'error');}
