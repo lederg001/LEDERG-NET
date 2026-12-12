@@ -91,8 +91,8 @@ test('AI FACTORY supports replacing a GitHub PAT and accepts fine-grained or cla
   assert.match(app, /factoryGitConnected/);
   assert.ok(!app.includes("$('factory-git-token-row').hidden=connected"));
   assert.match(app, /ЗАМЕНИТЬ GITHUB ТОКЕН/);
-  assert.match(factoryWorker, /github_pat_\\[A-Za-z0-9_\\]\\+/);
-  assert.match(factoryWorker, /ghp_\\[A-Za-z0-9\\]\\+/);
+  assert.ok(factoryWorker.includes("github_pat_[A-Za-z0-9_]+"));
+  assert.ok(factoryWorker.includes("ghp_[A-Za-z0-9]+"));
   assert.match(factoryWorker, /GITHUB_TOKEN_INVALID/);
   assert.match(factoryWorker, /GITHUB_ACCOUNT_SUSPENDED/);
 });
