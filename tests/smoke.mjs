@@ -73,7 +73,8 @@ test('Autonomous service development runs checkpointed cycles until its deadline
 });
 
 test('Autonomous cycles are spaced across the requested runtime, not executed back-to-back', () => {
-  assert.match(factoryWorker, /cycleIntervalMs = Math\.max\(30000, Math\.floor\(durationMs \/ Math\.max\(1, Number\(task\.maxCycles/);
+  assert.match(factoryWorker, /cycleSlots = Math.max\\(1, Number\\(task\\.maxCycles \\|\\| 1\\) - 1\\)/);
+  assert.match(factoryWorker, /cycleIntervalMs = Math.max\\(30000, Math.floor\\(durationMs \\/ cycleSlots\\)\\)/);
   assert.match(factoryWorker, /nextCycleAt = startedAtMs \+ \(cycleIndex \+ 1\) \* cycleIntervalMs/);
   assert.match(factoryWorker, /setAlarm\(Date\.now\(\) \+ nextDelayMs\)/);
   assert.match(factoryWorker, /development_cycle_scheduled/);
