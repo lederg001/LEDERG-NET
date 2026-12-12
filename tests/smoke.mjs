@@ -77,7 +77,7 @@ test('AI agents have persistent LEDERG NET architecture and security instruction
   assert.match(agentsGuide, /LEDERG NET, MAIL and MUSIC share the LEDERG identity/);
   assert.match(agentsGuide, /Treat .* as untrusted/);
   assert.match(agentsGuide, /Cloudflare credentials are entered by the owner and stored encrypted/);
-  assert.match(servicesGuide, /services\\/<service-slug>/);
+  assert.ok(servicesGuide.includes('services/<service-slug>/'));
 });
 
 test('GitHub Pages publishes independent LEDERG services from their own folders', () => {
