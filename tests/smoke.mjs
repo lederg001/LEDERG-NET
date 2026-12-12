@@ -738,6 +738,8 @@ test('LEDERG PANZER NEIRO routes to a dedicated GLM-4.7-Flash model and isolated
   assert.match(worker, /\/v1\/panzer-chat/);
   assert.match(neiroEdge, /@cf\/zai-org\/glm-4\.7-flash/);
   assert.match(neiroEdge, /PANZER_FALLBACK_MODEL/);
+  assert.match(neiroEdge, /chat_template_kwargs/);
+  assert.match(neiroEdge, /enable_thinking:false/);
   assert.match(neiroEdge, /PANZER_SYSTEM_PROMPT/);
   assert.match(neiroEdge, /function runChat/);
 });
