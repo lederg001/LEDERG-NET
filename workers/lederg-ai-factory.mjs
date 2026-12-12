@@ -1705,6 +1705,7 @@ export class FactoryControl extends DurableObject {
       createdAt: action.createdAt,
       createdByAgent: action.createdByAgent,
       deploymentId: action.deploymentId || null,
+      publicRouteDisabled: Boolean(action.publicRouteDisabled),
       error: action.error || null,
       codePreview: String(action.code || "").slice(0, 5000)
     }));
