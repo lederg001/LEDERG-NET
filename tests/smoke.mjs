@@ -266,7 +266,7 @@ test('LEDERG NEIRO is available to regular signed-in users with voice controls',
   assert.match(app, /speechSynthesis/);
   assert.match(worker, /\/api\/neiro\/chat/);
   assert.match(worker, /\/internal\/net-auth\/verify/);
-  assert.equal((worker.match(/lederg-neiro-edge\./g) || []).length, 9);
+  assert.equal((worker.match(/lederg-neiro-edge\./g) || []).length, 10);
   assert.match(css, /\.neiro-fab/);
   assert.ok(html.includes('id="neiro-nodes-state"'));
   assert.match(app, /\/api\/neiro\/health/);
@@ -703,4 +703,15 @@ test('PANZER number lookup accepts geographic +7 ranges as well as mobile ranges
     assert.equal(called, true);
     assert.equal((await response.json()).operator, 'Test carrier');
   } finally { globalThis.fetch = originalFetch; }
+});
+
+test('LEDERG PANZER NEIRO routes to a dedicated GLM-5.2 model and isolated chat prompt', () => {
+  assert.match(app, /panzerNeiroHistory/);
+  assert.match(app, /\/api\/neiro\/panzer-chat/);
+  assert.match(app, /setNeiroMode/);
+  assert.match(worker, /\/api\/neiro\/panzer-chat/);
+  assert.match(worker, /\/v1\/panzer-chat/);
+  assert.match(neiroEdge, /@cf\/zai-org\/glm-5\.2/);
+  assert.match(neiroEdge, /PANZER_SYSTEM_PROMPT/);
+  assert.match(neiroEdge, /function runChat/);
 });
