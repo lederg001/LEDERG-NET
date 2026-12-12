@@ -780,6 +780,210 @@
     node.textContent = message || '';
     node.className = 'admin-form-status'+(state ? ' '+state : '');
   }
+
+  async function factoryApi(path, options={}) {
+    const headers = new Headers(options.headers || {});
+    headers.set('Accept','application/json');
+    if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type','application/json');
+    const response = await fetch(CORE+'/api/factory/'+path, {cache:'no-store',credentials:'include',...options,headers});
+    let data = {};
+    try { data = await response.json(); } catch (_) {}
+    if (!response.ok || data.ok === false) {
+      const error = data.error || {};
+      const e = new Error(error.message || ('HTTP '+response.status));
+      e.code = error.code || '';
+      throw e;
+    }
+    return data;
+  }
+  let factorySettings = {paused:false,internetEnabled:true,model:'@cf/zai-org/glm-4.7-flash'};
+  let factoryPollTimer = null;
+  let factoryActiveTask = '';
+  async function loadFactoryDashboard() {
+    try {
+      $('factory-status').textContent = 'ONLINE';
+      $('factory-status').classList.add('owner');
+      const [settings,agents,tasks,ideas,mail] = await Promise.all([
+        factoryApi('settings'),factoryApi('agents'),factoryApi('tasks?limit=12'),factoryApi('ideas'),factoryApi('mail/status')
+      ]);
+      factorySettings = settings.settings || factorySettings;
+      $('factory-internet-toggle').checked = factorySettings.internetEnabled !== false;
+      $('factory-model').value = factorySettings.model || '@cf/zai-org/glm-4.7-flash';
+      $('factory-runtime-state').textContent = factorySettings.paused ? 'PAUSED' : 'ACTIVE';
+      $('factory-pause').textContent = factorySettings.paused ? 'ВОЗОБНОВИТЬ' : 'ПРИОСТАНОВИТЬ';
+      $('factory-pause').classList.toggle('danger',!factorySettings.paused);
+      renderFactoryAgents(agents.agents||[]);
+      renderFactoryTasks(tasks.tasks||[]);
+      renderFactoryIdeas(ideas.ideas||[]);
+      renderFactoryMail(mail.mail||{connected:false});
+      if (String(authUser.role||'').toLowerCase()==='owner') {
+        const approvals = await factoryApi('mail/approvals');
+        renderFactoryApprovals(approvals.approvals||[]);
+      } else {
+        $('factory-mail-approvals').textContent = 'Доступ к кодам подтверждения есть только у владельца.';
+      }
+      $('factory-task-status').textContent = '';
+    } catch (error) {
+      $('factory-status').textContent = 'OFFLINE';
+      $('factory-status').classList.remove('owner');
+      adminSetStatus('factory-task-status',error.message||'Не удалось подключиться к AI FACTORY.','error');
+    }
+    if (!factoryPollTimer) factoryPollTimer = setInterval(() => {
+      const panel = document.querySelector('[data-admin-panel="factory"]');
+      if (panel && !panel.hidden) loadFactoryTasksOnly();
+    }, 5000);
+  }
+  function renderFactoryAgents(agents) {
+    $('factory-agents-list').innerHTML = agents.map(agent =>
+      '<article class="factory-agent"><span class="factory-agent-dot"></span><b>'+escapeHtml(agent.name)+'</b><strong>'+escapeHtml(agent.title)+'</strong><p>'+escapeHtml(agent.focus)+'</p><small>ROLE ACTIVE · DURABLE STATE</small></article>'
+    ).join('') || '<p class="admin-muted">Список агентов недоступен.</p>';
+  }
+  function renderFactoryTasks(tasks) {
+    $('factory-tasks-list').innerHTML = tasks.length ? tasks.map(task => {
+      const state = task.cancelRequested?'paused':task.status==='completed'?'done':task.status==='failed'?'failed':task.status==='cancelled'?'paused':'running';
+      const statusLabel = task.cancelRequested?'STOPPING':task.status.toUpperCase();
+      const stage = task.events?.length ? task.events[task.events.length-1].message : 'Ожидание запуска';
+      return '<div class="factory-task-row"><div class="factory-task-main"><b>'+escapeHtml(task.mode==='site_audit'?'ПОЛНЫЙ АУДИТ':task.mode==='idea_scan'?'ПОИСК ИДЕЙ':'ПОЛЬЗОВАТЕЛЬСКАЯ ЗАДАЧА')+'</b><small>'+escapeHtml(task.prompt||'')+'</small><div class="factory-progress"><i style="width:'+Math.max(0,Math.min(100,Number(task.progress||0)))+'%"></i></div><small>'+escapeHtml(stage)+' · '+Number(task.progress||0)+'%</small></div><span class="factory-task-state '+state+'">'+escapeHtml(statusLabel)+'</span><button type="button" data-factory-open="'+escapeHtml(task.id)+'">ОТКРЫТЬ</button>'+(['queued','running'].includes(task.status)?'<button type="button" class="danger" data-factory-cancel="'+escapeHtml(task.id)+'">СТОП</button>':'')+'</div>';
+    }).join('') : '<p class="admin-muted">Пока нет задач. Запусти первый аудит сайта.</p>';
+  }
+  async function loadFactoryTasksOnly() {
+    try {
+      const [tasks,ideas] = await Promise.all([factoryApi('tasks?limit=12'),factoryApi('ideas')]);
+      renderFactoryTasks(tasks.tasks||[]);
+      renderFactoryIdeas(ideas.ideas||[]);
+      if (factoryActiveTask) {
+        const current=(tasks.tasks||[]).find(task=>task.id===factoryActiveTask);
+        if (current) renderFactoryTaskDetail(current);
+      }
+    } catch (_) {}
+  }
+  function renderFactoryTaskDetail(task) {
+    const node=$('factory-task-detail');
+    node.hidden=false;
+    const results=(task.results||[]).map(result =>
+      '<details class="factory-result"><summary>'+escapeHtml(result.label||result.agent)+' '+(result.model?'<small>'+escapeHtml(result.model)+'</small>':'')+'</summary><pre>'+escapeHtml(JSON.stringify(result.output,null,2))+'</pre></details>'
+    ).join('');
+    const events=(task.events||[]).map(event=>'<div class="factory-event"><time>'+escapeHtml(event.at||'')+'</time><b>'+escapeHtml(event.agent||'system')+'</b><span>'+escapeHtml(event.message||'')+'</span></div>').join('');
+    const screenshot=task.snapshot?.screenshotSaved?'<img class="factory-screenshot" alt="Скриншот сайта из Browser Run" src="'+CORE+'/api/factory/tasks/'+encodeURIComponent(task.id)+'/screenshot">':'';
+    node.innerHTML='<div class="factory-detail-head"><b>'+escapeHtml(task.status.toUpperCase())+' · '+Number(task.progress||0)+'%</b><button type="button" data-factory-close-detail>ЗАКРЫТЬ</button></div><p>'+escapeHtml(task.prompt||'')+'</p>'+screenshot+'<h4>ХОД РАБОТЫ</h4>'+events+'<h4>ОТЧЁТЫ АГЕНТОВ</h4>'+(results||'<p class="admin-muted">Результаты появятся по мере выполнения.</p>')+(task.error?'<p class="admin-error">'+escapeHtml(task.error)+'</p>':'');
+  }
+  function renderFactoryIdeas(ideas) {
+    $('factory-idea-count').textContent=String(ideas.length)+' IDEAS';
+    $('factory-ideas-list').innerHTML=ideas.length?ideas.map(idea=>{
+      const state=idea.status==='approved'?'APPROVED':idea.status==='rejected'?'REJECTED':'PROPOSED';
+      return '<article class="factory-idea"><div class="factory-idea-head"><b>'+escapeHtml(idea.title)+'</b><span class="factory-task-state '+(idea.status==='approved'?'done':idea.status==='rejected'?'failed':'running')+'">'+state+'</span></div><p>'+escapeHtml(idea.problem||'')+'</p><p>'+escapeHtml(idea.solution||'')+'</p><div class="factory-idea-meta"><span>ЦЕННОСТЬ: '+escapeHtml(idea.value||'—')+'</span><span>СЛОЖНОСТЬ: '+escapeHtml(idea.effort||'medium')+'</span><span>ПРИОРИТЕТ: '+Number(idea.priority||5)+'/10</span></div>'+(idea.risk?'<small>РИСК: '+escapeHtml(idea.risk)+'</small>':'')+(idea.status==='proposed'?'<div class="factory-control-actions"><button type="button" class="admin-primary-button" data-factory-idea="approved" data-id="'+escapeHtml(idea.id)+'">ОДОБРИТЬ ИДЕЮ</button><button type="button" class="danger" data-factory-idea="rejected" data-id="'+escapeHtml(idea.id)+'">ОТКЛОНИТЬ</button></div>':'')+'</article>';
+    }).join(''):'<p class="admin-muted">Новых идей пока нет. Запусти аудит или поиск идей.</p>';
+  }
+  function renderFactoryMail(mail) {
+    $('factory-mail-state').textContent=mail.connected?'CONNECTED':'NOT CONNECTED';
+    $('factory-mail-state').classList.toggle('owner',!!mail.connected);
+    $('factory-mail-description').textContent=mail.connected
+      ? 'Подключён отдельный адрес '+mail.address+'. Ключ '+(mail.keyPrefix||'')+' зашифрован и ограничен только этой почтой.'
+      : 'Будет создан отдельный почтовый адрес ai-factory@ledmail.cc.cd. Агентам разрешается читать только этот почтовый ящик; API-ключ ограничен одним mailbox и хранится зашифрованным.';
+    $('factory-mail-connect').disabled=!!mail.connected||String(authUser.role||'').toLowerCase()!=='owner';
+    $('factory-mail-scan').disabled=!mail.connected||String(authUser.role||'').toLowerCase()!=='owner';
+    if (mail.lastScannedAt) $('factory-mail-status').textContent='Последняя проверка: '+mail.lastScannedAt;
+  }
+  function renderFactoryApprovals(approvals) {
+    $('factory-mail-approval-count').textContent=String(approvals.filter(item=>item.status==='pending').length)+' PENDING';
+    $('factory-mail-approvals').innerHTML=approvals.length?approvals.map(item=>
+      '<article class="factory-approval"><b>'+escapeHtml(item.subject||'Письмо с кодом')+'</b><small>От: '+escapeHtml(item.from||'неизвестно')+'</small><strong>'+escapeHtml(item.code||'')+'</strong><span class="factory-task-state '+(item.status==='approved'?'done':item.status==='rejected'?'failed':'running')+'">'+escapeHtml(item.status.toUpperCase())+'</span>'+(item.status==='pending'?'<div class="factory-control-actions"><button type="button" data-factory-mail-decision="approved" data-id="'+escapeHtml(item.id)+'">ПОДТВЕРДИТЬ КОД</button><button type="button" class="danger" data-factory-mail-decision="rejected" data-id="'+escapeHtml(item.id)+'">ОТКЛОНИТЬ</button></div>':'')+'</article>'
+    ).join(''):'<p class="admin-muted">Новых кодов подтверждения не найдено.</p>';
+  }
+  async function loadFactoryTaskDetail(id) {
+    const data=await factoryApi('tasks/'+encodeURIComponent(id));
+    factoryActiveTask=id;
+    renderFactoryTaskDetail(data.task);
+  }
+  $('factory-task-form').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const button=$('factory-task-submit');
+    const mode=$('factory-task-mode').value;
+    const prompt=$('factory-task-prompt').value.trim();
+    if(mode==='custom'&&!prompt){adminSetStatus('factory-task-status','Для пользовательской задачи напиши задание.','error');return;}
+    button.disabled=true;
+    adminSetStatus('factory-task-status','Ставим задачу в долговечную очередь…');
+    try{
+      const data=await factoryApi('tasks',{method:'POST',body:JSON.stringify({mode,prompt})});
+      $('factory-task-prompt').value='';
+      adminSetStatus('factory-task-status','Задача создана. Агенты начнут работу по очереди.','ok');
+      await loadFactoryTasksOnly();
+      await loadFactoryTaskDetail(data.task.id);
+    }catch(error){adminSetStatus('factory-task-status',error.message,'error');}
+    finally{button.disabled=false;}
+  });
+  $('factory-refresh').addEventListener('click',()=>loadFactoryDashboard());
+  $('factory-save-settings').addEventListener('click',async()=>{
+    try{
+      const data=await factoryApi('settings',{method:'POST',body:JSON.stringify({internetEnabled:$('factory-internet-toggle').checked,model:$('factory-model').value})});
+      factorySettings=data.settings;
+      adminSetStatus('factory-settings-status','Настройки сохранены.','ok');
+    }catch(error){adminSetStatus('factory-settings-status',error.message,'error');}
+  });
+  $('factory-pause').addEventListener('click',async()=>{
+    try{
+      const data=await factoryApi('settings',{method:'POST',body:JSON.stringify({paused:!factorySettings.paused})});
+      factorySettings=data.settings;
+      $('factory-runtime-state').textContent=factorySettings.paused?'PAUSED':'ACTIVE';
+      $('factory-pause').textContent=factorySettings.paused?'ВОЗОБНОВИТЬ':'ПРИОСТАНОВИТЬ';
+      adminSetStatus('factory-settings-status',factorySettings.paused?'Команда приостановлена.':'Команда возобновлена.','ok');
+    }catch(error){adminSetStatus('factory-settings-status',error.message,'error');}
+  });
+  $('factory-mail-connect').addEventListener('click',async()=>{
+    if(!window.confirm('Создать отдельный почтовый адрес ai-factory@ledmail.cc.cd и выдать AI FACTORY доступ только к этой почте?'))return;
+    const button=$('factory-mail-connect');button.disabled=true;
+    adminSetStatus('factory-mail-status','Создаём отдельную почту и ограниченный API-ключ…');
+    try{
+      const data=await factoryApi('mail/connect',{method:'POST',body:'{}'});
+      renderFactoryMail(data.mail||{connected:true});
+      adminSetStatus('factory-mail-status',data.message||'LEDERG MAIL подключена.','ok');
+    }catch(error){adminSetStatus('factory-mail-status',error.message,'error');}
+    finally{button.disabled=false;}
+  });
+  $('factory-mail-scan').addEventListener('click',async()=>{
+    const button=$('factory-mail-scan');button.disabled=true;
+    adminSetStatus('factory-mail-status','Проверяем только отдельную почту AI FACTORY…');
+    try{
+      const data=await factoryApi('mail/inbox/scan',{method:'POST',body:'{}'});
+      renderFactoryApprovals(data.approvals||[]);
+      adminSetStatus('factory-mail-status','Проверено писем: '+Number(data.scanned||0)+' · найдено кодов: '+Number(data.extracted||0),'ok');
+    }catch(error){adminSetStatus('factory-mail-status',error.message,'error');}
+    finally{button.disabled=false;}
+  });
+  $('factory-tasks-list').addEventListener('click',async event=>{
+    const open=event.target.closest('[data-factory-open]');
+    const cancel=event.target.closest('[data-factory-cancel]');
+    try{
+      if(open)await loadFactoryTaskDetail(open.dataset.factoryOpen);
+      if(cancel){
+        if(!window.confirm('Остановить задачу команды?'))return;
+        await factoryApi('tasks/'+encodeURIComponent(cancel.dataset.factoryCancel)+'/cancel',{method:'POST',body:'{}'});
+        await loadFactoryTasksOnly();
+      }
+    }catch(error){adminSetStatus('factory-task-status',error.message,'error');}
+  });
+  $('factory-task-detail').addEventListener('click',event=>{
+    if(event.target.closest('[data-factory-close-detail]')){$('factory-task-detail').hidden=true;factoryActiveTask='';}
+  });
+  $('factory-ideas-list').addEventListener('click',async event=>{
+    const button=event.target.closest('[data-factory-idea]');if(!button)return;
+    button.disabled=true;
+    try{
+      await factoryApi('ideas/'+encodeURIComponent(button.dataset.id)+'/decision',{method:'POST',body:JSON.stringify({decision:button.dataset.factoryIdea})});
+      await loadFactoryTasksOnly();
+    }catch(error){window.alert(error.message||'Не удалось сохранить решение.');button.disabled=false;}
+  });
+  $('factory-mail-approvals').addEventListener('click',async event=>{
+    const button=event.target.closest('[data-factory-mail-decision]');if(!button)return;
+    const decision=button.dataset.factoryMailDecision;
+    if(decision==='approved'&&!window.confirm('Подтвердить этот код для дальнейшего использования? Код не будет автоматически отправлен на сторонний сайт.'))return;
+    button.disabled=true;
+    try{
+      await factoryApi('mail/approvals/'+encodeURIComponent(button.dataset.id)+'/decision',{method:'POST',body:JSON.stringify({decision})});
+      const data=await factoryApi('mail/approvals');renderFactoryApprovals(data.approvals||[]);
+    }catch(error){window.alert(error.message||'Не удалось сохранить решение.');button.disabled=false;}
+  });
+
   function adminTab(name) {
     document.querySelectorAll('[data-admin-tab]').forEach(button => button.classList.toggle('active',button.dataset.adminTab===name));
     document.querySelectorAll('[data-admin-panel]').forEach(panel => {
@@ -791,6 +995,7 @@
     if (name === 'integrations') loadAdminIntegrations();
     if (name === 'neiro') loadAdminModels();
     if (name === 'nodes') loadAdminAgents();
+    if (name === 'factory') loadFactoryDashboard();
     if (name === 'audit') loadAdminAudit();
   }
   document.querySelectorAll('[data-admin-tab]').forEach(button => button.addEventListener('click',() => adminTab(button.dataset.adminTab)));
