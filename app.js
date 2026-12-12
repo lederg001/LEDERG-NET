@@ -840,9 +840,10 @@
   }
   function renderFactoryTasks(tasks) {
     $('factory-tasks-list').innerHTML = tasks.length ? tasks.map(task => {
-      const state = task.status==='completed'?'done':task.status==='failed'?'failed':task.status==='cancelled'?'paused':'running';
+      const state = task.cancelRequested?'paused':task.status==='completed'?'done':task.status==='failed'?'failed':task.status==='cancelled'?'paused':'running';
+      const statusLabel = task.cancelRequested?'STOPPING':task.status.toUpperCase();
       const stage = task.events?.length ? task.events[task.events.length-1].message : 'Ожидание запуска';
-      return '<div class="factory-task-row"><div class="factory-task-main"><b>'+escapeHtml(task.mode==='site_audit'?'ПОЛНЫЙ АУДИТ':task.mode==='idea_scan'?'ПОИСК ИДЕЙ':'ПОЛЬЗОВАТЕЛЬСКАЯ ЗАДАЧА')+'</b><small>'+escapeHtml(task.prompt||'')+'</small><div class="factory-progress"><i style="width:'+Math.max(0,Math.min(100,Number(task.progress||0)))+'%"></i></div><small>'+escapeHtml(stage)+' · '+Number(task.progress||0)+'%</small></div><span class="factory-task-state '+state+'">'+escapeHtml(task.status.toUpperCase())+'</span><button type="button" data-factory-open="'+escapeHtml(task.id)+'">ОТКРЫТЬ</button>'+(['queued','running'].includes(task.status)?'<button type="button" class="danger" data-factory-cancel="'+escapeHtml(task.id)+'">СТОП</button>':'')+'</div>';
+      return '<div class="factory-task-row"><div class="factory-task-main"><b>'+escapeHtml(task.mode==='site_audit'?'ПОЛНЫЙ АУДИТ':task.mode==='idea_scan'?'ПОИСК ИДЕЙ':'ПОЛЬЗОВАТЕЛЬСКАЯ ЗАДАЧА')+'</b><small>'+escapeHtml(task.prompt||'')+'</small><div class="factory-progress"><i style="width:'+Math.max(0,Math.min(100,Number(task.progress||0)))+'%"></i></div><small>'+escapeHtml(stage)+' · '+Number(task.progress||0)+'%</small></div><span class="factory-task-state '+state+'">'+escapeHtml(statusLabel)+'</span><button type="button" data-factory-open="'+escapeHtml(task.id)+'">ОТКРЫТЬ</button>'+(['queued','running'].includes(task.status)?'<button type="button" class="danger" data-factory-cancel="'+escapeHtml(task.id)+'">СТОП</button>':'')+'</div>';
     }).join('') : '<p class="admin-muted">Пока нет задач. Запусти первый аудит сайта.</p>';
   }
   async function loadFactoryTasksOnly() {
@@ -870,7 +871,7 @@
     $('factory-idea-count').textContent=String(ideas.length)+' IDEAS';
     $('factory-ideas-list').innerHTML=ideas.length?ideas.map(idea=>{
       const state=idea.status==='approved'?'APPROVED':idea.status==='rejected'?'REJECTED':'PROPOSED';
-      return '<article class="factory-idea"><div class="factory-idea-head"><b>'+escapeHtml(idea.title)+'</b><span class="factory-task-state '+(idea.status==='approved'?'done':idea.status==='rejected'?'failed':'running')+'">'+state+'</span></div><p>'+escapeHtml(idea.problem||'')+'</p><p>'+escapeHtml(idea.solution||'')+'</p><div class="factory-idea-meta"><span>ЦЕННОСТЬ: '+escapeHtml(idea.value||'—')+'</span><span>СЛОЖНОСТЬ: '+escapeHtml(idea.effort||'medium')+'</span><span>ПРИОРИТЕТ: '+Number(idea.priority||5)+'/10</span></div>'+(idea.risk?'<small>РИСК: '+escapeHtml(idea.risk)+'</small>':'')+(idea.status==='proposed'?'<div class="factory-control-actions"><button type="button" class="admin-primary-button" data-factory-idea="approved" data-id="'+escapeHtml(idea.id)+'">ОДОБРИТЬ К РАЗРАБОТКЕ</button><button type="button" class="danger" data-factory-idea="rejected" data-id="'+escapeHtml(idea.id)+'">ОТКЛОНИТЬ</button></div>':'')+'</article>';
+      return '<article class="factory-idea"><div class="factory-idea-head"><b>'+escapeHtml(idea.title)+'</b><span class="factory-task-state '+(idea.status==='approved'?'done':idea.status==='rejected'?'failed':'running')+'">'+state+'</span></div><p>'+escapeHtml(idea.problem||'')+'</p><p>'+escapeHtml(idea.solution||'')+'</p><div class="factory-idea-meta"><span>ЦЕННОСТЬ: '+escapeHtml(idea.value||'—')+'</span><span>СЛОЖНОСТЬ: '+escapeHtml(idea.effort||'medium')+'</span><span>ПРИОРИТЕТ: '+Number(idea.priority||5)+'/10</span></div>'+(idea.risk?'<small>РИСК: '+escapeHtml(idea.risk)+'</small>':'')+(idea.status==='proposed'?'<div class="factory-control-actions"><button type="button" class="admin-primary-button" data-factory-idea="approved" data-id="'+escapeHtml(idea.id)+'">ОДОБРИТЬ ИДЕЮ</button><button type="button" class="danger" data-factory-idea="rejected" data-id="'+escapeHtml(idea.id)+'">ОТКЛОНИТЬ</button></div>':'')+'</article>';
     }).join(''):'<p class="admin-muted">Новых идей пока нет. Запусти аудит или поиск идей.</p>';
   }
   function renderFactoryMail(mail) {
@@ -878,7 +879,7 @@
     $('factory-mail-state').classList.toggle('owner',!!mail.connected);
     $('factory-mail-description').textContent=mail.connected
       ? 'Подключён отдельный адрес '+mail.address+'. Ключ '+(mail.keyPrefix||'')+' зашифрован и ограничен только этой почтой.'
-      : 'Будет создан отдельный почтовый адрес ai-factory@ledmail.cc.cd. Агентам разрешается читать только эту скриньку; API-ключ ограничен одним mailbox и хранится зашифрованным.';
+      : 'Будет создан отдельный почтовый адрес ai-factory@ledmail.cc.cd. Агентам разрешается читать только этот почтовый ящик; API-ключ ограничен одним mailbox и хранится зашифрованным.';
     $('factory-mail-connect').disabled=!!mail.connected||String(authUser.role||'').toLowerCase()!=='owner';
     $('factory-mail-scan').disabled=!mail.connected||String(authUser.role||'').toLowerCase()!=='owner';
     if (mail.lastScannedAt) $('factory-mail-status').textContent='Последняя проверка: '+mail.lastScannedAt;
