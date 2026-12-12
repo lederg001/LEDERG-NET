@@ -52,6 +52,13 @@ test('Workers AI tool-call history follows the provider message schema', () => {
   assert.equal(normalized[3].tool_call_id, 'call_1');
 });
 
+test('Workers AI malformed empty tool-call lists fall back to valid assistant text', () => {
+  const messages = normalizeWorkersAiMessages([
+    { role: 'assistant', content: 'I can answer without a tool.', tool_calls: [{ function: { name: '' } }] }
+  ]);
+  assert.deepEqual(messages, [{ role: 'assistant', content: 'I can answer without a tool.' }]);
+});
+
 test('Workers AI message normalization strips unsupported fields and rejects invalid roles', () => {
   const normalized = normalizeWorkersAiMessages([
     { role: 'assistant', content: ['text output'], metadata: { private: true } }
