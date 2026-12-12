@@ -79,7 +79,10 @@ export function normalizeWorkersAiMessages(messages) {
           }
         };
       }).filter(call => call.id && call.function.name);
-      if (!message.tool_calls.length) delete message.tool_calls;
+      if (!message.tool_calls.length) {
+        delete message.tool_calls;
+        message.content = normalizeWorkersAiContent(source.content);
+      }
     } else {
       message.content = normalizeWorkersAiContent(source.content);
     }
