@@ -825,8 +825,8 @@ test('PANZER exposes public username discovery without phone-to-account enumerat
   assert.ok(html.includes('panzer-social-form'));
   assert.ok(html.includes('panzer-social-results'));
   assert.match(app, /function searchPublicUsername/);
-  assert.match(app, /site:vk\.com/);
-  assert.match(app, /site:t\.me/);
+  assert.ok(app.includes("['VK','vk.com']"));
+  assert.ok(app.includes("['Telegram','t.me']"));
   assert.doesNotMatch(app, /phone.*(?:vk|telegram|social).*lookup/i);
 });
 test('PANZER phone result clearly labels numbering geography and carrier limitations', () => {
