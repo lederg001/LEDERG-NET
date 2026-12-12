@@ -1466,6 +1466,244 @@ export class FactoryControl extends DurableObject {
     }
   }
 
+  async cloudflareStatus() {
+    const config = await this.ctx.storage.get("cloudflare:config");
+    return config ? {
+      connected: true,
+      accountId: config.accountId,
+      connectedAt: config.connectedAt,
+      tokenStoredEncrypted: true,
+      capabilities: ["workers:scripts:read", "workers:scripts:write", "d1:read", "kv:read"]
+    } : {
+      connected: false,
+      accountId: null,
+      requiredPermissions: ["Workers Scripts: Read and Write", "D1: Read (optional)", "Workers KV Storage: Read (optional)"]
+    };
+  }
+
+  async connectCloudflare(request, actor) {
+    const body = await readJson(request);
+    const token = String(body.token || "").trim();
+    const accountId = String(body.accountId || "").trim().toLowerCase();
+    if (!/^[a-f0-9]{32}$/.test(accountId)) return fail("CLOUDFLARE_ACCOUNT_ID_INVALID", "Укажи Cloudflare Account ID из 32 шестнадцатеричных символов.", 422);
+    if (token.length < 30 || token.length > 4096 || /\\s/.test(token)) return fail("CLOUDFLARE_TOKEN_FORMAT", "Вставь полный Cloudflare API Token без пробелов.", 422);
+    if (!this.env.FACTORY_VAULT_KEY) return fail("CLOUDFLARE_VAULT_NOT_CONFIGURED", "Не настроено шифрование интеграций FACTORY_VAULT_KEY.", 503);
+    try {
+      const headers = { "Authorization": "Bearer " + token, "Accept": "application/json" };
+      const verifyResponse = await fetch("https://api.cloudflare.com/client/v4/user/tokens/verify", {
+        headers,
+        signal: AbortSignal.timeout(12000)
+      });
+      const verifyData = await verifyResponse.json().catch(() => ({}));
+      if (!verifyResponse.ok || verifyData.success !== true || verifyData.result?.status !== "active") {
+        return fail("CLOUDFLARE_TOKEN_INVALID", "Cloudflare отклонил API Token или токен не активен.", 401);
+      }
+      const scriptsResponse = await fetch("https://api.cloudflare.com/client/v4/accounts/" + accountId + "/workers/scripts?per_page=1", {
+        headers,
+        signal: AbortSignal.timeout(15000)
+      });
+      const scriptsData = await scriptsResponse.json().catch(() => ({}));
+      if (!scriptsResponse.ok || scriptsData.success !== true) {
+        const reason = String(scriptsData.errors?.[0]?.message || scriptsResponse.status);
+        return fail("CLOUDFLARE_ACCOUNT_PERMISSION", "Токен не имеет доступа к Workers Scripts этого аккаунта: " + reason, scriptsResponse.status === 401 ? 401 : 403);
+      }
+      const encrypted = await encryptValue(this.env.FACTORY_VAULT_KEY, token);
+      await this.ctx.storage.put("cloudflare:config", {
+        encrypted,
+        accountId,
+        connectedAt: now(),
+        connectedBy: actor
+      });
+      await this.addAudit({ actor, action: "cloudflare_connected", target: accountId });
+      return json({ ok: true, cloudflare: await this.cloudflareStatus(), message: "Cloudflare API подключён. Токен проверен и сохранён зашифрованным." }, 201);
+    } catch (error) {
+      return fail("CLOUDFLARE_CONNECTION_FAILED", String(error?.message || error).slice(0, 350), 502);
+    }
+  }
+
+  async cloudflareApi(path, options = {}) {
+    const config = await this.ctx.storage.get("cloudflare:config");
+    if (!config?.encrypted || !config.accountId) throw new Error("CLOUDFLARE_NOT_CONNECTED");
+    if (!String(path).startsWith("/accounts/" + config.accountId + "/")) throw new Error("CLOUDFLARE_PATH_NOT_ALLOWED");
+    const token = await decryptValue(this.env.FACTORY_VAULT_KEY, config.encrypted);
+    const headers = {
+      "Authorization": "Bearer " + token,
+      "Accept": "application/json",
+      ...(options.body && !(options.body instanceof FormData) ? { "Content-Type": "application/json" } : {})
+    };
+    const response = await fetch("https://api.cloudflare.com/client/v4" + path, {
+      method: options.method || "GET",
+      headers,
+      body: options.body instanceof FormData ? options.body : options.body ? JSON.stringify(options.body) : undefined,
+      signal: AbortSignal.timeout(25000)
+    });
+    const raw = await response.text();
+    let data = {};
+    try { data = raw ? JSON.parse(raw) : {}; } catch {}
+    if (!response.ok || data.success === false) {
+      const reason = String(data.errors?.[0]?.message || raw || "Cloudflare API request failed").slice(0, 350);
+      throw new Error("CLOUDFLARE_API_" + response.status + ": " + reason);
+    }
+    return { data, raw, contentType: response.headers.get("Content-Type") || "" };
+  }
+
+  async cloudflareListWorkers() {
+    const config = await this.ctx.storage.get("cloudflare:config");
+    if (!config?.accountId) throw new Error("CLOUDFLARE_NOT_CONNECTED");
+    const response = await this.cloudflareApi("/accounts/" + config.accountId + "/workers/scripts?per_page=100&page=1");
+    return (response.data.result || []).map(item => ({
+      name: String(item.id || item.name || ""),
+      createdAt: item.created_on || null,
+      modifiedAt: item.modified_on || null,
+      usageModel: item.usage_model || null
+    }));
+  }
+
+  async cloudflareReadWorker(scriptName) {
+    const config = await this.ctx.storage.get("cloudflare:config");
+    if (!config?.accountId) throw new Error("CLOUDFLARE_NOT_CONNECTED");
+    const name = String(scriptName || "").trim();
+    if (!/^[a-z0-9][a-z0-9_-]{1,62}$/i.test(name)) throw new Error("CLOUDFLARE_SCRIPT_NAME_INVALID");
+    const base = "/accounts/" + config.accountId + "/workers/scripts/" + encodeURIComponent(name);
+    const [settingsResponse, contentResponse, deploymentResponse] = await Promise.all([
+      this.cloudflareApi(base + "/settings"),
+      this.cloudflareApi(base + "/content/v2"),
+      this.cloudflareApi(base + "/deployments")
+    ]);
+    const bindings = (settingsResponse.data.result?.bindings || []).map(binding => ({
+      type: binding.type,
+      name: binding.name,
+      script_name: binding.script_name || null,
+      class_name: binding.class_name || null
+    }));
+    const boundary = (contentResponse.contentType.match(/boundary="?([^";]+)"?/i) || [])[1];
+    const modules = [];
+    if (boundary) {
+      for (const part of contentResponse.raw.split("--" + boundary)) {
+        const disposition = part.match(/Content-Disposition:\\s*form-data;\\s*name="([^"]+)"(?:;\\s*filename="([^"]+)")?/i);
+        if (!disposition || !disposition[2] || disposition[2] === "metadata") continue;
+        const split = part.indexOf("\\r\\n\\r\\n");
+        if (split < 0) continue;
+        const code = part.slice(split + 4).replace(/\\r\\n--?\\s*$/, "").replace(/\\r\\n$/, "");
+        modules.push({ filename: disposition[2], chars: code.length, code: code.slice(0, 18000) });
+      }
+    }
+    return {
+      name,
+      compatibilityDate: settingsResponse.data.result?.compatibility_date || null,
+      compatibilityFlags: settingsResponse.data.result?.compatibility_flags || [],
+      bindings,
+      modules,
+      deployments: (deploymentResponse.data.result?.deployments || []).slice(0, 5).map(deployment => ({
+        id: deployment.id,
+        createdAt: deployment.created_on,
+        versions: (deployment.versions || []).map(version => ({ versionId: version.version_id, percentage: version.percentage }))
+      }))
+    };
+  }
+
+  async cloudflareListD1() {
+    const config = await this.ctx.storage.get("cloudflare:config");
+    if (!config?.accountId) throw new Error("CLOUDFLARE_NOT_CONNECTED");
+    const response = await this.cloudflareApi("/accounts/" + config.accountId + "/d1/database");
+    return (response.data.result || []).map(item => ({ id: item.uuid || item.id, name: item.name, createdAt: item.created_at || null }));
+  }
+
+  async cloudflareListKv() {
+    const config = await this.ctx.storage.get("cloudflare:config");
+    if (!config?.accountId) throw new Error("CLOUDFLARE_NOT_CONNECTED");
+    const response = await this.cloudflareApi("/accounts/" + config.accountId + "/storage/kv/namespaces?per_page=100");
+    return (response.data.result || []).map(item => ({ id: item.id, title: item.title }));
+  }
+
+  async cloudflareProposeWorker(task, agentId, args) {
+    if (agentId !== "developer" || !isDevelopmentMode(task.mode)) throw new Error("CLOUDFLARE_PROPOSAL_NOT_ALLOWED");
+    const scriptName = String(args.scriptName || "").trim().toLowerCase();
+    const code = String(args.code || "");
+    if (!/^ledgerg-preview-[a-z0-9][a-z0-9-]{1,42}$/.test(scriptName)) throw new Error("CLOUDFLARE_PREVIEW_NAME_REQUIRED");
+    if (!code.trim() || code.length > 120000) throw new Error("CLOUDFLARE_PREVIEW_CODE_SIZE_INVALID");
+    const existing = (await this.cloudflareListWorkers()).some(item => item.name === scriptName);
+    if (existing) throw new Error("CLOUDFLARE_PREVIEW_ALREADY_EXISTS");
+    const idValue = id();
+    const action = {
+      id: idValue,
+      type: "worker.create_preview",
+      taskId: task.id,
+      scriptName,
+      summary: String(args.summary || "New isolated Cloudflare preview Worker").slice(0, 240),
+      code,
+      status: "pending",
+      createdByAgent: agentId,
+      createdAt: now()
+    };
+    await this.ctx.storage.put("cf-action:" + idValue, action);
+    await this.addTaskEvent(task.id, { agent: agentId, type: "cloudflare_preview_proposed", message: "Создано предложение Cloudflare Preview Worker: " + scriptName + ". Требуется подтверждение владельца." });
+    return { id: idValue, scriptName, summary: action.summary, status: "pending_owner_approval", publicRouteCreated: false };
+  }
+
+  async listCloudflareActions() {
+    const values = await this.ctx.storage.list({ prefix: "cf-action:" });
+    return Array.from(values.values()).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).map(action => ({
+      id: action.id,
+      taskId: action.taskId,
+      scriptName: action.scriptName,
+      summary: action.summary,
+      status: action.status,
+      createdAt: action.createdAt,
+      createdByAgent: action.createdByAgent,
+      deploymentId: action.deploymentId || null,
+      error: action.error || null,
+      codePreview: String(action.code || "").slice(0, 5000)
+    }));
+  }
+
+  async decideCloudflareAction(actionId, decision, actor) {
+    const action = await this.ctx.storage.get("cf-action:" + actionId);
+    if (!action) return fail("CLOUDFLARE_ACTION_NOT_FOUND", "Предложение Cloudflare не найдено.", 404);
+    if (action.status !== "pending") return fail("CLOUDFLARE_ACTION_ALREADY_DECIDED", "Это предложение уже обработано.", 409);
+    if (decision === "rejected") {
+      action.status = "rejected";
+      action.reviewedAt = now();
+      action.reviewedBy = actor;
+      await this.ctx.storage.put("cf-action:" + action.id, action);
+      await this.addAudit({ actor, action: "cloudflare_preview_rejected", target: action.scriptName });
+      return json({ ok: true, action: await this.listCloudflareActions().then(items => items.find(item => item.id === action.id)) });
+    }
+    if (decision !== "approved") return fail("INVALID_DECISION", "Решение должно быть approved или rejected.", 422);
+    try {
+      const config = await this.ctx.storage.get("cloudflare:config");
+      if (!config?.accountId) return fail("CLOUDFLARE_NOT_CONNECTED", "Подключи Cloudflare API перед публикацией Preview Worker.", 409);
+      const scripts = await this.cloudflareListWorkers();
+      if (scripts.some(item => item.name === action.scriptName)) return fail("CLOUDFLARE_PREVIEW_ALREADY_EXISTS", "Worker с таким именем уже существует.", 409);
+      const metadata = {
+        main_module: "index.mjs",
+        compatibility_date: "2026-12-10",
+        compatibility_flags: ["nodejs_compat"]
+      };
+      const form = new FormData();
+      form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
+      form.append("index.mjs", new Blob([action.code], { type: "application/javascript+module" }), "index.mjs");
+      const response = await this.cloudflareApi("/accounts/" + config.accountId + "/workers/scripts/" + encodeURIComponent(action.scriptName), {
+        method: "PUT",
+        body: form
+      });
+      action.status = "deployed_isolated";
+      action.deploymentId = response.data.result?.id || action.scriptName;
+      action.reviewedAt = now();
+      action.reviewedBy = actor;
+      action.deployedAt = now();
+      action.code = "";
+      await this.ctx.storage.put("cf-action:" + action.id, action);
+      await this.addAudit({ actor, action: "cloudflare_preview_deployed", target: action.scriptName, details: { deploymentId: action.deploymentId } });
+      if (action.taskId) await this.addTaskEvent(action.taskId, { agent: "system", type: "cloudflare_preview_deployed", message: "Создан отдельный Cloudflare Worker " + action.scriptName + " без публичного маршрута." });
+      return json({ ok: true, action: await this.listCloudflareActions().then(items => items.find(item => item.id === action.id)) });
+    } catch (error) {
+      action.error = String(error?.message || error).slice(0, 400);
+      await this.ctx.storage.put("cf-action:" + action.id, action);
+      return fail("CLOUDFLARE_PREVIEW_DEPLOY_FAILED", action.error, 502);
+    }
+  }
+
   async mailStatus() {
     const config = await this.ctx.storage.get("mail:config");
     return config ? { connected: true, address: config.address, keyPrefix: config.keyPrefix, connectedAt: config.connectedAt, lastScannedAt: config.lastScannedAt || null } : { connected: false, address: null };
