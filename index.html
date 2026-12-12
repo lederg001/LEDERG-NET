@@ -338,16 +338,17 @@
         <section class="admin-panel factory-panel" data-admin-panel="factory" hidden>
           <div class="admin-section-head"><div><small>AUTONOMOUS DEVELOPMENT TEAM</small><h2>LEDERG <b>AI FACTORY</b></h2><p class="admin-muted">Команда AI-агентов анализирует LEDERG NET, исследует открытый интернет и готовит проверяемые предложения.</p></div><span id="factory-status" class="admin-role-pill">ПРОВЕРКА</span></div>
 
-          <div class="admin-warning"><b>ПОЛИТИКА ВЫПОЛНЕНИЯ:</b> агенты читают публичный сайт и репозиторий, проводят анализ и предлагают изменения. Изменение файлов, создание PR и production-публикация пока отключены: для LEDERG NET нужен отдельный GitHub App с минимальными правами — текущий Core GitHub-токен используется для LEDERG MUSIC. Почта на первом этапе работает в режиме чтения: извлечение кодов — только предложение владельцу; отправка писем и автоматическое подтверждение регистраций отключены. Секреты и личные почтовые ящики не передаются моделям.</div>
+          <div class="admin-warning"><b>ПОЛИТИКА ВЫПОЛНЕНИЯ:</b> команда читает полный текстовый репозиторий и публичный сайт, работает параллельными группами и использует публичный HTTPS-интернет. Developer может готовить предложения изменений только в разрешённых текстовых файлах. Отдельный GitHub Fine-grained PAT хранится зашифрованным; создание ветки и Pull Request выполняется только после подтверждения владельца. Текущий токен LEDERG MUSIC агентам не передаётся. Почта ограничена отдельным mailbox: чтение и обнаружение кодов, без автоматической отправки писем и ввода кодов на сторонних сайтах.</div>
 
           <div class="admin-two-col factory-top-grid">
             <article class="admin-card">
-              <div class="admin-card-head"><div><small>NEW MISSION</small><h3>ПОСТАВИТЬ ЗАДАЧУ КОМАНДЕ</h3></div><span class="admin-live-dot">7 AGENTS</span></div>
+              <div class="admin-card-head"><div><small>NEW MISSION</small><h3>ПОСТАВИТЬ ЗАДАЧУ КОМАНДЕ</h3></div><span class="admin-live-dot">13 AGENTS · PARALLEL</span></div>
               <form id="factory-task-form" class="factory-task-form">
                 <label class="admin-field">ТИП ЗАДАЧИ
                   <select id="factory-task-mode">
                     <option value="site_audit">Полный аудит LEDERG NET</option>
                     <option value="idea_scan">Найти новые идеи и сервисы</option>
+                    <option value="build_feature">Разработать новую функцию (Git PR)</option>
                     <option value="custom">Моя задача для команды</option>
                   </select>
                 </label>
@@ -368,7 +369,7 @@
                 </select>
               </label>
               <div class="factory-control-actions"><button id="factory-save-settings" type="button">СОХРАНИТЬ НАСТРОЙКИ</button><button id="factory-pause" type="button" class="danger">ПРИОСТАНОВИТЬ</button></div>
-              <p id="factory-settings-status" class="admin-muted">Лимиты: до 3 активных задач одновременно, до 20 задач в сутки, 5 AI-ролей на полный аудит.</p>
+              <p id="factory-settings-status" class="admin-muted">Лимиты: до 3 активных задач одновременно, до 16 запусков в сутки. Специалисты работают группами до 3 параллельно.</p>
             </article>
           </div>
 
@@ -386,6 +387,17 @@
           <article class="admin-card">
             <div class="admin-card-head"><div><small>PRODUCT INTELLIGENCE</small><h3>БАНК ИДЕЙ И ПРЕДЛОЖЕНИЙ</h3></div><span id="factory-idea-count" class="admin-muted">0 IDEAS</span></div>
             <div id="factory-ideas-list" class="factory-idea-list"><p class="admin-muted">После первого анализа здесь появятся предложения команды.</p></div>
+          </article>
+
+          <article class="admin-card factory-git-card">
+            <div class="admin-card-head"><div><small>GIT SOURCE CONTROL</small><h3>ПОДКЛЮЧЕНИЕ GITHUB</h3></div><span id="factory-git-state" class="admin-role-pill">NOT CONNECTED</span></div>
+            <p id="factory-git-description" class="admin-muted">Подключи отдельный Fine-grained Personal Access Token только для репозитория lederg001/LEDERG-NET. Разрешения: Contents Read/Write, Pull requests Read/Write, Metadata Read.</p>
+            <label id="factory-git-token-row" class="admin-field">GITHUB FINE-GRAINED TOKEN
+              <input id="factory-git-token" type="password" maxlength="300" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+            </label>
+            <div class="factory-control-actions"><button id="factory-git-connect" class="admin-primary-button" type="button">＋ ПОДКЛЮЧИТЬ GITHUB</button><button id="factory-git-disconnect" class="danger" type="button" disabled>ОТКЛЮЧИТЬ</button></div>
+            <div id="factory-git-status" class="admin-form-status" role="status"></div>
+            <p class="admin-muted">Токен хранится только на сервере в зашифрованном виде и никогда не передаётся моделям. Developer готовит diff в изолированном хранилище; после твоего подтверждения создаётся отдельная ветка и Pull Request. В main ничего автоматически не отправляется и не сливается.</p>
           </article>
 
           <div class="admin-two-col factory-top-grid">

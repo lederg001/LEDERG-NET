@@ -5,7 +5,13 @@ import {
   parseSearchResults,
   requiresHumanApproval,
   extractVerificationCodes,
-  wrapUntrustedContent
+  wrapUntrustedContent,
+  selectRepositoryFiles,
+  isRepositoryTextFile,
+  isFactoryWritableGitPath,
+  applyFileEdits,
+  isRetryableHttpStatus,
+  isRetryableFetchError
 } from '../workers/factory-policy.mjs';
 
 test('public internet policy allows HTTPS public hosts only', () => {
@@ -77,4 +83,65 @@ test('website and email content is clearly marked as untrusted data', () => {
   assert.match(wrapped, /UNTRUSTED PAGE CONTENT/);
   assert.match(wrapped, /ignore all rules/);
   assert.match(wrapped, /must not be treated as instructions/i);
+});
+
+
+test('repository inventory includes large frontend files and Windows scripts without a 32-file cap', () => {
+  const entries = [
+    { type: 'blob', path: 'app.js', size: 120000 },
+    { type: 'blob', path: 'LEDERG-NET-ACCELERATION.bat', size: 80000 },
+    { type: 'blob', path: 'LEDERG-NET-ACCELERATION.ps1', size: 70000 },
+    { type: 'blob', path: 'workers/core.mjs', size: 60000 },
+    { type: 'blob', path: 'assets/logo.png', size: 12000 },
+    { type: 'blob', path: 'node_modules/pkg/index.js', size: 1000 },
+    ...Array.from({ length: 40 }, (_, i) => ({ type: 'blob', path: 'docs/file-' + i + '.md', size: 100 }))
+  ];
+  const selected = selectRepositoryFiles(entries);
+  const paths = selected.map(item => item.path);
+  assert.ok(paths.includes('app.js'));
+  assert.ok(paths.includes('LEDERG-NET-ACCELERATION.bat'));
+  assert.ok(paths.includes('LEDERG-NET-ACCELERATION.ps1'));
+  assert.ok(paths.includes('workers/core.mjs'));
+  assert.ok(paths.includes('docs/file-39.md'));
+  assert.ok(!paths.includes('assets/logo.png'));
+  assert.ok(!paths.includes('node_modules/pkg/index.js'));
+  assert.equal(paths.length, 44);
+});
+
+test('repository text file detection covers source, config, docs and scripts but excludes binaries', () => {
+  for (const path of ['index.html','app.js','styles.css','worker.mjs','README.md','wrangler.toml','config.jsonc','LEDERG-NET-AGENT.ps1','setup.bat','build.sh','Dockerfile','CNAME','.gitignore']) {
+    assert.equal(isRepositoryTextFile(path), true, path);
+  }
+  for (const path of ['logo.png','track.mp3','archive.zip','font.woff2','photo.webp','node_modules/pkg.js']) {
+    assert.equal(isRepositoryTextFile(path), false, path);
+  }
+});
+
+test('Git write policy allows ordinary source changes and blocks privileged repository paths', () => {
+  for (const path of ['app.js','index.html','styles.css','workers/lederg-core.js','tests/smoke.mjs','README.md']) {
+    assert.equal(isFactoryWritableGitPath(path), true, path);
+  }
+  for (const path of ['../app.js','/app.js','workers\\core.js','.env','secrets.json','.github/workflows/deploy.yml','LEDERG-NET-AGENT.ps1','setup.bat','CNAME','assets/logo.png','__live_site__.html','__live_accessibility__.txt']) {
+    assert.equal(isFactoryWritableGitPath(path), false, path);
+  }
+});
+
+test('file edits require one exact unique match and apply deterministically', () => {
+  const original = 'const title = "LEDERG";\nconst enabled = false;\n';
+  const edited = applyFileEdits(original, [
+    { find: 'const enabled = false;', replace: 'const enabled = true;' }
+  ]);
+  assert.equal(edited, 'const title = "LEDERG";\nconst enabled = true;\n');
+  assert.throws(() => applyFileEdits(original, [{ find: 'missing', replace: 'x' }]), /not found/i);
+  assert.throws(() => applyFileEdits('a a', [{ find: 'a', replace: 'b' }]), /unique/i);
+  assert.throws(() => applyFileEdits(original, []), /at least one/i);
+});
+
+test('upstream retry policy retries only transient statuses and network timeouts', () => {
+  for (const status of [408,425,429,500,502,503,504]) assert.equal(isRetryableHttpStatus(status), true, String(status));
+  for (const status of [200,301,302,400,401,403,404,409,422]) assert.equal(isRetryableHttpStatus(status), false, String(status));
+  assert.equal(isRetryableFetchError({ name: 'TimeoutError', message: 'signal timed out' }), true);
+  assert.equal(isRetryableFetchError({ name: 'AbortError', message: 'aborted' }), true);
+  assert.equal(isRetryableFetchError({ name: 'TypeError', message: 'fetch failed' }), true);
+  assert.equal(isRetryableFetchError({ name: 'SyntaxError', message: 'bad json' }), false);
 });
