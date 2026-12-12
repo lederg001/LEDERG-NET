@@ -395,3 +395,11 @@ body.panzer-mode .neiro-form button{background:linear-gradient(120deg,#33333b,#6
  .neiro-header>div:first-child b{font-size:14px}
  .neiro-messages{padding:10px}
 }
+
+
+/* PANZER additions — comparison metrics and passive site intelligence */
+.panzer-pagespeed-scores>div{text-align:center;background:linear-gradient(145deg,#17171d,#09090c)}
+.panzer-pagespeed-scores b{font-size:clamp(17px,2.4vw,25px);font-variant-numeric:tabular-nums;letter-spacing:-.04em}
+.panzer-pagespeed-subtitle{margin:13px 0 8px;color:#b8b8c2;font-size:9px;font-weight:950;letter-spacing:.14em}
+.panzer-card .panzer-tool-note{line-height:1.55}
+body.panzer-mode .panzer-pagespeed-scores>div{background:linear-gradient(145deg,#17171c,#08080a)}
