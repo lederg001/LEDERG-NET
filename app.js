@@ -958,9 +958,9 @@
     const prompt=$('factory-task-prompt').value.trim();
     const autonomous=['autonomous_build','autonomous_maintenance'].includes(mode);
     if((mode==='custom'||autonomous)&&!prompt){adminSetStatus('factory-task-status','Для этой задачи обязательно опиши требуемый результат.','error');return;}
-    const projectPath=$('factory-project-path').value.trim().replace(/\\/g,'/').replace(/^\\/+|\\/+$/g,'');
+    const projectPath=$('factory-project-path').value.trim().replace(/\\/g,'/').replace(/^\/+|\/+$/g,'');
     if(autonomous&&!projectPath){adminSetStatus('factory-task-status','Укажи папку проекта.','error');return;}
-    if(mode==='autonomous_build'&&!/^services\\/[a-z0-9][a-z0-9._-]{1,48}$/i.test(projectPath)){adminSetStatus('factory-task-status','Для нового сервиса используй папку services/название-сервиса.','error');return;}
+    if(mode==='autonomous_build'&&!/^services\/[a-z0-9][a-z0-9._-]{1,48}$/i.test(projectPath)){adminSetStatus('factory-task-status','Для нового сервиса используй папку services/название-сервиса.','error');return;}
     button.disabled=true;
     adminSetStatus('factory-task-status',autonomous?'Ставим длительную задачу в Cloudflare Durable Queue…':'Ставим задачу в очередь…');
     try{
