@@ -591,6 +591,21 @@ async function callAgentTool(control, task, agentId, toolName, args) {
     if ((await control.getSettings()).internetEnabled === false) return { disabled: true, reason: "Internet disabled by owner" };
     return await openPublicPage(args.url);
   }
+  if (toolName === "cloudflare_list_workers") {
+    return { account: (await control.cloudflareStatus()).accountId, workers: await control.cloudflareListWorkers() };
+  }
+  if (toolName === "cloudflare_read_worker") {
+    return await control.cloudflareReadWorker(args.scriptName);
+  }
+  if (toolName === "cloudflare_list_d1") {
+    return { databases: await control.cloudflareListD1() };
+  }
+  if (toolName === "cloudflare_list_kv") {
+    return { namespaces: await control.cloudflareListKv() };
+  }
+  if (toolName === "cloudflare_propose_worker") {
+    return await control.cloudflareProposeWorker(task, agentId, args);
+  }
   if (toolName === "git_propose_patch") {
     if (agentId !== "developer" || !isDevelopmentMode(task.mode)) throw new Error("GIT_PATCH_TOOL_NOT_ALLOWED");
     const path = String(args.path || "").trim();
@@ -824,6 +839,27 @@ export class FactoryControl extends DurableObject {
       } catch (error) {
         return fail("GIT_PUBLISH_FAILED", String(error?.message || error).slice(0, 500), 502);
       }
+    }
+    if (path === "cloudflare/status" && request.method === "GET") return json({ ok: true, cloudflare: await this.cloudflareStatus() });
+    if (path === "cloudflare/connect" && request.method === "POST") {
+      if (role !== "owner") return fail("OWNER_REQUIRED", "Подключить Cloudflare API может только владелец.", 403);
+      return this.connectCloudflare(request, actor);
+    }
+    if (path === "cloudflare/disconnect" && request.method === "POST") {
+      if (role !== "owner") return fail("OWNER_REQUIRED", "Отключить Cloudflare API может только владелец.", 403);
+      await this.ctx.storage.delete("cloudflare:config");
+      await this.addAudit({ actor, action: "cloudflare_disconnected", target: "Cloudflare API" });
+      return json({ ok: true, cloudflare: await this.cloudflareStatus() });
+    }
+    if (path === "cloudflare/actions" && request.method === "GET") {
+      if (role !== "owner") return fail("OWNER_REQUIRED", "Просматривать предложения Cloudflare может только владелец.", 403);
+      return json({ ok: true, actions: await this.listCloudflareActions() });
+    }
+    const cloudflareDecision = path.match(/^cloudflare\\/actions\\/([a-f0-9-]+)\\/decision$/i);
+    if (cloudflareDecision && request.method === "POST") {
+      if (role !== "owner") return fail("OWNER_REQUIRED", "Публиковать Preview Workers может только владелец.", 403);
+      const body = await readJson(request);
+      return this.decideCloudflareAction(cloudflareDecision[1], String(body.decision || ""), actor);
     }
     if (path === "git/status" && request.method === "GET") return json({ ok: true, git: await this.gitStatus() });
     if (path === "git/connect" && request.method === "POST") {
