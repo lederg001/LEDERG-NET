@@ -1724,17 +1724,17 @@ export class FactoryControl extends DurableObject {
       return json({ ok: true, action: await this.listCloudflareActions().then(items => items.find(item => item.id === action.id)) });
     }
     if (decision !== "approved") return fail("INVALID_DECISION", "Решение должно быть approved или rejected.", 422);
-    try {
-      const config = await this.ctx.storage.get("cloudflare:config");
-      if (!config?.accountId) return fail("CLOUDFLARE_NOT_CONNECTED", "Подключи Cloudflare API перед публикацией Preview Worker.", 409);
-      const scripts = await this.cloudflareListWorkers();
-      if (scripts.some(item => item.name === action.scriptName)) return fail("CLOUDFLARE_PREVIEW_ALREADY_EXISTS", "Worker с таким именем уже существует.", 409);
+
     let previewCreated = false;
+    let accountId = "";
     try {
       const config = await this.ctx.storage.get("cloudflare:config");
       if (!config?.accountId) return fail("CLOUDFLARE_NOT_CONNECTED", "Подключи Cloudflare API перед публикацией Preview Worker.", 409);
+      accountId = config.accountId;
       const scripts = await this.cloudflareListWorkers();
       if (scripts.some(item => item.name === action.scriptName)) return fail("CLOUDFLARE_PREVIEW_ALREADY_EXISTS", "Worker с таким именем уже существует.", 409);
+
+      const scriptPath = "/accounts/" + accountId + "/workers/scripts/" + encodeURIComponent(action.scriptName);
       const metadata = {
         main_module: "index.mjs",
         compatibility_date: "2026-12-10",
@@ -1743,14 +1743,11 @@ export class FactoryControl extends DurableObject {
       const form = new FormData();
       form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
       form.append("index.mjs", new Blob([action.code], { type: "application/javascript+module" }), "index.mjs");
-      const scriptPath = "/accounts/" + config.accountId + "/workers/scripts/" + encodeURIComponent(action.scriptName);
-      const response = await this.cloudflareApi(scriptPath, {
-        method: "PUT",
-        body: form
-      });
+      const response = await this.cloudflareApi(scriptPath, { method: "PUT", body: form });
       previewCreated = true;
+
       // The upload endpoint accepts module metadata, not workers_dev settings.
-      // Disable the subdomain explicitly and verify that it is no longer public.
+      // Explicitly disable the workers.dev route and preview URLs, then verify.
       await this.cloudflareApi(scriptPath + "/subdomain", {
         method: "POST",
         body: { enabled: false, previews_enabled: false }
@@ -1759,6 +1756,7 @@ export class FactoryControl extends DurableObject {
       if (subdomain.data.result?.enabled !== false || subdomain.data.result?.previews_enabled === true) {
         throw new Error("CLOUDFLARE_PREVIEW_PUBLIC_ROUTE_NOT_DISABLED");
       }
+
       action.status = "deployed_isolated";
       action.deploymentId = response.data.result?.id || action.scriptName;
       action.publicRouteDisabled = true;
@@ -1772,12 +1770,11 @@ export class FactoryControl extends DurableObject {
       return json({ ok: true, action: await this.listCloudflareActions().then(items => items.find(item => item.id === action.id)) });
     } catch (error) {
       action.error = String(error?.message || error).slice(0, 400);
-      if (previewCreated) {
+      if (previewCreated && accountId) {
         try {
-          const config = await this.ctx.storage.get("cloudflare:config");
-          await this.cloudflareApi("/accounts/" + config.accountId + "/workers/scripts/" + encodeURIComponent(action.scriptName), { method: "DELETE" });
-          action.status = "deleted_after_isolation_failure";
-          action.error += " · Preview удалён, так как Cloudflare не подтвердил отключение публичного маршрута.";
+          await this.cloudflareApi("/accounts/" + accountId + "/workers/scripts/" + encodeURIComponent(action.scriptName), { method: "DELETE" });
+          action.status = "pending";
+          action.error += " · Созданный Preview удалён: Cloudflare не подтвердил отключение публичного маршрута. Можно повторить после исправления прав.";
         } catch (cleanupError) {
           action.status = "isolation_cleanup_required";
           action.error += " · Не удалось удалить Preview автоматически: " + String(cleanupError?.message || cleanupError).slice(0, 160);
