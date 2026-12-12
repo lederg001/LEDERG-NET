@@ -89,7 +89,7 @@ test('AI FACTORY supports replacing a GitHub PAT and accepts fine-grained or cla
   assert.match(html, /maxlength="4096"/);
   assert.match(html, /github_pat_… или ghp_…/);
   assert.match(app, /factoryGitConnected/);
-  assert.doesNotMatch(app, /factory-git-token-row'\\)\\.hidden=connected/);
+  assert.ok(!app.includes("$('factory-git-token-row').hidden=connected"));
   assert.match(app, /ЗАМЕНИТЬ GITHUB ТОКЕН/);
   assert.match(factoryWorker, /github_pat_\\[A-Za-z0-9_\\]\\+/);
   assert.match(factoryWorker, /ghp_\\[A-Za-z0-9\\]\\+/);
