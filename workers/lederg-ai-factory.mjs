@@ -10,6 +10,7 @@ import {
   applyFileEdits,
   isRetryableHttpStatus,
   isRetryableFetchError,
+  isPathWithinProject,
   normalizeWorkersAiContent,
   normalizeWorkersAiMessages
 } from "./factory-policy.mjs";
@@ -189,7 +190,8 @@ const AGENT_TOOL_SCHEMAS = [
   { type: "function", function: { name: "repo_search", description: "Search the full text repository for a literal string and return matching file paths with nearby lines.", parameters: { type: "object", properties: { query: { type: "string" }, maxMatches: { type: "integer" } }, required: ["query"], additionalProperties: false } } },
   { type: "function", function: { name: "web_search", description: "Search the public internet for current technical documentation and solutions. Returns public HTTPS sources and short excerpts.", parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"], additionalProperties: false } } },
   { type: "function", function: { name: "web_open", description: "Read one public HTTPS page discovered through web_search. Private, local and non-HTTPS targets are blocked.", parameters: { type: "object", properties: { url: { type: "string" } }, required: ["url"], additionalProperties: false } } },
-  { type: "function", function: { name: "git_propose_patch", description: "Developer role only, build_feature mode only. Propose exact unique find/replace edits to a repository source file. This stages a reviewable draft; it does not write to GitHub.", parameters: { type: "object", properties: { path: { type: "string" }, summary: { type: "string" }, edits: { type: "array", items: { type: "object", properties: { find: { type: "string" }, replace: { type: "string" } }, required: ["find", "replace"], additionalProperties: false } } }, required: ["path", "summary", "edits"], additionalProperties: false } } }
+  { type: "function", function: { name: "git_propose_patch", description: "Developer role only, build_feature mode only. Propose exact unique find/replace edits to a repository source file. This stages a reviewable draft; it does not write to GitHub.", parameters: { type: "object", properties: { path: { type: "string" }, summary: { type: "string" }, edits: { type: "array", items: { type: "object", properties: { find: { type: "string" }, replace: { type: "string" } }, required: ["find", "replace"], additionalProperties: false } } }, required: ["path", "summary", "edits"], additionalProperties: false } } },
+  { type: "function", function: { name: "git_create_file", description: "Developer only. Create a new text source file inside the selected project folder. Creates a reviewable Git change only; does not publish to GitHub.", parameters: { type: "object", properties: { path: { type: "string" }, summary: { type: "string" }, content: { type: "string" } }, required: ["path", "summary", "content"], additionalProperties: false } } }
 ];
 
 function agentRolePrompt(agentId) {
@@ -204,7 +206,7 @@ function agentRolePrompt(agentId) {
     researcher: "ROLE: WEB RESEARCHER. Use web_search and web_open for official, current documentation or reliable technical sources. Return URLs, publication/update dates if available, and distinguish verified facts from hypotheses.",
     devops: "ROLE: DEVOPS & CI ENGINEER. Inspect .github/workflows/deploy-pages.yml, scripts and README. Review build validation, branch protection assumptions, deployment rollback, artifact integrity and runtime observability.",
     infra: "ROLE: DATA & INFRA ENGINEER. Inspect Worker bindings, Cloudflare config as visible in source, Durable Object patterns, state growth, storage, concurrency, quotas and network egress. Never assume account resources not present in the supplied repository.",
-    developer: "ROLE: SOFTWARE DEVELOPER. You may create staged code proposals using git_propose_patch, but only in build_feature mode. First inspect the relevant files and related tests. Propose a small coherent patch and required tests. Never claim a change was committed or deployed.",
+    developer: "ROLE: SOFTWARE DEVELOPER. In development modes you can create or edit text source files using git_create_file and git_propose_patch. Work only inside the projectPath supplied by the owner. First inspect the existing service and related tests. Make small, testable changes, run the available checks through repository evidence, and record exact paths. Changes remain in a private task workspace until the owner publishes a Git Pull Request. Never claim a change was committed or deployed.",
     lead: "ROLE: TEAM LEADER. Read the other agents' findings. Resolve contradictions, remove duplicate recommendations, rank top issues and ideas, and produce a practical roadmap. Separate verified repository evidence from assumptions. Include an executive summary and next 5 actions."
   };
   return roles[agentId] || "Analyze your assigned area carefully and cite exact repository paths.";
@@ -482,9 +484,13 @@ async function openPublicPage(url) {
   return { url: page.url, contentType: page.contentType, excerpt: wrapUntrustedContent("PUBLIC WEB PAGE", text) };
 }
 
+function isDevelopmentMode(mode) {
+  return ["build_feature", "autonomous_build", "autonomous_maintenance"].includes(String(mode || ""));
+}
+
 function toolSchemasForAgent(agentId, taskMode) {
-  if (agentId === "developer" && taskMode === "build_feature") return AGENT_TOOL_SCHEMAS;
-  return AGENT_TOOL_SCHEMAS.filter(item => item.function.name !== "git_propose_patch");
+  if (agentId === "developer" && isDevelopmentMode(taskMode)) return AGENT_TOOL_SCHEMAS;
+  return AGENT_TOOL_SCHEMAS.filter(item => !["git_propose_patch", "git_create_file"].includes(item.function.name));
 }
 
 function agentSystemPrompt(agentId) {
@@ -604,9 +610,14 @@ async function runAgent(control, task, settings, agentId) {
       mode: task.mode,
       repo: "LEDERG NET",
       branch: "main",
+      projectName: task.projectName || null,
+      projectPath: task.projectPath || null,
+      cycle: Number(task.cycleIndex || 0) + 1,
+      maxCycles: Number(task.maxCycles || 1),
+      deadlineAt: task.deadlineAt || null,
       loadedFiles: manifest,
-      previousFindings: agentId === "lead" ? previous.map(item => ({ agent: item.agent, output: item.output })) : [],
-      rules: "Цитируй точные пути и номера строк из repo_read_file. Сначала repo_list_files, затем прочитай ключевые файлы. Используй web_search только при необходимости."
+      previousFindings: previous.map(item => ({ agent: item.agent, output: item.output })),
+      rules: "Цитируй точные пути и номера строк из repo_read_file. Сначала repo_list_files, затем прочитай ключевые файлы. При разработке сохраняй все новые файлы в projectPath, используй repo_read_file для проверки своего workspace после изменений. Используй web_search только при необходимости."
     };
     const messages = [
       { role: "system", content: agentSystemPrompt(agentId) },
