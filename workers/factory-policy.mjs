@@ -119,7 +119,7 @@ export function extractVerificationCodes(email = {}) {
   const output = [];
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index];
-    if (!marker.test(line)) continue;
+    if (!marker.test(line) && !(subjectIsVerification && index < 3)) continue;
     const context = line + ((/[:=]\s*$/.test(line.trim()) && lines[index + 1]) ? " " + lines[index + 1] : "");
     const candidates = context.match(/\b(?:\d{4,8}|[A-Z0-9]{5,10})\b/gi) || [];
     for (const candidate of candidates) {
