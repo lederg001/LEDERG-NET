@@ -806,6 +806,234 @@ export class FactoryControl extends DurableObject {
     const all = await this.ctx.storage.list({ prefix: "task:" });
     return Array.from(all.values()).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, Math.max(1, Math.min(50, limit)));
   }
+  async addTaskEvent(taskId, event) {
+    const key = "task-event:" + taskId + ":" + String(Date.now()).padStart(13, "0") + ":" + id();
+    await this.ctx.storage.put(key, { ...event, at: event.at || now() });
+  }
+
+  async listTaskEvents(taskId) {
+    const values = await this.ctx.storage.list({ prefix: "task-event:" + taskId + ":" });
+    return Array.from(values.values()).sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-160);
+  }
+
+  async listTaskResults(taskId) {
+    const results = [];
+    for (const agent of AGENTS) {
+      const result = await this.ctx.storage.get("agent-result:" + taskId + ":" + agent.id);
+      if (result) results.push(result);
+    }
+    return results;
+  }
+
+  async getAgentStates(taskId) {
+    const values = [];
+    for (const agent of AGENTS) {
+      const state = await this.ctx.storage.get("agent-state:" + taskId + ":" + agent.id);
+      values.push(state || {
+        id: agent.id,
+        status: agent.id === "scanner" ? "queued" : "waiting",
+        progress: 0,
+        currentAction: "Ожидает запуска"
+      });
+    }
+    return values;
+  }
+
+  async getTaskView(task) {
+    const meta = await repositoryManifest(this.ctx.storage, task.id);
+    return {
+      ...task,
+      events: [...(Array.isArray(task.events) ? task.events : []), ...(await this.listTaskEvents(task.id))]
+        .sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-160),
+      results: await this.listTaskResults(task.id),
+      agentStates: await this.getAgentStates(task.id),
+      changes: await this.listTaskChanges(task.id),
+      snapshot: meta ? {
+        files: meta.files.length,
+        loadedFiles: meta.loadedCount,
+        failedFiles: meta.failedCount,
+        chars: meta.totalBytes,
+        complete: meta.complete,
+        screenshotSaved: Boolean(meta.screenshotSaved),
+        capturedAt: meta.completedAt || meta.initializedAt
+      } : task.snapshot || null
+    };
+  }
+
+  async listTaskChanges(taskId) {
+    const values = await this.ctx.storage.list({ prefix: "change:" + taskId + ":" });
+    return Array.from(values.values()).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).map(change => ({
+      id: change.id,
+      taskId: change.taskId,
+      path: change.path,
+      summary: change.summary,
+      baseSha: change.baseSha,
+      status: change.status,
+      createdByAgent: change.createdByAgent,
+      createdAt: change.createdAt,
+      preview: String(change.content || "").slice(0, 2600),
+      pullRequestUrl: change.pullRequestUrl || null
+    }));
+  }
+
+  async gitRequest(token, path, options = {}) {
+    const init = {
+      method: options.method || "GET",
+      redirect: "manual",
+      signal: AbortSignal.timeout(18000),
+      headers: {
+        "Authorization": "Bearer " + token,
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "LEDERG-AI-FACTORY"
+      }
+    };
+    if (options.body !== undefined) {
+      init.headers["Content-Type"] = "application/json";
+      init.body = JSON.stringify(options.body);
+    }
+    const response = await fetch("https://api.github.com" + path, init);
+    const raw = await response.text();
+    let data = {};
+    try { data = raw ? JSON.parse(raw) : {}; } catch {}
+    if (!response.ok) {
+      throw new Error("GITHUB_API_" + response.status + ": " + String(data.message || raw || "request failed").slice(0, 260));
+    }
+    return data;
+  }
+
+  async gitStatus() {
+    const config = await this.ctx.storage.get("git:config");
+    return config ? {
+      connected: true,
+      repo: "lederg001/LEDERG-NET",
+      login: config.login,
+      connectedAt: config.connectedAt,
+      permissions: ["contents:write", "pull_requests:write"],
+      tokenStoredEncrypted: true
+    } : {
+      connected: false,
+      repo: "lederg001/LEDERG-NET",
+      requiredTokenType: "GitHub Fine-grained PAT",
+      requiredPermissions: ["Contents: Read and write", "Pull requests: Read and write", "Metadata: Read-only"]
+    };
+  }
+
+  async connectGit(request, actor) {
+    const body = await readJson(request);
+    const token = String(body.token || "").trim();
+    if (token.length < 30 || token.length > 300 || !/^(github_pat_|ghp_)/.test(token)) {
+      return fail("GITHUB_TOKEN_FORMAT", "Вставь GitHub Fine-grained PAT (рекомендуется github_pat_).");
+    }
+    if (!this.env.FACTORY_VAULT_KEY) return fail("GIT_VAULT_NOT_CONFIGURED", "Не настроен защищённый сейф интеграций.", 503);
+    try {
+      const user = await this.gitRequest(token, "/user");
+      const repository = await this.gitRequest(token, "/repos/lederg001/LEDERG-NET");
+      if (repository.full_name?.toLowerCase() !== "lederg001/lederg-net" || repository.permissions?.push !== true) {
+        return fail("GITHUB_REPOSITORY_PERMISSION", "Токен должен иметь Contents: Read and write для lederg001/LEDERG-NET.", 403);
+      }
+      const encrypted = await encryptValue(this.env.FACTORY_VAULT_KEY, token);
+      await this.ctx.storage.put("git:config", {
+        encrypted,
+        login: String(user.login || "").slice(0, 80),
+        repoId: String(repository.id || ""),
+        connectedAt: now(),
+        connectedBy: actor
+      });
+      await this.addAudit({ actor, action: "git_connected", target: "lederg001/LEDERG-NET" });
+      return json({ ok: true, git: await this.gitStatus(), message: "GitHub подключён. Токен зашифрован и недоступен моделям." }, 201);
+    } catch (error) {
+      return fail("GITHUB_CONNECTION_FAILED", String(error?.message || error).slice(0, 350), 502);
+    }
+  }
+
+  async getGitToken() {
+    const config = await this.ctx.storage.get("git:config");
+    if (!config?.encrypted || !this.env.FACTORY_VAULT_KEY) throw new Error("GITHUB_NOT_CONNECTED");
+    return decryptValue(this.env.FACTORY_VAULT_KEY, config.encrypted);
+  }
+
+  async publishTaskChanges(taskId, actor) {
+    const existing = await this.ctx.storage.get("git:publication:" + taskId);
+    if (existing?.url) return existing;
+    const task = await this.ctx.storage.get("task:" + taskId);
+    if (!task) throw new Error("TASK_NOT_FOUND");
+    if (!["completed", "completed_with_warnings"].includes(task.status)) {
+      throw new Error("TASK_MUST_BE_COMPLETED_BEFORE_PUBLISHING");
+    }
+    const all = await this.ctx.storage.list({ prefix: "change:" + taskId + ":" });
+    const changes = Array.from(all.values()).filter(change => change.status === "proposed");
+    if (!changes.length) throw new Error("NO_PROPOSED_GIT_CHANGES");
+    if (changes.length > 8) throw new Error("PULL_REQUEST_FILE_LIMIT_EXCEEDED");
+    const token = await this.getGitToken();
+    const mainRef = await this.gitRequest(token, "/repos/lederg001/LEDERG-NET/git/ref/heads/main");
+    const baseSha = mainRef.object?.sha;
+    if (!baseSha) throw new Error("GITHUB_MAIN_REF_UNAVAILABLE");
+    for (const change of changes) {
+      const path = change.path.split("/").map(encodeURIComponent).join("/");
+      const current = await this.gitRequest(token, "/repos/lederg001/LEDERG-NET/contents/" + path + "?ref=main");
+      if (String(current.sha || "") !== String(change.baseSha || "")) {
+        throw new Error("GIT_BASE_CHANGED: " + change.path + " — файл изменился после анализа, запусти свежую задачу.");
+      }
+    }
+    const branch = "ai-factory/" + taskId.slice(0, 8) + "-" + Date.now();
+    await this.gitRequest(token, "/repos/lederg001/LEDERG-NET/git/refs", {
+      method: "POST",
+      body: { ref: "refs/heads/" + branch, sha: baseSha }
+    });
+    for (const change of changes) {
+      const path = change.path.split("/").map(encodeURIComponent).join("/");
+      const current = await this.gitRequest(token, "/repos/lederg001/LEDERG-NET/contents/" + path + "?ref=" + encodeURIComponent(branch));
+      const bytes = new TextEncoder().encode(String(change.content || ""));
+      const content = bytesToBase64(bytes);
+      await this.gitRequest(token, "/repos/lederg001/LEDERG-NET/contents/" + path, {
+        method: "PUT",
+        body: {
+          message: "LEDERG AI FACTORY: " + String(change.summary || change.path).slice(0, 100),
+          content,
+          sha: current.sha,
+          branch
+        }
+      });
+    }
+    const pull = await this.gitRequest(token, "/repos/lederg001/LEDERG-NET/pulls", {
+      method: "POST",
+      body: {
+        title: "LEDERG AI FACTORY: " + String(task.prompt || "source updates").slice(0, 100),
+        head: branch,
+        base: "main",
+        body: [
+          "## Changes proposed by LEDERG AI FACTORY",
+          "",
+          "Task: " + task.id,
+          "",
+          ...changes.map(change => "- " + change.path + " — " + change.summary),
+          "",
+          "Automated review draft. Please inspect CI and diffs before merge."
+        ].join("\n")
+      }
+    });
+    const publication = {
+      taskId,
+      branch,
+      url: pull.html_url,
+      number: pull.number,
+      createdAt: now(),
+      createdBy: actor,
+      files: changes.map(change => change.path)
+    };
+    await this.ctx.storage.put("git:publication:" + taskId, publication);
+    for (const change of changes) {
+      change.status = "published";
+      change.pullRequestUrl = pull.html_url;
+      change.publishedAt = now();
+      await this.ctx.storage.put("change:" + taskId + ":" + change.id, change);
+    }
+    await this.addAudit({ actor, action: "github_pull_request_created", target: pull.html_url, details: { taskId, branch, files: changes.length } });
+    await this.addTaskEvent(taskId, { agent: "system", type: "git_pull_request_created", message: "Создан Git Pull Request " + pull.html_url });
+    return publication;
+  }
+
   async listIdeas() {
     const all = await this.ctx.storage.list({ prefix: "idea:" });
     return Array.from(all.values()).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 40);
