@@ -1783,7 +1783,7 @@ export class FactoryControl extends DurableObject {
 
   async mailStatus() {
     const config = await this.ctx.storage.get("mail:config");
-    const uniqueAddress = Boolean(config?.address && /^ai-factory-[a-f0-9]{48}@ledmail\\.cc\\.cd$/i.test(config.address));
+    const uniqueAddress = Boolean(config?.address && /^ai-factory-[a-f0-9]{48}@ledmail\.cc\.cd$/i.test(config.address));
     return config ? { connected: true, address: config.address, uniqueAddress, keyPrefix: config.keyPrefix, connectedAt: config.connectedAt, lastScannedAt: config.lastScannedAt || null } : { connected: false, address: null, uniqueAddress: false };
   }
 
@@ -1791,7 +1791,7 @@ export class FactoryControl extends DurableObject {
     if (!sessionToken) return fail("SESSION_REQUIRED", "Сессия владельца не передана.", 401);
     if (!this.env.FACTORY_VAULT_KEY) return fail("MAIL_VAULT_NOT_CONFIGURED", "Не настроен защищённый сейф интеграций.", 503);
     const current = await this.ctx.storage.get("mail:config");
-    if (current?.address && /^ai-factory-[a-f0-9]{48}@ledmail\\.cc\\.cd$/i.test(current.address)) {
+    if (current?.address && /^ai-factory-[a-f0-9]{48}@ledmail\.cc\.cd$/i.test(current.address)) {
       return json({ ok: true, mail: await this.mailStatus(), alreadyConnected: true });
     }
     const headers = { "Authorization": "Bearer " + sessionToken, "Accept": "application/json", "Content-Type": "application/json", "Origin": MAIL_ORIGIN, "Referer": MAIL_ORIGIN + "/" };
