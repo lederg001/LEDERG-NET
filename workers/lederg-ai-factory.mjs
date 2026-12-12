@@ -250,17 +250,19 @@ async function loadRepositoryFile(storage, taskId, path) {
 async function initializeRepositorySnapshot(env, storage, taskId) {
   const existing = await repositoryManifest(storage, taskId);
   if (existing) return existing;
-  const tree = await safeFetchJson(REPO_API + "/git/trees/main?recursive=1", 1200000, {}, { timeoutMs: 30000, attempts: 3 });
+  const [tree, live] = await Promise.all([
+    safeFetchJson(REPO_API + "/git/trees/main?recursive=1", 1200000, {}, { timeoutMs: 30000, attempts: 3 }),
+    safeFetchText(SITE_URL, 30000, {}, { timeoutMs: 15000, attempts: 2 }).catch(error => ({
+      text: "[LIVE_SITE_UNAVAILABLE] " + String(error?.message || error),
+      url: SITE_URL,
+      contentType: "text/plain"
+    }))
+  ]);
   if (!Array.isArray(tree.tree)) throw new Error("GITHUB_TREE_UNAVAILABLE");
   const entries = selectRepositoryFiles(tree.tree, {
     maxFiles: REPOSITORY_MAX_FILES,
     maxFileBytes: REPOSITORY_MAX_FILE_BYTES
   });
-  const live = await safeFetchText(SITE_URL, 30000, {}, { timeoutMs: 15000, attempts: 2 }).catch(error => ({
-    text: "[LIVE_SITE_UNAVAILABLE] " + String(error?.message || error),
-    url: SITE_URL,
-    contentType: "text/plain"
-  }));
   const liveContent = String(live.text || "").slice(0, 30000);
   const liveEntry = await saveRepositoryFile(storage, taskId, { path: "__live_site__.html", sha: null, size: liveContent.length }, liveContent);
   const meta = {
@@ -564,7 +566,7 @@ async function runAgent(control, task, settings, agentId) {
       const generated = await callAgentModel(control.env, selectedModel, messages, tools);
       selectedModel = generated.model;
       const message = generated.message;
-      const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
+      const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls.slice(0, 3) : [];
       if (!toolCalls.length) {
         finalText = String(message.content || modelText(message) || "");
         break;
