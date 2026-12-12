@@ -729,7 +729,7 @@ test('PANZER number lookup accepts geographic +7 ranges as well as mobile ranges
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test('LEDERG PANZER NEIRO routes to a dedicated GLM-5.2 model and isolated chat prompt', () => {
+test('LEDERG PANZER NEIRO routes to a dedicated GLM-4.7-Flash model and isolated chat prompt', () => {
   assert.match(app, /panzerNeiroHistory/);
   assert.match(app, /\/api\/neiro\/panzer-chat/);
   assert.match(app, /setNeiroMode/);
