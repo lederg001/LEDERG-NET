@@ -253,6 +253,29 @@ async function loadRepositoryFile(storage, taskId, path) {
   return { meta, content: parts.join("") };
 }
 
+async function saveTaskWorkspaceFile(storage, taskId, path, content, baseMeta = {}) {
+  const manifest = await repositoryManifest(storage, taskId);
+  const existing = manifest?.files?.find(item => item.path === path);
+  const entry = {
+    path,
+    sha: existing?.sha || baseMeta.sha || null,
+    size: content.length,
+    loaded: true,
+    attempts: 0,
+    error: null,
+    loadedChars: content.length,
+    loadedAt: now()
+  };
+  const meta = await saveRepositoryFile(storage, taskId, entry, content);
+  if (manifest && !existing) {
+    manifest.files.push({ ...entry, loadedAt: meta.loadedAt });
+    manifest.loadedCount = Number(manifest.loadedCount || 0) + 1;
+    manifest.totalBytes = Number(manifest.totalBytes || 0) + content.length;
+    await storage.put("repo-scan:" + taskId, manifest);
+  }
+  return meta;
+}
+
 async function initializeRepositorySnapshot(env, storage, taskId) {
   const existing = await repositoryManifest(storage, taskId);
   if (existing) return existing;
@@ -560,13 +583,21 @@ async function callAgentTool(control, task, agentId, toolName, args) {
     return await openPublicPage(args.url);
   }
   if (toolName === "git_propose_patch") {
-    if (agentId !== "developer" || task.mode !== "build_feature") throw new Error("GIT_PATCH_TOOL_NOT_ALLOWED");
+    if (agentId !== "developer" || !isDevelopmentMode(task.mode)) throw new Error("GIT_PATCH_TOOL_NOT_ALLOWED");
     const path = String(args.path || "").trim();
-    if (!isFactoryWritableGitPath(path)) throw new Error("GIT_PATH_BLOCKED: " + path);
+    if (!isFactoryWritableGitPath(path) || !isPathWithinProject(path, task.projectPath)) throw new Error("GIT_PATH_BLOCKED: " + path);
     const original = await loadRepositoryFile(control.ctx.storage, task.id, path);
     if (!original) throw new Error("GIT_SOURCE_FILE_NOT_FOUND: " + path);
     const content = applyFileEdits(original.content, args.edits);
-    const change = {
+    const all = await control.ctx.storage.list({ prefix: "change:" + task.id + ":" });
+    const previous = Array.from(all.values()).find(item => item.path === path && item.status === "proposed");
+    const change = previous ? {
+      ...previous,
+      summary: String(args.summary || previous.summary || "Proposed source update").slice(0, 240),
+      content,
+      edits: (Array.isArray(previous.edits) ? previous.edits : []).concat(args.edits || []).slice(-24),
+      updatedAt: now()
+    } : {
       id: id(),
       taskId: task.id,
       path,
@@ -579,9 +610,36 @@ async function callAgentTool(control, task, agentId, toolName, args) {
       createdByAgent: agentId,
       createdAt: now()
     };
+    await saveTaskWorkspaceFile(control.ctx.storage, task.id, path, content, original.meta);
     await control.ctx.storage.put("change:" + task.id + ":" + change.id, change);
-    await control.addTaskEvent(task.id, { agent: agentId, type: "git_change_proposed", message: "Подготовлен черновик Git: " + path });
-    return { id: change.id, path, summary: change.summary, status: "proposed", preview: content.slice(0, 3000) };
+    await control.addTaskEvent(task.id, { agent: agentId, type: "git_change_proposed", message: "Изменение сохранено в рабочей папке: " + path });
+    return { id: change.id, path, summary: change.summary, status: "proposed", workspaceUpdated: true, preview: content.slice(0, 3000) };
+  }
+  if (toolName === "git_create_file") {
+    if (agentId !== "developer" || !isDevelopmentMode(task.mode)) throw new Error("GIT_CREATE_FILE_NOT_ALLOWED");
+    const path = String(args.path || "").trim();
+    const content = String(args.content || "");
+    if (!isFactoryWritableGitPath(path) || !isPathWithinProject(path, task.projectPath)) throw new Error("GIT_PATH_BLOCKED: " + path);
+    if (!content || content.length > 120000) throw new Error("GIT_NEW_FILE_SIZE_INVALID");
+    if (await loadRepositoryFile(control.ctx.storage, task.id, path)) throw new Error("GIT_FILE_ALREADY_EXISTS: " + path);
+    const changeId = id();
+    const change = {
+      id: changeId,
+      taskId: task.id,
+      path,
+      summary: String(args.summary || "New project file").slice(0, 240),
+      baseSha: null,
+      content,
+      originalContent: "",
+      edits: [],
+      status: "proposed",
+      createdByAgent: agentId,
+      createdAt: now()
+    };
+    await saveTaskWorkspaceFile(control.ctx.storage, task.id, path, content, { sha: null, size: content.length });
+    await control.ctx.storage.put("change:" + task.id + ":" + change.id, change);
+    await control.addTaskEvent(task.id, { agent: agentId, type: "git_file_created", message: "Новый файл сохранён в рабочей папке: " + path });
+    return { id: change.id, path, summary: change.summary, status: "proposed", workspaceUpdated: true, preview: content.slice(0, 3000) };
   }
   throw new Error("TOOL_NOT_ALLOWED: " + toolName);
 }
