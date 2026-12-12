@@ -67,7 +67,7 @@ test('Autonomous service development runs checkpointed cycles until its deadline
   assert.match(factoryWorker, /durationMinutes/);
   assert.match(factoryWorker, /deadlineAt/);
   assert.match(factoryWorker, /cycleIndex/);
-  assert.match(factoryWorker, /development_cycle_started/);
+  assert.match(factoryWorker, /development_cycle_scheduled/);
   assert.match(factoryWorker, /saveTaskWorkspaceFile/);
   assert.match(factoryWorker, /setAlarm\(Date\.now\(\) \+ 350\)/);
 });
