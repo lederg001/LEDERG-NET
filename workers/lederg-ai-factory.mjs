@@ -1339,6 +1339,7 @@ export class FactoryControl extends DurableObject {
     }
     task.status = "running";
     task.startedAt = task.startedAt || now();
+    task.cycleStartedAt = task.cycleStartedAt || now();
     task.updatedAt = now();
     await this.ctx.storage.put("task:" + task.id, task);
     try {
@@ -1413,12 +1414,18 @@ export class FactoryControl extends DurableObject {
             task.cycleIndex = cycleIndex + 1;
             task.agentCursor = 0;
             task.agentQueue = AGENT_WAVES.flat().filter(agentId => agentId !== "developer" || isDevelopmentMode(task.mode));
-            task.progress = Math.min(98, Math.floor(((Date.now() - Date.parse(task.startedAt || task.createdAt)) / Math.max(1, Number(task.durationMinutes || 60) * 60000)) * 95));
-            task.progressLabel = "Цикл " + (task.cycleIndex + 1) + "/" + task.maxCycles + " · продолжаю разработку в " + (task.projectPath || "репозитории");
+            const durationMs = Math.max(5, Number(task.durationMinutes || 60)) * 60000;
+            const cycleIntervalMs = Math.max(30000, Math.floor(durationMs / Math.max(1, Number(task.maxCycles || 1))));
+            const startedAtMs = Date.parse(task.startedAt || task.createdAt);
+            const nextCycleAt = startedAtMs + (cycleIndex + 1) * cycleIntervalMs;
+            const nextDelayMs = Math.max(350, nextCycleAt - Date.now());
+            task.nextCycleAt = new Date(Date.now() + nextDelayMs).toISOString();
+            task.progress = Math.min(98, Math.floor(((Date.now() - startedAtMs) / durationMs) * 95));
+            task.progressLabel = "Следующий цикл " + (task.cycleIndex + 1) + "/" + task.maxCycles + " · " + new Date(task.nextCycleAt).toLocaleString("ru-RU") + " · рабочая папка " + (task.projectPath || "репозиторий");
             task.updatedAt = now();
             await this.ctx.storage.put("task:" + task.id, task);
-            await this.addTaskEvent(task.id, { agent: "system", type: "development_cycle_started", message: "Цикл " + (task.cycleIndex + 1) + " начат. Предыдущие результаты и рабочие файлы сохранены." });
-            await this.ctx.storage.setAlarm(Date.now() + 350);
+            await this.addTaskEvent(task.id, { agent: "system", type: "development_cycle_scheduled", message: "Цикл " + (task.cycleIndex + 1) + " запланирован по временному слоту. Изменения сохранены; Durable Object продолжит работу автоматически." });
+            await this.ctx.storage.setAlarm(Date.now() + nextDelayMs);
             return;
           }
           task.status = failed.length || Number(task.snapshot?.failedFiles || 0) ? "completed_with_warnings" : "completed";
