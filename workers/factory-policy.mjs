@@ -32,6 +32,67 @@ function isBlockedIpv4(hostname) {
   return BLOCKED_IPV4.some(([network, prefix]) => inCidr(address, network, prefix));
 }
 
+export function normalizeWorkersAiContent(value) {
+  if (typeof value === 'string') return value;
+  if (value == null) return '';
+  if (Array.isArray(value)) {
+    return value.map(part => {
+      if (typeof part === 'string') return part;
+      if (!part || typeof part !== 'object') return '';
+      if (typeof part.text === 'string') return part.text;
+      if (typeof part.content === 'string') return part.content;
+      return '';
+    }).filter(Boolean).join('\n');
+  }
+  if (typeof value === 'object') {
+    if (typeof value.text === 'string') return value.text;
+    if (typeof value.content === 'string') return value.content;
+    try { return JSON.stringify(value); } catch { return ''; }
+  }
+  return String(value);
+}
+
+export function normalizeWorkersAiMessages(messages) {
+  if (!Array.isArray(messages)) throw new TypeError('Workers AI messages must be an array.');
+  const allowedRoles = new Set(['system', 'developer', 'user', 'assistant', 'tool']);
+  const normalized = [];
+  for (const source of messages) {
+    if (!source || typeof source !== 'object') continue;
+    const role = String(source.role || '').trim().toLowerCase();
+    if (!allowedRoles.has(role)) throw new TypeError('Unsupported Workers AI message role: ' + role);
+    const message = { role };
+    if (role === 'assistant' && Array.isArray(source.tool_calls) && source.tool_calls.length) {
+      message.content = null;
+      message.tool_calls = source.tool_calls.slice(0, 8).map(call => {
+        const fn = call?.function || {};
+        let args = fn.arguments;
+        if (typeof args !== 'string') {
+          try { args = JSON.stringify(args && typeof args === 'object' ? args : {}); }
+          catch { args = '{}'; }
+        }
+        return {
+          id: String(call?.id || '').slice(0, 160),
+          type: 'function',
+          function: {
+            name: String(fn.name || '').slice(0, 128),
+            arguments: args.slice(0, 12000)
+          }
+        };
+      }).filter(call => call.id && call.function.name);
+      if (!message.tool_calls.length) delete message.tool_calls;
+    } else {
+      message.content = normalizeWorkersAiContent(source.content);
+    }
+    if (role === 'tool') {
+      const callId = String(source.tool_call_id || '').slice(0, 160);
+      if (!callId) continue;
+      message.tool_call_id = callId;
+    }
+    normalized.push(message);
+  }
+  return normalized;
+}
+
 export function isAllowedPublicUrl(value) {
   let url;
   try { url = new URL(String(value)); } catch { return false; }
