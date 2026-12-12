@@ -47,8 +47,8 @@ test('LEDERG AI FACTORY v2 has a larger parallel team and complete repository in
   assert.match(factoryWorker, /REPOSITORY_MAX_FILES = 100/);
   assert.match(factoryWorker, /REPOSITORY_MAX_FILE_BYTES = 512000/);
   assert.match(factoryWorker, /selectRepositoryFiles/);
-  assert.match(factoryWorker, /\.bat/);
-  assert.match(factoryWorker, /\.ps1/);
+  assert.match(factoryPolicy, /\.bat/);
+  assert.match(factoryPolicy, /\.ps1/);
   assert.match(factoryWorker, /repo-file:/);
 });
 test('Factory network requests retry transient failures with bounded 30-second timeouts', () => {
@@ -70,9 +70,10 @@ test('Developer agent can stage constrained file patches but cannot write GitHub
   assert.match(factoryWorker, /git_propose_patch/);
   assert.match(factoryWorker, /isFactoryWritableGitPath/);
   assert.match(factoryWorker, /applyFileEdits/);
-  assert.match(factoryWorker, /create Pull Request|create separate branch/i);
+  assert.match(factoryWorker, /refs\/heads\//);
   assert.match(factoryWorker, /refs\/heads\//);
   assert.match(factoryWorker, /\/pulls/);
+  assert.match(factoryWorker, /base: "main"/);
   assert.ok(!factoryWorker.includes('GITHUB_TOKEN'));
   assert.ok(!factoryWorker.includes('GITHUB_TOKEN'));
 });
@@ -85,7 +86,7 @@ test('GitHub credential is encrypted server-side and only owner can connect or p
   assert.match(factoryWorker, /pull.html_url/);
 });
 test('Factory v2 admin shows live team, source inventory and separate Git token controls', () => {
-  assert.match(html, /factory-live-agent-grid/);
+  assert.match(app, /factory-live-agent-grid/);
   assert.match(html, /factory-git-token/);
   assert.match(html, /value="build_feature"/);
   assert.match(app, /factoryApi\('git\/status'\)/);
@@ -268,7 +269,7 @@ test('secrets never appear in the browser bundle', () => {
 test('PWA shell cache is refreshed and no external apps are cached', () => {
   assert.equal(manifest.name, 'LEDERG NET');
   assert.equal(manifest.start_url, './');
-  assert.match(sw, /lederg-net-shell-v17/);
+  assert.match(sw, /lederg-net-shell-v18/);
   assert.match(sw, /panzer-tools\.js/);
   assert.match(sw, /new URL\(request.url\)\.origin !== self.location.origin/);
 });
