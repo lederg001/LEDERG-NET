@@ -443,6 +443,13 @@ export class FactoryControl extends DurableObject {
     const tasks = await this.listTasks(50);
     const task = tasks.find(item => item.status === "running") || tasks.find(item => item.status === "queued");
     if (!task) return;
+    if (task.cancelRequested) {
+      task.status = "cancelled";
+      task.updatedAt = now();
+      task.events.push({ at: now(), agent: "system", message: "Задача остановлена по запросу администратора." });
+      await this.ctx.storage.put("task:" + task.id, task);
+      return;
+    }
     task.status = "running";
     task.updatedAt = now();
     const stage = TASK_STAGES[task.stageIndex];
