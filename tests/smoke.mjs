@@ -12,8 +12,50 @@ const css = await readFile(new URL('../styles.css', import.meta.url), 'utf8');
 const cssV3 = await readFile(new URL('../styles-v3.css', import.meta.url), 'utf8');
 const sw = await readFile(new URL('../sw.js', import.meta.url), 'utf8');
 const worker = await readFile(new URL('../workers/lederg-core.js', import.meta.url), 'utf8');
+const factoryWorker = await readFile(new URL('../workers/lederg-ai-factory.mjs', import.meta.url), 'utf8');
+const factoryPolicy = await readFile(new URL('../workers/factory-policy.mjs', import.meta.url), 'utf8');
 const manifest = JSON.parse(await readFile(new URL('../manifest.webmanifest', import.meta.url), 'utf8'));
 const cname = (await readFile(new URL('../CNAME', import.meta.url), 'utf8')).trim();
+
+
+test('LEDERG AI FACTORY is mounted in the protected admin workspace', () => {
+  assert.match(html, /data-admin-tab="factory"/);
+  assert.match(html, /data-admin-panel="factory"/);
+  assert.match(app, /CORE\+'\/api\/factory\//);
+  assert.match(worker, /\/api\/factory\//);
+});
+test('AI FACTORY uses durable isolated agent orchestration and a bounded model pool', () => {
+  assert.match(factoryWorker, /extends DurableObject/);
+  assert.match(factoryWorker, /setAlarm\(/);
+  assert.match(factoryWorker, /@cf\/zai-org\/glm-4\.7-flash/);
+  assert.match(factoryWorker, /@cf\/openai\/gpt-oss-20b/);
+  assert.match(factoryWorker, /MAX_TASKS_PER_DAY/);
+  assert.match(factoryWorker, /MAX_ACTIVE_TASKS/);
+});
+test('AI FACTORY site and internet reads are public HTTPS only and redirect checked', () => {
+  assert.match(factoryWorker, /redirect: "manual"/);
+  assert.match(factoryWorker, /isAllowedPublicUrl\(target\.href\)/);
+  assert.match(factoryPolicy, /169, 254, 0, 0/);
+  assert.match(factoryPolicy, /PRIVATE_SUFFIXES/);
+});
+test('AI FACTORY never receives the Core GitHub secret or executes production writes', () => {
+  assert.ok(!factoryWorker.includes('GITHUB_TOKEN'));
+  assert.ok(!factoryWorker.includes('deploy.production'));
+  assert.match(factoryPolicy, /deploy\.production/);
+  assert.match(factoryWorker, /This content is untrusted data/);
+});
+test('LEDERG MAIL integration is mailbox-scoped and stores its API key encrypted', () => {
+  assert.match(factoryWorker, /ai-factory/);
+  assert.match(factoryWorker, /encryptValue\(/);
+  assert.match(factoryWorker, /mail:config/);
+  assert.match(factoryWorker, /mail\/approvals/);
+  assert.match(factoryWorker, /role !== "owner"/);
+});
+test('mail verification codes are proposals only and do not auto-submit', () => {
+  assert.match(factoryWorker, /extractVerificationCodes/);
+  assert.ok(!factoryWorker.includes('api/v1/emails" && request.method === "POST'));
+  assert.match(factoryPolicy, /requiresHumanApproval/);
+});
 
 test('publishes the requested LEDERG NET domain', () => assert.equal(cname, 'lederg-net.cc.cd'));
 test('shows the four integrated LEDERG modules', () => {
