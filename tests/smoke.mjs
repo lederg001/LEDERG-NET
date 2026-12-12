@@ -85,6 +85,19 @@ test('GitHub credential is encrypted server-side and only owner can connect or p
   assert.match(factoryWorker, /taskPublishMatch/);
   assert.match(factoryWorker, /pull.html_url/);
 });
+test('AI FACTORY supports replacing a GitHub PAT and accepts fine-grained or classic tokens', () => {
+  assert.match(html, /maxlength="4096"/);
+  assert.match(html, /github_pat_… или ghp_…/);
+  assert.match(sw, /lederg-net-shell-v19/);
+  assert.match(app, /factoryGitConnected/);
+  assert.ok(!app.includes("$('factory-git-token-row').hidden=connected"));
+  assert.match(app, /ЗАМЕНИТЬ GITHUB ТОКЕН/);
+  assert.ok(factoryWorker.includes("github_pat_[A-Za-z0-9_]+"));
+  assert.ok(factoryWorker.includes("ghp_[A-Za-z0-9]+"));
+  assert.match(factoryWorker, /GITHUB_TOKEN_INVALID/);
+  assert.match(factoryWorker, /GITHUB_ACCOUNT_SUSPENDED/);
+});
+
 test('Factory v2 admin shows live team, source inventory and separate Git token controls', () => {
   assert.match(app, /factory-live-agent-grid/);
   assert.match(html, /factory-git-token/);
@@ -269,7 +282,7 @@ test('secrets never appear in the browser bundle', () => {
 test('PWA shell cache is refreshed and no external apps are cached', () => {
   assert.equal(manifest.name, 'LEDERG NET');
   assert.equal(manifest.start_url, './');
-  assert.match(sw, /lederg-net-shell-v18/);
+  assert.match(sw, /lederg-net-shell-v19/);
   assert.match(sw, /panzer-tools\.js/);
   assert.match(sw, /new URL\(request.url\)\.origin !== self.location.origin/);
 });

@@ -975,15 +975,15 @@ export class FactoryControl extends DurableObject {
   async connectGit(request, actor) {
     const body = await readJson(request);
     const token = String(body.token || "").trim();
-    if (token.length < 30 || token.length > 300 || !/^github_pat_/.test(token)) {
-      return fail("GITHUB_TOKEN_FORMAT", "Нужен GitHub Fine-grained PAT с префиксом github_pat_. Classic PAT не принимается.");
+    if (token.length < 20 || token.length > 4096 || !/^(?:github_pat_[A-Za-z0-9_]+|ghp_[A-Za-z0-9]+)$/.test(token)) {
+      return fail("GITHUB_TOKEN_FORMAT", "Нужен GitHub Fine-grained PAT (github_pat_…) или Classic PAT (ghp_…).", 422);
     }
-    if (!this.env.FACTORY_VAULT_KEY) return fail("GIT_VAULT_NOT_CONFIGURED", "Не настроен защищённый сейф интеграций.", 503);
+    if (!this.env.FACTORY_VAULT_KEY) return fail("GIT_VAULT_NOT_CONFIGURED", "Не настроен защищённый сейф интеграций FACTORY_VAULT_KEY. Токен не сохранён.", 503);
     try {
       const user = await this.gitRequest(token, "/user");
       const repository = await this.gitRequest(token, "/repos/lederg001/LEDERG-NET");
       if (repository.full_name?.toLowerCase() !== "lederg001/lederg-net" || repository.permissions?.push !== true) {
-        return fail("GITHUB_REPOSITORY_PERMISSION", "Токен должен иметь Contents: Read and write для lederg001/LEDERG-NET.", 403);
+        return fail("GITHUB_REPOSITORY_PERMISSION", "У этого токена нет права записи в lederg001/LEDERG-NET. Для Fine-grained PAT нужны Contents: Read and write и Pull requests: Read and write; для Classic PAT — scope repo.", 403);
       }
       const encrypted = await encryptValue(this.env.FACTORY_VAULT_KEY, token);
       await this.ctx.storage.put("git:config", {
@@ -994,9 +994,22 @@ export class FactoryControl extends DurableObject {
         connectedBy: actor
       });
       await this.addAudit({ actor, action: "git_connected", target: "lederg001/LEDERG-NET" });
-      return json({ ok: true, git: await this.gitStatus(), message: "GitHub подключён. Токен зашифрован и недоступен моделям." }, 201);
+      return json({ ok: true, git: await this.gitStatus(), message: "GitHub подключён. Новый токен проверен и сохранён в зашифрованном виде; прежний заменён." }, 201);
     } catch (error) {
-      return fail("GITHUB_CONNECTION_FAILED", String(error?.message || error).slice(0, 350), 502);
+      const message = String(error?.message || error).slice(0, 350);
+      if (/GITHUB_API_401\b/.test(message)) {
+        return fail("GITHUB_TOKEN_INVALID", "GitHub отклонил токен (401). Проверь, что токен не истёк, не отозван и скопирован полностью.", 401);
+      }
+      if (/GITHUB_API_403\b/.test(message) && /suspended/i.test(message)) {
+        return fail("GITHUB_ACCOUNT_SUSPENDED", "GitHub сообщает, что аккаунт, которому принадлежит токен, приостановлен (403). Нужен токен другого активного аккаунта с доступом к репозиторию.", 403);
+      }
+      if (/GITHUB_API_403\b/.test(message)) {
+        return fail("GITHUB_TOKEN_FORBIDDEN", "GitHub отклонил запрос (403). Проверь доступ к репозиторию и разрешения токена: Contents и Pull requests — Read and write.", 403);
+      }
+      if (/GITHUB_API_404\b/.test(message)) {
+        return fail("GITHUB_REPOSITORY_NOT_FOUND", "GitHub не предоставляет этому токену доступ к lederg001/LEDERG-NET. Проверь владельца и доступ к репозиторию.", 404);
+      }
+      return fail("GITHUB_CONNECTION_FAILED", message, 502);
     }
   }
 

@@ -392,8 +392,8 @@
           <article class="admin-card factory-git-card">
             <div class="admin-card-head"><div><small>GIT SOURCE CONTROL</small><h3>ПОДКЛЮЧЕНИЕ GITHUB</h3></div><span id="factory-git-state" class="admin-role-pill">NOT CONNECTED</span></div>
             <p id="factory-git-description" class="admin-muted">Подключи отдельный Fine-grained Personal Access Token только для репозитория lederg001/LEDERG-NET. Разрешения: Contents Read/Write, Pull requests Read/Write, Metadata Read.</p>
-            <label id="factory-git-token-row" class="admin-field">GITHUB FINE-GRAINED TOKEN
-              <input id="factory-git-token" type="password" maxlength="300" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+            <label id="factory-git-token-row" class="admin-field">GITHUB PERSONAL ACCESS TOKEN
+              <input id="factory-git-token" type="password" minlength="20" maxlength="4096" autocomplete="new-password" spellcheck="false" placeholder="github_pat_… или ghp_…">
             </label>
             <div class="factory-control-actions"><button id="factory-git-connect" class="admin-primary-button" type="button">＋ ПОДКЛЮЧИТЬ GITHUB</button><button id="factory-git-disconnect" class="danger" type="button" disabled>ОТКЛЮЧИТЬ</button></div>
             <div id="factory-git-status" class="admin-form-status" role="status"></div>
