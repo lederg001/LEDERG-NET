@@ -28,6 +28,7 @@ jobs:
       - name: Run syntax checks and smoke tests
         run: |
           node --check app.js
+          node --check panzer-tools.js
           node --check sw.js
           node --check workers/lederg-core.js
           node --test tests/smoke.mjs
@@ -45,6 +46,7 @@ jobs:
           test -s styles-v3.css
           test -s music-cover.svg
           test -s app.js
+          test -s panzer-tools.js
           test -s manifest.webmanifest
           test -s workers/lederg-core.js
           test -s LEDERG-NET-ACCELERATION.bat
@@ -80,7 +82,7 @@ jobs:
           test -s LEDERG-NET-RU.ps1
           grep -Fx 'lederg-net.cc.cd' CNAME
           mkdir -p public
-          cp index.html styles.css styles-v3.css app.js music-cover.svg manifest.webmanifest favicon.svg 404.html CNAME sw.js LEDERG-NET-AGENT.bat LEDERG-NET-AGENT.ps1 LEDERG-NET-ACCELERATION.bat LEDERG-NET-ACCELERATION.ps1 LEDERG-NET-RU.bat LEDERG-NET-RU.ps1 public/
+          cp index.html styles.css styles-v3.css app.js panzer-tools.js music-cover.svg manifest.webmanifest favicon.svg 404.html CNAME sw.js LEDERG-NET-AGENT.bat LEDERG-NET-AGENT.ps1 LEDERG-NET-ACCELERATION.bat LEDERG-NET-ACCELERATION.ps1 LEDERG-NET-RU.bat LEDERG-NET-RU.ps1 public/
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4
