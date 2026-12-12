@@ -270,19 +270,31 @@ async function initializeRepositorySnapshot(env, storage, taskId) {
     repo: "lederg001/LEDERG-NET",
     branch: "main",
     treeSha: tree.sha || null,
-    files: entries.map(item => ({
-      path: item.path,
-      size: Number(item.size || 0),
-      sha: item.sha || null,
-      loaded: false,
-      attempts: 0,
-      error: null
-    })),
+    files: [
+      ...entries.map(item => ({
+        path: item.path,
+        size: Number(item.size || 0),
+        sha: item.sha || null,
+        loaded: false,
+        attempts: 0,
+        error: null
+      })),
+      {
+        path: "__live_site__.html",
+        size: liveEntry.chars,
+        sha: null,
+        loaded: true,
+        loadedChars: liveEntry.chars,
+        loadedAt: liveEntry.loadedAt,
+        attempts: 0,
+        error: null
+      }
+    ],
     liveFile: liveEntry,
     nextIndex: 0,
-    loadedCount: 0,
+    loadedCount: 1,
     failedCount: 0,
-    totalBytes: 0,
+    totalBytes: liveEntry.chars,
     initializedAt: now(),
     complete: false,
     screenshotSaved: false
@@ -336,6 +348,34 @@ async function processRepositorySnapshotBatch(env, storage, taskId, emit) {
   if (meta.complete) {
     meta.completedAt = now();
     if (env.BROWSER?.quickAction) {
+      try {
+        const accessibilityResponse = await Promise.race([
+          env.BROWSER.quickAction("accessibilityTree", { url: SITE_URL }),
+          new Promise(resolve => setTimeout(() => resolve(null), 8000))
+        ]);
+        if (accessibilityResponse?.ok) {
+          const accessibility = (await limitedText(accessibilityResponse, 22000)).slice(0, 22000);
+          if (accessibility) {
+            const saved = await saveRepositoryFile(storage, taskId, {
+              path: "__live_accessibility__.txt",
+              sha: null,
+              size: accessibility.length
+            }, accessibility);
+            meta.files.push({
+              path: "__live_accessibility__.txt",
+              size: accessibility.length,
+              sha: null,
+              loaded: true,
+              loadedChars: saved.chars,
+              loadedAt: now(),
+              attempts: 0,
+              error: null
+            });
+            meta.loadedCount += 1;
+            meta.totalBytes += saved.chars;
+          }
+        }
+      } catch {}
       try {
         const screenshotResponse = await Promise.race([
           env.BROWSER.quickAction("screenshot", { url: SITE_URL }),
