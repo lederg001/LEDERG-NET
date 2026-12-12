@@ -9,7 +9,9 @@ import {
   isFactoryWritableGitPath,
   applyFileEdits,
   isRetryableHttpStatus,
-  isRetryableFetchError
+  isRetryableFetchError,
+  normalizeWorkersAiContent,
+  normalizeWorkersAiMessages
 } from "./factory-policy.mjs";
 
 const SITE_URL = "https://lederg-net.cc.cd/";
@@ -177,7 +179,9 @@ function parseModelObject(value) {
 }
 function modelText(result) {
   if (typeof result === "string") return result;
-  return String(result?.response || result?.output_text || result?.choices?.[0]?.message?.content || result?.result?.response || "");
+  const content = result?.choices?.[0]?.message?.content ??
+    result?.response ?? result?.output_text ?? result?.result?.response ?? "";
+  return normalizeWorkersAiContent(content);
 }
 const AGENT_TOOL_SCHEMAS = [
   { type: "function", function: { name: "repo_list_files", description: "List every text file included in the repository snapshot. Use this before selecting files to inspect.", parameters: { type: "object", properties: { filter: { type: "string", description: "Optional path substring filter." } }, additionalProperties: false } } },
@@ -491,12 +495,14 @@ function agentSystemPrompt(agentId) {
 async function callAgentModel(env, model, messages, tools) {
   if (!env.AI || typeof env.AI.run !== "function") throw new Error("WORKERS_AI_BINDING_MISSING");
   const candidates = [model || DEFAULT_MODEL, FALLBACK_MODEL].filter((value, index, list) => list.indexOf(value) === index);
+  const normalizedMessages = normalizeWorkersAiMessages(messages);
   let lastError = "Workers AI unavailable";
   for (const candidate of candidates) {
+    const startedAt = Date.now();
     try {
       const options = {
-        messages,
-        max_tokens: 1500,
+        messages: normalizedMessages,
+        max_tokens: 1800,
         temperature: 0.2
       };
       if (Array.isArray(tools) && tools.length) {
@@ -505,18 +511,27 @@ async function callAgentModel(env, model, messages, tools) {
       }
       if (candidate === DEFAULT_MODEL) options.chat_template_kwargs = { enable_thinking: false };
       const response = await env.AI.run(candidate, options);
-      const message = response?.choices?.[0]?.message;
-      if (message && (message.content || (Array.isArray(message.tool_calls) && message.tool_calls.length))) {
-        return { message, model: candidate };
+      const rawMessage = response?.choices?.[0]?.message;
+      if (rawMessage && (rawMessage.content != null || (Array.isArray(rawMessage.tool_calls) && rawMessage.tool_calls.length))) {
+        const message = {
+          role: "assistant",
+          content: Array.isArray(rawMessage.tool_calls) && rawMessage.tool_calls.length
+            ? null
+            : normalizeWorkersAiContent(rawMessage.content)
+        };
+        if (Array.isArray(rawMessage.tool_calls) && rawMessage.tool_calls.length) {
+          message.tool_calls = rawMessage.tool_calls;
+        }
+        return { message, model: candidate, durationMs: Date.now() - startedAt };
       }
       const textValue = modelText(response);
-      if (textValue) return { message: { role: "assistant", content: textValue }, model: candidate };
+      if (textValue) return { message: { role: "assistant", content: textValue }, model: candidate, durationMs: Date.now() - startedAt };
       lastError = "Модель вернула пустой ответ: " + candidate;
     } catch (error) {
-      lastError = String(error?.message || error).slice(0, 300);
+      lastError = String(error?.message || error).slice(0, 500);
     }
   }
-  throw new Error(lastError);
+  throw new Error("Workers AI не принял нормализованную историю диалога: " + lastError);
 }
 
 async function callAgentTool(control, task, agentId, toolName, args) {
@@ -609,14 +624,16 @@ async function runAgent(control, task, settings, agentId) {
       const generated = await callAgentModel(control.env, selectedModel, messages, tools);
       selectedModel = generated.model;
       const message = generated.message;
+      state.lastModelLatencyMs = Number(generated.durationMs || 0);
+      state.lastModel = selectedModel;
       const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls.slice(0, 3) : [];
       if (!toolCalls.length) {
-        finalText = String(message.content || modelText(message) || "");
+        finalText = normalizeWorkersAiContent(message.content) || modelText(message) || "";
         break;
       }
       messages.push({
         role: "assistant",
-        content: message.content || null,
+        content: null,
         tool_calls: toolCalls
       });
       const results = await Promise.all(toolCalls.slice(0, 3).map(async call => {
