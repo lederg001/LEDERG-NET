@@ -1620,7 +1620,7 @@ export class FactoryControl extends DurableObject {
     const base = "/accounts/" + config.accountId + "/workers/scripts/" + encodeURIComponent(name);
     const [settingsResponse, contentResponse, deploymentResponse] = await Promise.all([
       this.cloudflareApi(base + "/settings"),
-      this.cloudflareApi(base + "/content/v2"),
+      this.cloudflareApi(base),
       this.cloudflareApi(base + "/deployments")
     ]);
     const bindings = (settingsResponse.data.result?.bindings || []).map(binding => ({
