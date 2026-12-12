@@ -38,6 +38,61 @@ test('AI FACTORY site and internet reads are public HTTPS only and redirect chec
   assert.match(factoryPolicy, /169, 254, 0, 0/);
   assert.match(factoryPolicy, /PRIVATE_SUFFIXES/);
 });
+
+test('LEDERG AI FACTORY v2 has a larger parallel team and complete repository inventory', () => {
+  for (const agent of ['frontend','backend','security','qa','performance','ux','product','researcher','devops','infra','developer','lead']) {
+    assert.match(factoryWorker, new RegExp('id: "'+agent+'"'));
+  }
+  assert.match(factoryWorker, /AGENT_PARALLELISM = 3/);
+  assert.match(factoryWorker, /REPOSITORY_MAX_FILES = 100/);
+  assert.match(factoryWorker, /REPOSITORY_MAX_FILE_BYTES = 512000/);
+  assert.match(factoryWorker, /selectRepositoryFiles/);
+  assert.match(factoryWorker, /\.bat/);
+  assert.match(factoryWorker, /\.ps1/);
+  assert.match(factoryWorker, /repo-file:/);
+});
+test('Factory network requests retry transient failures with bounded 30-second timeouts', () => {
+  assert.match(factoryWorker, /AbortSignal\.timeout\(timeoutMs\)/);
+  assert.match(factoryWorker, /attempts: 3/);
+  assert.match(factoryWorker, /isRetryableHttpStatus/);
+  assert.match(factoryWorker, /isRetryableFetchError/);
+  assert.ok(!factoryWorker.includes('AbortSignal.timeout(12000)'));
+});
+test('Factory agents have live durable state and parallel waves', () => {
+  assert.match(factoryWorker, /Promise\.allSettled\(batch\.map/);
+  assert.match(factoryWorker, /agent-state:/);
+  assert.match(factoryWorker, /task-event:/);
+  assert.match(factoryWorker, /agent-result:/);
+  assert.match(factoryWorker, /tool_started/);
+  assert.match(factoryWorker, /tool_completed/);
+});
+test('Developer agent can stage constrained file patches but cannot write GitHub directly', () => {
+  assert.match(factoryWorker, /git_propose_patch/);
+  assert.match(factoryWorker, /isFactoryWritableGitPath/);
+  assert.match(factoryWorker, /applyFileEdits/);
+  assert.match(factoryWorker, /create Pull Request|create separate branch/i);
+  assert.match(factoryWorker, /refs\/heads\//);
+  assert.match(factoryWorker, /\/pulls/);
+  assert.ok(!factoryWorker.includes('GITHUB_TOKEN'));
+  assert.ok(!factoryWorker.includes('GITHUB_TOKEN'));
+});
+test('GitHub credential is encrypted server-side and only owner can connect or publish', () => {
+  assert.match(factoryWorker, /async connectGit\(/);
+  assert.match(factoryWorker, /encryptValue\(this\.env\.FACTORY_VAULT_KEY, token\)/);
+  assert.match(factoryWorker, /async getGitToken\(/);
+  assert.match(factoryWorker, /role !== "owner"/);
+  assert.match(factoryWorker, /taskPublishMatch/);
+  assert.match(factoryWorker, /pull.html_url/);
+});
+test('Factory v2 admin shows live team, source inventory and separate Git token controls', () => {
+  assert.match(html, /factory-live-agent-grid/);
+  assert.match(html, /factory-git-token/);
+  assert.match(html, /value="build_feature"/);
+  assert.match(app, /factoryApi\('git\/status'\)/);
+  assert.match(app, /data-factory-publish/);
+  assert.match(app, /2500\);/);
+});
+
 test('AI FACTORY never receives the Core GitHub secret or executes production writes', () => {
   assert.ok(!factoryWorker.includes('GITHUB_TOKEN'));
   assert.ok(!factoryWorker.includes('deploy.production'));
