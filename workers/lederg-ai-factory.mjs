@@ -1148,9 +1148,18 @@ export class FactoryControl extends DurableObject {
     if (!baseSha) throw new Error("GITHUB_MAIN_REF_UNAVAILABLE");
     for (const change of changes) {
       const path = change.path.split("/").map(encodeURIComponent).join("/");
-      const current = await this.gitRequest(token, "/repos/lederg001/LEDERG-NET/contents/" + path + "?ref=main");
-      if (String(current.sha || "") !== String(change.baseSha || "")) {
-        throw new Error("GIT_BASE_CHANGED: " + change.path + " — файл изменился после анализа, запусти свежую задачу.");
+      if (change.baseSha) {
+        const current = await this.gitRequest(token, "/repos/lederg001/LEDERG-NET/contents/" + path + "?ref=main");
+        if (String(current.sha || "") !== String(change.baseSha)) {
+          throw new Error("GIT_BASE_CHANGED: " + change.path + " — файл изменился после анализа, запусти свежую задачу.");
+        }
+      } else {
+        try {
+          await this.gitRequest(token, "/repos/lederg001/LEDERG-NET/contents/" + path + "?ref=main");
+          throw new Error("GIT_NEW_FILE_ALREADY_EXISTS: " + change.path);
+        } catch (error) {
+          if (!String(error?.message || error).includes("GITHUB_API_404")) throw error;
+        }
       }
     }
     const branch = "ai-factory/" + taskId.slice(0, 8) + "-" + Date.now();
@@ -1160,20 +1169,27 @@ export class FactoryControl extends DurableObject {
     });
     for (const change of changes) {
       const path = change.path.split("/").map(encodeURIComponent).join("/");
-      const current = await this.gitRequest(token, "/repos/lederg001/LEDERG-NET/contents/" + path + "?ref=" + encodeURIComponent(branch));
-      if (String(current.sha || "") !== String(change.baseSha || "")) {
+      let current = null;
+      try {
+        current = await this.gitRequest(token, "/repos/lederg001/LEDERG-NET/contents/" + path + "?ref=" + encodeURIComponent(branch));
+      } catch (error) {
+        if (change.baseSha || !String(error?.message || error).includes("GITHUB_API_404")) throw error;
+      }
+      if (change.baseSha && String(current?.sha || "") !== String(change.baseSha)) {
         throw new Error("GIT_BRANCH_BASE_CHANGED: " + change.path + " — файл изменился между проверкой и созданием ветки.");
       }
+      if (!change.baseSha && current) throw new Error("GIT_NEW_FILE_ALREADY_EXISTS: " + change.path);
       const bytes = new TextEncoder().encode(String(change.content || ""));
       const content = bytesToBase64(bytes);
+      const body = {
+        message: "LEDERG AI FACTORY: " + String(change.summary || change.path).slice(0, 100),
+        content,
+        branch
+      };
+      if (current?.sha) body.sha = current.sha;
       await this.gitRequest(token, "/repos/lederg001/LEDERG-NET/contents/" + path, {
         method: "PUT",
-        body: {
-          message: "LEDERG AI FACTORY: " + String(change.summary || change.path).slice(0, 100),
-          content,
-          sha: current.sha,
-          branch
-        }
+        body
       });
     }
     const pull = await this.gitRequest(token, "/repos/lederg001/LEDERG-NET/pulls", {
