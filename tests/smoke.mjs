@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import core from '../workers/lederg-core.js';
+import neiroEdgeHandler from '../workers/lederg-neiro-edge.mjs';
 import { readFile } from 'node:fs/promises';
 
 const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
@@ -749,4 +750,66 @@ test('PANZER cache and rate-limit maps are bounded under high-cardinality traffi
   assert.match(worker, /PANZER_CACHE\.size >= 512/);
   assert.match(worker, /function getPanzerCached/);
   assert.match(worker, /function setPanzerCached/);
+});
+
+test('PANZER NEIRO live handler returns GLM text with reasoning disabled', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    assert.equal(String(input), 'https://ledmail.cc.cd/internal/net-auth/verify');
+    return new Response(JSON.stringify({ user: { login: 'panzer-test' } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    let calls = 0;
+    const request = new Request('https://edge.test/v1/panzer-chat', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + 'p'.repeat(64), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ history: [{ role: 'user', content: 'ping' }] })
+    });
+    const response = await neiroEdgeHandler.fetch(request, {
+      NODE_LABEL: 'dns',
+      AI: { run: async (model, input) => {
+        calls++;
+        assert.equal(model, '@cf/zai-org/glm-4.7-flash');
+        assert.equal(input.max_completion_tokens, 1800);
+        assert.deepEqual(input.chat_template_kwargs, { enable_thinking: false });
+        return { choices: [{ message: { content: 'PANZER_EDGE_OK' } }] };
+      } }
+    });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.answer, 'PANZER_EDGE_OK');
+    assert.equal(data.model, '@cf/zai-org/glm-4.7-flash');
+    assert.equal(data.node, 'dns');
+    assert.equal(data.fallback, false);
+    assert.equal(calls, 1);
+  } finally { globalThis.fetch = originalFetch; }
+});
+test('PANZER NEIRO falls back to GPT-OSS when GLM inference fails', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ user: { login: 'panzer-test' } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  try {
+    const calls = [];
+    const request = new Request('https://edge.test/v1/panzer-chat', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + 'f'.repeat(64), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ history: [{ role: 'user', content: 'ping' }] })
+    });
+    const response = await neiroEdgeHandler.fetch(request, {
+      NODE_LABEL: 'dns1',
+      AI: { run: async (model, input) => {
+        calls.push({ model, input });
+        if (model === '@cf/zai-org/glm-4.7-flash') throw new Error('simulated primary model outage');
+        assert.equal(model, '@cf/openai/gpt-oss-20b');
+        assert.equal(input.max_tokens, 1800);
+        return { choices: [{ message: { content: 'PANZER_FALLBACK_OK' } }] };
+      } }
+    });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.answer, 'PANZER_FALLBACK_OK');
+    assert.equal(data.model, '@cf/openai/gpt-oss-20b');
+    assert.equal(data.node, 'dns1');
+    assert.equal(data.fallback, true);
+    assert.deepEqual(calls.map(call => call.model), ['@cf/zai-org/glm-4.7-flash', '@cf/openai/gpt-oss-20b']);
+  } finally { globalThis.fetch = originalFetch; }
 });
