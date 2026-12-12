@@ -153,8 +153,8 @@ async function safeFetchText(value, maximum = 16000, headers = {}, options = {})
   }
   throw new Error("REDIRECT_LIMIT");
 }
-async function safeFetchJson(value, maximum = 500000) {
-  const result = await safeFetchText(value, maximum, { "Accept": "application/json" });
+async function safeFetchJson(value, maximum = 500000, headers = {}, options = {}) {
+  const result = await safeFetchText(value, maximum, { "Accept": "application/json", ...headers }, options);
   return JSON.parse(result.text);
 }
 function decodeHtml(value) {
@@ -446,11 +446,13 @@ async function callAgentModel(env, model, messages, tools) {
     try {
       const options = {
         messages,
-        tools,
-        tool_choice: "auto",
         max_tokens: 1500,
         temperature: 0.2
       };
+      if (Array.isArray(tools) && tools.length) {
+        options.tools = tools;
+        options.tool_choice = "auto";
+      }
       if (candidate === DEFAULT_MODEL) options.chat_template_kwargs = { enable_thinking: false };
       const response = await env.AI.run(candidate, options);
       const message = response?.choices?.[0]?.message;
