@@ -1722,7 +1722,8 @@ export class FactoryControl extends DurableObject {
       const metadata = {
         main_module: "index.mjs",
         compatibility_date: "2026-12-10",
-        compatibility_flags: ["nodejs_compat"],\n        workers_dev: false
+        compatibility_flags: ["nodejs_compat"],
+        workers_dev: false
       };
       const form = new FormData();
       form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
