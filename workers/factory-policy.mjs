@@ -253,6 +253,15 @@ export function selectRepositoryFiles(entries, options = {}) {
     .slice(0, maxFiles);
 }
 
+export function isPathWithinProject(path, projectPath = '') {
+  const value = String(path || '').replace(/\\/g, '/');
+  const scope = String(projectPath || '').replace(/\\/g, '/').replace(/^\\/+|\\/+$/g, '');
+  if (!scope) return true;
+  if (!value || value.startsWith('/') || value.split('/').some(part => !part || part === '.' || part === '..')) return false;
+  if (scope.split('/').some(part => !part || part === '.' || part === '..')) return false;
+  return value === scope || value.startsWith(scope + '/');
+}
+
 export function isFactoryWritableGitPath(path) {
   const value = String(path || '').trim();
   if (!value || value.length > 240 || value.startsWith('/') || value.includes('\\') || value.includes('\0') || value.startsWith('__live_')) return false;
