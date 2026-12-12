@@ -955,9 +955,10 @@
     $('factory-mail-state').textContent=mail.connected?'CONNECTED':'NOT CONNECTED';
     $('factory-mail-state').classList.toggle('owner',!!mail.connected);
     $('factory-mail-description').textContent=mail.connected
-      ? 'Подключён отдельный адрес '+mail.address+'. Ключ '+(mail.keyPrefix||'')+' зашифрован и ограничен только этой почтой.'
-      : 'Будет создан отдельный почтовый адрес ai-factory@ledmail.cc.cd. Агентам разрешается читать только этот почтовый ящик; API-ключ ограничен одним mailbox и хранится зашифрованным.';
-    $('factory-mail-connect').disabled=!!mail.connected||String(authUser.role||'').toLowerCase()!=='owner';
+      ? 'Подключён отдельный адрес '+mail.address+'. Ключ '+(mail.keyPrefix||'')+' зашифрован и ограничен только этой почтой.'+(mail.uniqueAddress===false?' Старый адрес можно заменить на новый случайный адрес с длинным уникальным именем.':'')
+      : 'Будет создан отдельный случайный адрес LEDERG MAIL с длинным уникальным именем. Агентам разрешается читать только этот почтовый ящик; API-ключ ограничен одним mailbox и хранится зашифрованным.';
+    $('factory-mail-connect').textContent=mail.connected&&mail.uniqueAddress===false?'ЗАМЕНИТЬ НА УНИКАЛЬНЫЙ AI-АДРЕС':'＋ ПОДКЛЮЧИТЬ LEDERG MAIL';
+    $('factory-mail-connect').disabled=(!!mail.connected&&mail.uniqueAddress!==false)||String(authUser.role||'').toLowerCase()!=='owner';
     $('factory-mail-scan').disabled=!mail.connected||String(authUser.role||'').toLowerCase()!=='owner';
     if (mail.lastScannedAt) $('factory-mail-status').textContent='Последняя проверка: '+mail.lastScannedAt;
   }
@@ -1084,7 +1085,7 @@
     }catch(error){adminSetStatus('factory-git-status',error.message||'Не удалось отключить GitHub.','error');}
   });
   $('factory-mail-connect').addEventListener('click',async()=>{
-    if(!window.confirm('Создать отдельный почтовый адрес ai-factory@ledmail.cc.cd и выдать AI FACTORY доступ только к этой почте?'))return;
+    if(!window.confirm('Создать уникальный LEDERG MAIL адрес для AI FACTORY? Если подключён старый адрес, он будет заменён новым; текущие письма старого ящика автоматически не переносятся.'))return;
     const button=$('factory-mail-connect');button.disabled=true;
     adminSetStatus('factory-mail-status','Создаём отдельную почту и ограниченный API-ключ…');
     try{
