@@ -338,7 +338,7 @@
         <section class="admin-panel factory-panel" data-admin-panel="factory" hidden>
           <div class="admin-section-head"><div><small>AUTONOMOUS DEVELOPMENT TEAM</small><h2>LEDERG <b>AI FACTORY</b></h2><p class="admin-muted">Команда AI-агентов анализирует LEDERG NET, исследует открытый интернет и готовит проверяемые предложения.</p></div><span id="factory-status" class="admin-role-pill">ПРОВЕРКА</span></div>
 
-          <div class="admin-warning"><b>ПОЛИТИКА ВЫПОЛНЕНИЯ:</b> команда читает полный текстовый репозиторий и публичный сайт, работает параллельными группами и использует публичный HTTPS-интернет. Developer может готовить предложения изменений только в разрешённых текстовых файлах. Отдельный GitHub Fine-grained PAT хранится зашифрованным; создание ветки и Pull Request выполняется только после подтверждения владельца. Текущий токен LEDERG MUSIC агентам не передаётся. Почта ограничена отдельным mailbox: чтение и обнаружение кодов, без автоматической отправки писем и ввода кодов на сторонних сайтах.</div>
+          <div class="admin-warning"><b>ПОЛИТИКА ВЫПОЛНЕНИЯ:</b> команда читает полный текстовый репозиторий и публичный сайт, работает параллельными группами и использует публичный HTTPS-интернет. В режиме автономной разработки запускаются повторяющиеся циклы анализа, разработки и контроля качества; изменения сохраняются в изолированной папке проекта. Отдельный GitHub Fine-grained PAT хранится зашифрованным; создание ветки и Pull Request выполняется только после подтверждения владельца. Текущий токен LEDERG MUSIC агентам не передаётся. Почта ограничена отдельным mailbox: чтение и обнаружение кодов, без автоматической отправки писем и ввода кодов на сторонних сайтах.</div>
 
           <div class="admin-two-col factory-top-grid">
             <article class="admin-card">
@@ -348,13 +348,33 @@
                   <select id="factory-task-mode">
                     <option value="site_audit">Полный аудит LEDERG NET</option>
                     <option value="idea_scan">Найти новые идеи и сервисы</option>
-                    <option value="build_feature">Разработать новую функцию (Git PR)</option>
+                    <option value="build_feature">Разработать одну функцию (Git PR)</option>
+                    <option value="autonomous_build">Создать сервис автономно · несколько циклов</option>
+                    <option value="autonomous_maintenance">Длительно дорабатывать сервис</option>
                     <option value="custom">Моя задача для команды</option>
                   </select>
                 </label>
                 <label class="admin-field">ЗАДАНИЕ / КОНТЕКСТ
-                  <textarea id="factory-task-prompt" rows="3" maxlength="1800" placeholder="Например: изучите весь сайт и предложите, как превратить LEDERG NET в полноценную экосистему."></textarea>
+                  <textarea id="factory-task-prompt" rows="4" maxlength="6000" placeholder="Опиши цель, функции, дизайн, ограничения и критерии готовности. Чем конкретнее ТЗ — тем точнее результат."></textarea>
                 </label>
+                <div id="factory-project-fields" class="factory-project-fields" hidden>
+                  <label class="admin-field">НАЗВАНИЕ СЕРВИСА
+                    <input id="factory-project-name" type="text" maxlength="100" placeholder="Например: LEDERG MAIL">
+                  </label>
+                  <label class="admin-field">ПАПКА ПРОЕКТА
+                    <input id="factory-project-path" type="text" maxlength="96" value="services/new-service" spellcheck="false">
+                  </label>
+                  <p class="factory-field-help">Каждый сервис ведётся в своей папке. Агентам запрещено менять файлы вне выбранного каталога. Для нового сервиса используется services/имя-сервиса.</p>
+                  <div class="factory-run-options">
+                    <label class="admin-field">ВРЕМЯ РАЗРАБОТКИ
+                      <select id="factory-duration"><option value="30">30 минут</option><option value="60">1 час</option><option value="180">3 часа</option><option value="360" selected>6 часов</option><option value="720">12 часов</option></select>
+                    </label>
+                    <label class="admin-field">МАКСИМУМ ЦИКЛОВ
+                      <select id="factory-max-cycles"><option value="4">4 цикла</option><option value="8">8 циклов</option><option value="12" selected>12 циклов</option><option value="24">24 цикла</option></select>
+                    </label>
+                  </div>
+                  <p class="factory-field-help">Команда повторно анализирует результат, проверяет рабочие файлы, исправляет ошибки и продолжает до истечения времени или лимита циклов. Можно закрыть вкладку — очередь хранится в Cloudflare.</p>
+                </div>
                 <button id="factory-task-submit" type="submit" class="admin-primary-button">▶ ЗАПУСТИТЬ AI FACTORY</button>
                 <div id="factory-task-status" class="admin-form-status" role="status"></div>
               </form>
@@ -401,9 +421,24 @@
           </article>
 
           <div class="admin-two-col factory-top-grid">
+            <article class="admin-card factory-cloudflare-card">
+              <div class="admin-card-head"><div><small>CLOUDFLARE API CONTROL</small><h3>ДОСТУП AI-КОМАНДЫ К CLOUDFLARE</h3></div><span id="factory-cloudflare-state" class="admin-role-pill">NOT CONNECTED</span></div>
+              <p id="factory-cloudflare-description" class="admin-muted">Подключи Cloudflare API Token. Нейронки смогут изучать Worker Scripts, D1 и KV. Новые Worker создаются только в изолированном Preview-пространстве после подтверждения владельца.</p>
+              <label class="admin-field">CLOUDFLARE ACCOUNT ID
+                <input id="factory-cloudflare-account-id" type="text" maxlength="32" value="250f56ead96fcc0bb198274c8dff5063" spellcheck="false" autocomplete="off">
+              </label>
+              <label id="factory-cloudflare-token-row" class="admin-field">CLOUDFLARE API TOKEN
+                <input id="factory-cloudflare-token" type="password" maxlength="4096" autocomplete="new-password" spellcheck="false" placeholder="Вставь Cloudflare API Token">
+              </label>
+              <div class="factory-control-actions"><button id="factory-cloudflare-connect" class="admin-primary-button" type="button">＋ ПОДКЛЮЧИТЬ CLOUDFLARE</button><button id="factory-cloudflare-disconnect" class="danger" type="button" disabled>ОТКЛЮЧИТЬ</button></div>
+              <div id="factory-cloudflare-status" class="admin-form-status" role="status"></div>
+              <p class="admin-muted">Минимум: Workers Scripts Read и Write. Для просмотра D1/KV добавь соответствующие Read-разрешения. Токен шифруется на сервере и моделям не выдаётся.</p>
+              <div class="admin-card-head"><div><small>OWNER APPROVAL</small><h3>ПРЕДЛОЖЕНИЯ CLOUDFLARE</h3></div><span id="factory-cloudflare-action-count" class="admin-muted">0</span></div>
+              <div id="factory-cloudflare-actions" class="factory-cloudflare-actions"><p class="admin-muted">Предложения на создание изолированных Preview Workers появятся здесь.</p></div>
+            </article>
             <article class="admin-card">
               <div class="admin-card-head"><div><small>LEDERG MAIL CONNECTOR</small><h3>СЛУЖЕБНАЯ ПОЧТА AI FACTORY</h3></div><span id="factory-mail-state" class="admin-role-pill">NOT CONNECTED</span></div>
-              <p id="factory-mail-description" class="admin-muted">Будет создан отдельный почтовый адрес ai-factory@ledmail.cc.cd. Агентам разрешается читать только этот почтовый ящик; API-ключ ограничен одним mailbox и хранится зашифрованным.</p>
+              <p id="factory-mail-description" class="admin-muted">Будет создан отдельный случайный LEDERG MAIL адрес с длинным уникальным именем. Агентам разрешается читать только этот почтовый ящик; API-ключ ограничен одним mailbox и хранится зашифрованным.</p>
               <div class="factory-control-actions"><button id="factory-mail-connect" class="admin-primary-button" type="button">＋ ПОДКЛЮЧИТЬ LEDERG MAIL</button><button id="factory-mail-scan" type="button" disabled>ПРОВЕРИТЬ ВХОДЯЩИЕ</button></div>
               <div id="factory-mail-status" class="admin-form-status" role="status"></div>
               <p class="admin-muted">Коды подтверждения извлекаются как предложения и показываются только владельцу. Автоматическая отправка или ввод кодов на сторонних сайтах выключены до настройки отдельного проверенного сценария.</p>

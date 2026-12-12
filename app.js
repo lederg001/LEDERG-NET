@@ -298,7 +298,8 @@
     if (!authUser || !mailLoaded || !mailBridgeNonce || !$('mail-frame').contentWindow) return;
     try {
       const data = await api('/api/auth/bridge-token', {headers:{Accept:'application/json'}});
-      $('mail-frame').contentWindow.postMessage({type:'LEDERG_NET_AUTH',token:data.token,nonce:mailBridgeNonce},'*');
+      const bridgeUser={id:authUser.id||'',login:authUser.login||'',role:authUser.role||'user',first_name:authUser.first_name||'',last_name:authUser.last_name||'',email:authUser.email||''};
+      $('mail-frame').contentWindow.postMessage({type:'LEDERG_NET_AUTH',token:data.token,user:bridgeUser,nonce:mailBridgeNonce},'*');
     } catch (_) {}
   }
   $('mail-frame').addEventListener('load', () => {
@@ -307,6 +308,7 @@
   window.addEventListener('message', event => {
     if (event.source !== $('mail-frame').contentWindow || event.origin !== 'null') return;
     if (event.data?.type === 'LEDERG_MAIL_READY' && event.data?.nonce === mailBridgeNonce) sendMailBridgeToken();
+    if (event.data?.type === 'LEDERG_MAIL_LOGOUT' && event.data?.nonce === mailBridgeNonce) $('logout-button').click();
   });
 
   function showMusic(message, error=false) {
@@ -798,6 +800,7 @@
   }
   let factorySettings = {paused:false,internetEnabled:true,model:'@cf/zai-org/glm-4.7-flash'};
   let factoryGitConnected = false;
+  let factoryCloudflareConnected = false;
   let factoryPollTimer = null;
   let factoryActiveTask = '';
   let factoryPollBusy = false;
@@ -805,8 +808,8 @@
     try {
       $('factory-status').textContent = 'ONLINE';
       $('factory-status').classList.add('owner');
-      const [settings,agents,tasks,ideas,mail,git] = await Promise.all([
-        factoryApi('settings'),factoryApi('agents'),factoryApi('tasks?limit=12'),factoryApi('ideas'),factoryApi('mail/status'),factoryApi('git/status')
+      const [settings,agents,tasks,ideas,mail,git,cloudflare] = await Promise.all([
+        factoryApi('settings'),factoryApi('agents'),factoryApi('tasks?limit=12'),factoryApi('ideas'),factoryApi('mail/status'),factoryApi('git/status'),factoryApi('cloudflare/status')
       ]);
       factorySettings = settings.settings || factorySettings;
       $('factory-internet-toggle').checked = factorySettings.internetEnabled !== false;
@@ -819,11 +822,14 @@
       renderFactoryIdeas(ideas.ideas||[]);
       renderFactoryMail(mail.mail||{connected:false});
       renderFactoryGit(git.git||{connected:false});
+      renderFactoryCloudflare(cloudflare.cloudflare||{connected:false});
       if (String(authUser.role||'').toLowerCase()==='owner') {
-        const approvals = await factoryApi('mail/approvals');
+        const [approvals,cloudflareActions] = await Promise.all([factoryApi('mail/approvals'),factoryApi('cloudflare/actions')]);
         renderFactoryApprovals(approvals.approvals||[]);
+        renderFactoryCloudflareActions(cloudflareActions.actions||[]);
       } else {
         $('factory-mail-approvals').textContent = 'Доступ к кодам подтверждения есть только у владельца.';
+        $('factory-cloudflare-actions').textContent = 'Доступ к предложениям Cloudflare есть только у владельца.';
       }
       $('factory-task-status').textContent = '';
     } catch (error) {
@@ -845,18 +851,24 @@
     $('factory-tasks-list').innerHTML = tasks.length ? tasks.map(task => {
       const state = task.cancelRequested?'paused':task.status==='completed'?'done':task.status==='completed_with_warnings'?'warning':task.status==='failed'?'failed':task.status==='cancelled'?'paused':'running';
       const statusLabel = task.cancelRequested?'STOPPING':task.status.toUpperCase();
-      const label = task.mode==='site_audit'?'ПОЛНЫЙ АУДИТ':task.mode==='idea_scan'?'ПОИСК ИДЕЙ':task.mode==='build_feature'?'РАЗРАБОТКА ФУНКЦИИ':'ПОЛЬЗОВАТЕЛЬСКАЯ ЗАДАЧА';
+      const labels={site_audit:'ПОЛНЫЙ АУДИТ',idea_scan:'ПОИСК ИДЕЙ',build_feature:'РАЗРАБОТКА ФУНКЦИИ',autonomous_build:'СОЗДАНИЕ СЕРВИСА',autonomous_maintenance:'ДЛИТЕЛЬНАЯ ДОРАБОТКА',custom:'ПОЛЬЗОВАТЕЛЬСКАЯ ЗАДАЧА'};
+      const label = labels[task.mode] || 'ЗАДАЧА КОМАНДЫ';
       const stage = task.progressLabel || task.lastEvent?.message || task.events?.at(-1)?.message || 'Ожидание запуска';
-      return '<div class="factory-task-row"><div class="factory-task-main"><b>'+label+'</b><small>'+escapeHtml(task.prompt||'')+'</small><div class="factory-progress"><i style="width:'+Math.max(0,Math.min(100,Number(task.progress||0)))+'%"></i></div><small>'+escapeHtml(stage)+' · '+Number(task.progress||0)+'%</small></div><span class="factory-task-state '+state+'">'+escapeHtml(statusLabel)+'</span><button type="button" data-factory-open="'+escapeHtml(task.id)+'">ОТКРЫТЬ</button>'+(['queued','running'].includes(task.status)?'<button type="button" class="danger" data-factory-cancel="'+escapeHtml(task.id)+'">СТОП</button>':'')+'</div>';
+      const cycleMeta = task.maxCycles>1 ? '<small>ЦИКЛ '+(Number(task.cycleIndex||0)+1)+' / '+Number(task.maxCycles)+' · '+Number(task.durationMinutes||0)+' МИН</small>' : '';
+      const projectMeta = task.projectPath ? '<small>ПРОЕКТ: '+escapeHtml(task.projectPath)+'</small>' : '';
+      return '<div class="factory-task-row"><div class="factory-task-main"><b>'+label+'</b>'+projectMeta+'<small>'+escapeHtml(task.prompt||'')+'</small>'+cycleMeta+'<div class="factory-progress"><i style="width:'+Math.max(0,Math.min(100,Number(task.progress||0)))+'%"></i></div><small>'+escapeHtml(stage)+' · '+Number(task.progress||0)+'%</small></div><span class="factory-task-state '+state+'">'+escapeHtml(statusLabel)+'</span><button type="button" data-factory-open="'+escapeHtml(task.id)+'">ОТКРЫТЬ</button>'+(['queued','running'].includes(task.status)?'<button type="button" class="danger" data-factory-cancel="'+escapeHtml(task.id)+'">СТОП</button>':'')+'</div>';
     }).join('') : '<p class="admin-muted">Пока нет задач. Запусти первый аудит сайта.</p>';
   }
   async function loadFactoryTasksOnly() {
     if (factoryPollBusy) return;
     factoryPollBusy = true;
     try {
-      const [tasks,ideas] = await Promise.all([factoryApi('tasks?limit=12'),factoryApi('ideas')]);
+      const requests=[factoryApi('tasks?limit=12'),factoryApi('ideas')];
+      if(String(authUser.role||'').toLowerCase()==='owner') requests.push(factoryApi('cloudflare/actions'));
+      const [tasks,ideas,cloudflareActions]=await Promise.all(requests);
       renderFactoryTasks(tasks.tasks||[]);
       renderFactoryIdeas(ideas.ideas||[]);
+      if(cloudflareActions) renderFactoryCloudflareActions(cloudflareActions.actions||[]);
       if (factoryActiveTask) {
         const current=(tasks.tasks||[]).find(task=>task.id===factoryActiveTask);
         if (current) await loadFactoryTaskDetail(factoryActiveTask);
@@ -888,7 +900,9 @@
     ).join('');
     const canPublish=(task.changes||[]).some(change=>change.status==='proposed');
     const publish=canPublish&&String(authUser.role||'').toLowerCase()==='owner'?'<div class="factory-control-actions"><button type="button" class="admin-primary-button" data-factory-publish="'+escapeHtml(task.id)+'">СОЗДАТЬ GITHUB PULL REQUEST</button></div>':'';
-    node.innerHTML='<div class="factory-detail-head"><b>'+escapeHtml(task.status.toUpperCase())+' · '+Number(task.progress||0)+'%</b><button type="button" data-factory-close-detail>ЗАКРЫТЬ</button></div><p>'+escapeHtml(task.prompt||'')+'</p><p class="admin-muted">'+escapeHtml(task.progressLabel||'')+'</p>'+snapshot+screenshot+'<h4>КОМАНДА В РАБОТЕ · '+agentStates.filter(a=>a.status==='running').length+' ACTIVE</h4><div class="factory-live-agent-grid">'+agents+'</div><h4>LIVE ACTIVITY</h4><div class="factory-live-events">'+events+'</div><h4>ОТЧЁТЫ СПЕЦИАЛИСТОВ</h4>'+(results||'<p class="admin-muted">Результаты появятся по мере выполнения.</p>')+(changes?'<h4>GIT CHANGE PROPOSALS</h4>'+changes+publish:'')+(task.warnings?.length?'<p class="admin-error">'+escapeHtml(task.warnings.join(' · '))+'</p>':'')+(task.error?'<p class="admin-error">'+escapeHtml(task.error)+'</p>':'');
+    const cycleStatus=task.maxCycles>1?'<p class="factory-cycle-meta">ЦИКЛ '+(Number(task.cycleIndex||0)+1)+' ИЗ '+Number(task.maxCycles)+' · СРОК ДО '+escapeHtml(task.deadlineAt||'')+'</p>':'';
+    const cycleHistory=(task.cycleHistory||[]).length?'<details class="factory-result"><summary>ИСТОРИЯ ЦИКЛОВ <small>'+task.cycleHistory.length+'</small></summary><pre>'+escapeHtml(JSON.stringify(task.cycleHistory,null,2))+'</pre></details>':'';
+    node.innerHTML='<div class="factory-detail-head"><b>'+escapeHtml(task.status.toUpperCase())+' · '+Number(task.progress||0)+'%</b><button type="button" data-factory-close-detail>ЗАКРЫТЬ</button></div><p>'+escapeHtml(task.prompt||'')+'</p><p class="admin-muted">'+escapeHtml(task.progressLabel||'')+'</p>'+cycleStatus+snapshot+screenshot+'<h4>КОМАНДА В РАБОТЕ · '+agentStates.filter(a=>a.status==='running').length+' ACTIVE</h4><div class="factory-live-agent-grid">'+agents+'</div><h4>LIVE ACTIVITY</h4><div class="factory-live-events">'+events+'</div><h4>ОТЧЁТЫ СПЕЦИАЛИСТОВ · ЦИКЛ '+(Number(task.cycleIndex||0)+1)+'</h4>'+(results||'<p class="admin-muted">Результаты появятся по мере выполнения.</p>')+cycleHistory+(changes?'<h4>РАБОЧИЕ ИЗМЕНЕНИЯ · '+(task.projectPath||'LEDERG NET')+'</h4>'+changes+publish:'')+(task.warnings?.length?'<p class="admin-error">'+escapeHtml(task.warnings.join(' · '))+'</p>':'')+(task.error?'<p class="admin-error">'+escapeHtml(task.error)+'</p>':'');
     node.querySelectorAll('details').forEach((item,index)=>{if(priorOpen[index])item.open=true;});
     const liveEvents=node.querySelector('.factory-live-events');
     if(liveEvents)liveEvents.scrollTop=priorScroll;
@@ -914,13 +928,37 @@
     $('factory-git-connect').disabled=!owner;
     $('factory-git-disconnect').disabled=!factoryGitConnected||!owner;
   }
+  function renderFactoryCloudflare(cloudflare) {
+    factoryCloudflareConnected=!!cloudflare.connected;
+    const owner=String(authUser.role||'').toLowerCase()==='owner';
+    $('factory-cloudflare-state').textContent=factoryCloudflareConnected?'CONNECTED':'NOT CONNECTED';
+    $('factory-cloudflare-state').classList.toggle('owner',factoryCloudflareConnected);
+    $('factory-cloudflare-description').textContent=factoryCloudflareConnected
+      ? 'Подключён Cloudflare Account '+(cloudflare.accountId||'')+'. Токен зашифрован и не передаётся моделям. Доступны Worker Scripts, '+(cloudflare.capabilities||[]).join(', ')+'.'
+      : 'Подключи Cloudflare API Token. Нейронки смогут изучать Worker Scripts, D1 и KV. Новые Worker создаются только в изолированном Preview-пространстве после подтверждения владельца.';
+    $('factory-cloudflare-token-row').hidden=false;
+    $('factory-cloudflare-token').placeholder=factoryCloudflareConnected?'Вставь новый токен для замены текущего':'Вставь Cloudflare API Token';
+    $('factory-cloudflare-connect').textContent=factoryCloudflareConnected?'ЗАМЕНИТЬ CLOUDFLARE TOKEN':'＋ ПОДКЛЮЧИТЬ CLOUDFLARE';
+    $('factory-cloudflare-connect').disabled=!owner;
+    $('factory-cloudflare-disconnect').disabled=!factoryCloudflareConnected||!owner;
+  }
+  function renderFactoryCloudflareActions(actions) {
+    const pending=actions.filter(item=>item.status==='pending').length;
+    $('factory-cloudflare-action-count').textContent=String(pending)+' ОЖИДАЕТ';
+    $('factory-cloudflare-actions').innerHTML=actions.length?actions.map(item=>{
+      const state=item.status==='deployed_isolated'?'done':item.status==='rejected'?'failed':'running';
+      const controls=item.status==='pending'?'<div class="factory-control-actions"><button type="button" class="admin-primary-button" data-cloudflare-action-decision="approved" data-id="'+escapeHtml(item.id)+'">СОЗДАТЬ PREVIEW WORKER</button><button type="button" class="danger" data-cloudflare-action-decision="rejected" data-id="'+escapeHtml(item.id)+'">ОТКЛОНИТЬ</button></div>':'';
+      return '<article class="factory-cf-action"><div class="factory-idea-head"><b>'+escapeHtml(item.scriptName||'Cloudflare action')+'</b><span class="factory-task-state '+state+'">'+escapeHtml(item.status.toUpperCase())+'</span></div><p>'+escapeHtml(item.summary||'')+'</p><small>Задача: '+escapeHtml(item.taskId||'—')+' · '+escapeHtml(item.createdAt||'')+'</small>'+(item.codePreview?'<details class="factory-result"><summary>ПРОВЕРИТЬ КОД <small>до 5000 символов</small></summary><pre>'+escapeHtml(item.codePreview)+'</pre></details>':'')+(item.error?'<small class="admin-error">'+escapeHtml(item.error)+'</small>':'')+(item.deploymentId?'<small>Deployment: '+escapeHtml(item.deploymentId)+' · без публичного маршрута</small>':'')+controls+'</article>';
+    }).join(''):'<p class="admin-muted">Пока нет предложений Cloudflare.</p>';
+  }
   function renderFactoryMail(mail) {
     $('factory-mail-state').textContent=mail.connected?'CONNECTED':'NOT CONNECTED';
     $('factory-mail-state').classList.toggle('owner',!!mail.connected);
     $('factory-mail-description').textContent=mail.connected
-      ? 'Подключён отдельный адрес '+mail.address+'. Ключ '+(mail.keyPrefix||'')+' зашифрован и ограничен только этой почтой.'
-      : 'Будет создан отдельный почтовый адрес ai-factory@ledmail.cc.cd. Агентам разрешается читать только этот почтовый ящик; API-ключ ограничен одним mailbox и хранится зашифрованным.';
-    $('factory-mail-connect').disabled=!!mail.connected||String(authUser.role||'').toLowerCase()!=='owner';
+      ? 'Подключён отдельный адрес '+mail.address+'. Ключ '+(mail.keyPrefix||'')+' зашифрован и ограничен только этой почтой.'+(mail.uniqueAddress===false?' Старый адрес можно заменить на новый случайный адрес с длинным уникальным именем.':'')
+      : 'Будет создан отдельный случайный адрес LEDERG MAIL с длинным уникальным именем. Агентам разрешается читать только этот почтовый ящик; API-ключ ограничен одним mailbox и хранится зашифрованным.';
+    $('factory-mail-connect').textContent=mail.connected&&mail.uniqueAddress===false?'ЗАМЕНИТЬ НА УНИКАЛЬНЫЙ AI-АДРЕС':'＋ ПОДКЛЮЧИТЬ LEDERG MAIL';
+    $('factory-mail-connect').disabled=(!!mail.connected&&mail.uniqueAddress!==false)||String(authUser.role||'').toLowerCase()!=='owner';
     $('factory-mail-scan').disabled=!mail.connected||String(authUser.role||'').toLowerCase()!=='owner';
     if (mail.lastScannedAt) $('factory-mail-status').textContent='Последняя проверка: '+mail.lastScannedAt;
   }
@@ -936,18 +974,34 @@
     renderFactoryTaskDetail(data.task);
     if(['completed','completed_with_warnings','failed','cancelled'].includes(data.task.status)) factoryActiveTask='';
   }
+  function syncFactoryProjectFields() {
+    const mode=$('factory-task-mode').value;
+    const show=['autonomous_build','autonomous_maintenance'].includes(mode);
+    $('factory-project-fields').hidden=!show;
+    $('factory-project-path').value=mode==='autonomous_build'&&$('factory-project-path').value==='services/'?'services/new-service':$('factory-project-path').value;
+    $('factory-duration').disabled=!show;
+    $('factory-max-cycles').disabled=!show;
+  }
+  $('factory-task-mode').addEventListener('change',syncFactoryProjectFields);
+  syncFactoryProjectFields();
   $('factory-task-form').addEventListener('submit',async event=>{
     event.preventDefault();
     const button=$('factory-task-submit');
     const mode=$('factory-task-mode').value;
     const prompt=$('factory-task-prompt').value.trim();
-    if(mode==='custom'&&!prompt){adminSetStatus('factory-task-status','Для пользовательской задачи напиши задание.','error');return;}
+    const autonomous=['autonomous_build','autonomous_maintenance'].includes(mode);
+    if((mode==='custom'||autonomous)&&!prompt){adminSetStatus('factory-task-status','Для этой задачи обязательно опиши требуемый результат.','error');return;}
+    const projectPath=$('factory-project-path').value.trim().replace(/\\/g,'/').replace(/^\/+|\/+$/g,'');
+    if(autonomous&&!projectPath){adminSetStatus('factory-task-status','Укажи папку проекта.','error');return;}
+    if(mode==='autonomous_build'&&!/^services\/[a-z0-9][a-z0-9._-]{1,48}$/i.test(projectPath)){adminSetStatus('factory-task-status','Для нового сервиса используй папку services/название-сервиса.','error');return;}
     button.disabled=true;
-    adminSetStatus('factory-task-status','Ставим задачу в долговечную очередь…');
+    adminSetStatus('factory-task-status',autonomous?'Ставим длительную задачу в Cloudflare Durable Queue…':'Ставим задачу в очередь…');
     try{
-      const data=await factoryApi('tasks',{method:'POST',body:JSON.stringify({mode,prompt})});
+      const payload={mode,prompt,projectName:$('factory-project-name').value.trim(),projectPath,durationMinutes:Number($('factory-duration').value),maxCycles:Number($('factory-max-cycles').value)};
+      const data=await factoryApi('tasks',{method:'POST',body:JSON.stringify(payload)});
       $('factory-task-prompt').value='';
-      adminSetStatus('factory-task-status','Задача создана. Полный репозиторий индексируется, специалисты работают параллельными группами.','ok');
+      const message=autonomous?'Задача запущена. Циклы разработки будут повторяться до истечения времени или лимита циклов. Можно закрыть вкладку.':'Задача создана. Репозиторий индексируется, специалисты работают параллельными группами.';
+      adminSetStatus('factory-task-status',message,'ok');
       await loadFactoryTasksOnly();
       await loadFactoryTaskDetail(data.task.id);
     }catch(error){adminSetStatus('factory-task-status',error.message,'error');}
@@ -969,6 +1023,43 @@
       $('factory-pause').textContent=factorySettings.paused?'ВОЗОБНОВИТЬ':'ПРИОСТАНОВИТЬ';
       adminSetStatus('factory-settings-status',factorySettings.paused?'Команда приостановлена.':'Команда возобновлена.','ok');
     }catch(error){adminSetStatus('factory-settings-status',error.message,'error');}
+  });
+  $('factory-cloudflare-connect').addEventListener('click',async()=>{
+    const token=$('factory-cloudflare-token').value.trim();
+    const accountId=$('factory-cloudflare-account-id').value.trim();
+    if(!token){adminSetStatus('factory-cloudflare-status','Вставь Cloudflare API Token. Текущий доступ останется активным.','error');return;}
+    if(!window.confirm('Проверить и сохранить зашифрованный токен Cloudflare для аккаунта '+accountId+'?'))return;
+    const button=$('factory-cloudflare-connect');button.disabled=true;
+    adminSetStatus('factory-cloudflare-status','Проверяем токен Cloudflare и доступ к Workers Scripts…');
+    try{
+      const data=await factoryApi('cloudflare/connect',{method:'POST',body:JSON.stringify({token,accountId})});
+      $('factory-cloudflare-token').value='';
+      renderFactoryCloudflare(data.cloudflare||{connected:true,accountId});
+      adminSetStatus('factory-cloudflare-status',data.message||'Cloudflare API подключён.','ok');
+    }catch(error){adminSetStatus('factory-cloudflare-status',error.message||'Не удалось подключить Cloudflare.','error');}
+    finally{button.disabled=false;renderFactoryCloudflare({connected:factoryCloudflareConnected,accountId:$('factory-cloudflare-account-id').value});}
+  });
+  $('factory-cloudflare-disconnect').addEventListener('click',async()=>{
+    if(!window.confirm('Отключить Cloudflare API от AI FACTORY?'))return;
+    try{
+      const data=await factoryApi('cloudflare/disconnect',{method:'POST',body:'{}'});
+      renderFactoryCloudflare(data.cloudflare||{connected:false});
+      adminSetStatus('factory-cloudflare-status','Cloudflare API отключён.','ok');
+    }catch(error){adminSetStatus('factory-cloudflare-status',error.message||'Не удалось отключить Cloudflare.','error');}
+  });
+  $('factory-cloudflare-actions').addEventListener('click',async event=>{
+    const button=event.target.closest('[data-cloudflare-action-decision]');
+    if(!button)return;
+    const decision=button.dataset.cloudflareActionDecision;
+    if(decision==='approved'&&!window.confirm('Создать отдельный Cloudflare Preview Worker? Существующие production Workers и DNS не изменяются; публичный маршрут не создаётся.'))return;
+    button.disabled=true;
+    adminSetStatus('factory-cloudflare-status',decision==='approved'?'Создаём изолированный Preview Worker…':'Отклоняем предложение…');
+    try{
+      await factoryApi('cloudflare/actions/'+encodeURIComponent(button.dataset.id)+'/decision',{method:'POST',body:JSON.stringify({decision})});
+      const data=await factoryApi('cloudflare/actions');
+      renderFactoryCloudflareActions(data.actions||[]);
+      adminSetStatus('factory-cloudflare-status',decision==='approved'?'Preview Worker создан. Публичный маршрут не настроен.':'Предложение отклонено.','ok');
+    }catch(error){adminSetStatus('factory-cloudflare-status',error.message||'Не удалось обработать предложение.','error');button.disabled=false;}
   });
   $('factory-git-connect').addEventListener('click',async()=>{
     const token=$('factory-git-token').value.trim();
@@ -994,7 +1085,7 @@
     }catch(error){adminSetStatus('factory-git-status',error.message||'Не удалось отключить GitHub.','error');}
   });
   $('factory-mail-connect').addEventListener('click',async()=>{
-    if(!window.confirm('Создать отдельный почтовый адрес ai-factory@ledmail.cc.cd и выдать AI FACTORY доступ только к этой почте?'))return;
+    if(!window.confirm('Создать уникальный LEDERG MAIL адрес для AI FACTORY? Если подключён старый адрес, он будет заменён новым; текущие письма старого ящика автоматически не переносятся.'))return;
     const button=$('factory-mail-connect');button.disabled=true;
     adminSetStatus('factory-mail-status','Создаём отдельную почту и ограниченный API-ключ…');
     try{

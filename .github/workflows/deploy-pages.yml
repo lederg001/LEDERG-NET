@@ -85,6 +85,7 @@ jobs:
           grep -Fx 'lederg-net.cc.cd' CNAME
           mkdir -p public
           cp index.html styles.css styles-v3.css app.js panzer-tools.js music-cover.svg manifest.webmanifest favicon.svg 404.html CNAME sw.js LEDERG-NET-AGENT.bat LEDERG-NET-AGENT.ps1 LEDERG-NET-ACCELERATION.bat LEDERG-NET-ACCELERATION.ps1 LEDERG-NET-RU.bat LEDERG-NET-RU.ps1 public/
+          if [ -d services ]; then cp -R services public/; fi
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4

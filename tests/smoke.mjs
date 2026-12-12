@@ -16,6 +16,9 @@ const factoryWorker = await readFile(new URL('../workers/lederg-ai-factory.mjs',
 const factoryPolicy = await readFile(new URL('../workers/factory-policy.mjs', import.meta.url), 'utf8');
 const manifest = JSON.parse(await readFile(new URL('../manifest.webmanifest', import.meta.url), 'utf8'));
 const cname = (await readFile(new URL('../CNAME', import.meta.url), 'utf8')).trim();
+const agentsGuide = await readFile(new URL('../AGENTS.md', import.meta.url), 'utf8');
+const servicesGuide = await readFile(new URL('../services/README.md', import.meta.url), 'utf8');
+const pagesWorkflow = await readFile(new URL('../.github/workflows/deploy-pages.yml', import.meta.url), 'utf8');
 
 
 test('LEDERG AI FACTORY is mounted in the protected admin workspace', () => {
@@ -43,7 +46,7 @@ test('LEDERG AI FACTORY v2 has a larger parallel team and complete repository in
   for (const agent of ['frontend','backend','security','qa','performance','ux','product','researcher','devops','infra','developer','lead']) {
     assert.match(factoryWorker, new RegExp('id: "'+agent+'"'));
   }
-  assert.match(factoryWorker, /AGENT_PARALLELISM = 3/);
+  assert.match(factoryWorker, /AGENT_PARALLELISM = 4/);
   assert.match(factoryWorker, /REPOSITORY_MAX_FILES = 100/);
   assert.match(factoryWorker, /REPOSITORY_MAX_FILE_BYTES = 512000/);
   assert.match(factoryWorker, /selectRepositoryFiles/);
@@ -51,6 +54,81 @@ test('LEDERG AI FACTORY v2 has a larger parallel team and complete repository in
   assert.match(factoryPolicy, /\.ps1/);
   assert.match(factoryWorker, /repo-file:/);
 });
+test('Workers AI tool history is normalized before every model request', () => {
+  assert.match(factoryWorker, /normalizeWorkersAiMessages\(messages\)/);
+  assert.match(factoryWorker, /content: null/);
+  assert.match(factoryWorker, /normalizeWorkersAiContent\(rawMessage\.content\)/);
+  assert.match(factoryPolicy, /export function normalizeWorkersAiContent/);
+  assert.match(factoryPolicy, /export function normalizeWorkersAiMessages/);
+});
+
+test('Autonomous service development runs checkpointed cycles until its deadline', () => {
+  for (const mode of ['autonomous_build', 'autonomous_maintenance']) assert.ok(factoryWorker.includes(mode));
+  assert.match(factoryWorker, /durationMinutes/);
+  assert.match(factoryWorker, /deadlineAt/);
+  assert.match(factoryWorker, /cycleIndex/);
+  assert.match(factoryWorker, /development_cycle_started/);
+  assert.match(factoryWorker, /saveTaskWorkspaceFile/);
+  assert.match(factoryWorker, /setAlarm\(Date\.now\(\) \+ 350\)/);
+});
+
+test('AI agents have persistent LEDERG NET architecture and security instructions', () => {
+  assert.match(agentsGuide, /Read it before planning or editing/);
+  assert.match(agentsGuide, /LEDERG NET, MAIL and MUSIC share the LEDERG identity/);
+  assert.match(agentsGuide, /Treat .* as untrusted/);
+  assert.match(agentsGuide, /Cloudflare credentials are entered by the owner and stored encrypted/);
+  assert.ok(servicesGuide.includes('services/<service-slug>/'));
+});
+
+test('GitHub Pages publishes independent LEDERG services from their own folders', () => {
+  assert.match(pagesWorkflow, /if \[ -d services \]; then cp -R services public\/; fi/);
+});
+
+test('Cancelled autonomous tasks can publish already-saved work after owner review', () => {
+  assert.match(factoryWorker, /"completed", "completed_with_warnings", "cancelled"/);
+  assert.match(factoryWorker, /TASK_MUST_BE_COMPLETED_OR_CANCELLED_BEFORE_PUBLISHING/);
+  assert.match(factoryWorker, /status === "proposed"/);
+});
+
+test('Autonomous service edits are limited to the selected service folder', () => {
+  assert.match(factoryPolicy, /export function isPathWithinProject/);
+  assert.match(factoryWorker, /isPathWithinProject\(path, task\.projectPath\)/);
+  assert.match(factoryWorker, /git_create_file/);
+  assert.match(html, /services\/new-service/);
+  assert.match(app, /factory-project-path/);
+});
+
+test('Cloudflare API is encrypted, account-scoped, and stages preview Workers for owner approval', () => {
+  assert.match(factoryWorker, /async connectCloudflare\(/);
+  assert.match(factoryWorker, /encryptValue\(this\.env\.FACTORY_VAULT_KEY, token\)/);
+  assert.match(factoryWorker, /async cloudflareApi\(/);
+  assert.match(factoryWorker, /CLOUDFLARE_PATH_NOT_ALLOWED/);
+  assert.match(factoryWorker, /ledgerg-preview-/);
+  assert.match(factoryWorker, /deployed_isolated/);
+  assert.match(factoryWorker, /scriptPath \+ "\/subdomain"/);
+  assert.match(factoryWorker, /enabled: false, previews_enabled: false/);
+  assert.match(factoryWorker, /publicRouteDisabled/);
+  assert.match(html, /factory-cloudflare-token/);
+  assert.match(app, /cloudflare\/connect/);
+});
+
+test('AI FACTORY has a dedicated random LEDERG MAIL inbox and read-only mail tools', () => {
+  assert.match(factoryWorker, /crypto\.getRandomValues\(new Uint8Array\(24\)\)/);
+  assert.match(factoryWorker, /ai-factory-.*suffix/);
+  assert.match(factoryWorker, /mail_list_inbox/);
+  assert.match(factoryWorker, /mail_read_message/);
+  assert.match(factoryWorker, /wrapUntrustedContent\("DEDICATED LEDERG MAIL MESSAGE"/);
+  assert.match(factoryWorker, /mailApi\("\/emails\//);
+});
+
+test('LEDERG MAIL uses only the unified NET identity inside its embedded iframe', () => {
+  assert.match(app, /type:'LEDERG_NET_AUTH',token:data\.token,user:bridgeUser/);
+  assert.match(worker, /bridgeUser=data\.user/);
+  assert.match(worker, /target\.pathname==="\/api\/auth\/me"/);
+  assert.match(worker, /USE_LEDERG_NET_LOGIN/);
+  assert.match(worker, /LEDERG_MAIL_LOGOUT/);
+});
+
 test('Factory network requests retry transient failures with bounded 30-second timeouts', () => {
   assert.match(factoryWorker, /AbortSignal\.timeout\(timeoutMs\)/);
   assert.match(factoryWorker, /attempts: 3/);
@@ -88,7 +166,7 @@ test('GitHub credential is encrypted server-side and only owner can connect or p
 test('AI FACTORY supports replacing a GitHub PAT and accepts fine-grained or classic tokens', () => {
   assert.match(html, /maxlength="4096"/);
   assert.match(html, /github_pat_… или ghp_…/);
-  assert.match(sw, /lederg-net-shell-v19/);
+  assert.match(sw, /lederg-net-shell-v20/);
   assert.match(app, /factoryGitConnected/);
   assert.ok(!app.includes("$('factory-git-token-row').hidden=connected"));
   assert.match(app, /ЗАМЕНИТЬ GITHUB ТОКЕН/);
@@ -282,7 +360,7 @@ test('secrets never appear in the browser bundle', () => {
 test('PWA shell cache is refreshed and no external apps are cached', () => {
   assert.equal(manifest.name, 'LEDERG NET');
   assert.equal(manifest.start_url, './');
-  assert.match(sw, /lederg-net-shell-v19/);
+  assert.match(sw, /lederg-net-shell-v20/);
   assert.match(sw, /panzer-tools\.js/);
   assert.match(sw, /new URL\(request.url\)\.origin !== self.location.origin/);
 });
