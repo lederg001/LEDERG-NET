@@ -670,9 +670,9 @@
           const data=await api('/api/panzer/phone?'+new URLSearchParams({phone:phone.number}));
           rows.push(['ИСХОДНЫЙ ОПЕРАТОРСКИЙ ДИАПАЗОН',data.operator||'Не определён']);
           if(data.region)rows.push(['РЕГИОН ДИАПАЗОНА',data.region]);
-          if(data.city)rows.push(['ГОРОД / ЗОНА',data.city]);
+          if(data.city)rows.push(['ГОРОД / ЗОНА НУМЕРАЦИИ',data.city]);
           if(data.code)rows.push(['КОД ДИАПАЗОНА',data.code]);
-          note=data.note||note;
+          note=(data.note||note)+' Город указывает на регион выдачи диапазона и не является текущим местоположением абонента.';
         }catch(error){
           rows.push(['СПРАВОЧНИК ОПЕРАТОРОВ','Временно недоступен']);
           note+=' Проверка оператора не прошла: '+String(error.message||'ошибка источника');
@@ -687,6 +687,34 @@
     }catch(error){
       setPanzerMessage('panzer-phone-result',error.message||'Не удалось проверить номер.',true);
     }finally{button.disabled=false;}
+  });
+  function searchPublicUsername(raw) {
+    const username=String(raw||'').trim().replace(/^@/,'');
+    if(!/^[a-zA-Z0-9._-]{2,32}$/.test(username)||/^\+?\d{7,15}$/.test(username)||username.includes('..')){
+      setPanzerMessage('panzer-social-results','Введи публичный username длиной 2–32 символа. Телефоны и email не принимаются.',true);
+      return;
+    }
+    const platforms=[['VK','vk.com'],['Telegram','t.me'],['Instagram','instagram.com'],['TikTok','tiktok.com'],['GitHub','github.com'],['YouTube','youtube.com'],['X','x.com'],['Reddit','reddit.com']];
+    const output=$('panzer-social-results');output.replaceChildren();
+    const grid=document.createElement('div');grid.className='panzer-social-grid';
+    for(const [name,domain] of platforms){
+      const card=document.createElement('article');card.className='panzer-social-item';
+      const title=document.createElement('b');title.textContent=name;
+      const link=document.createElement('a');
+      link.href='https://duckduckgo.com/?'+new URLSearchParams({q:'site:'+domain+' "'+username+'"'}).toString();
+      link.target='_blank';link.rel='noopener noreferrer';link.textContent='ИСКАТЬ ПУБЛИЧНО';
+      const direct=document.createElement('a');
+      direct.href='https://'+domain+'/'+encodeURIComponent(username);
+      direct.target='_blank';direct.rel='noopener noreferrer';direct.textContent='ПРОВЕРИТЬ ПРОФИЛЬ';
+      card.append(title,link,direct);grid.appendChild(card);
+    }
+    output.appendChild(grid);
+    const note=document.createElement('p');note.className='panzer-result-note';
+    note.textContent='Это ссылки на публичный поиск и возможные страницы профиля. Наличие аккаунта подтверждается только содержимым открытой страницы; совпадение username не доказывает личность одного человека.';
+    output.appendChild(note);output.classList.remove('error');
+  }
+  $('panzer-social-form').addEventListener('submit',event=>{
+    event.preventDefault();searchPublicUsername($('panzer-social-input').value);
   });
   $('panzer-pagespeed-form').addEventListener('submit',async event=>{
     event.preventDefault();
@@ -1026,10 +1054,82 @@
       node.classList.add('offline');
     }
   }
+  function appendNeiroInline(parent, value) {
+    const parts = String(value || '').split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
+    for (const part of parts) {
+      if (!part) continue;
+      if (part.startsWith('`') && part.endsWith('`')) {
+        const code = document.createElement('code');
+        code.className = 'neiro-inline-code';
+        code.textContent = part.slice(1, -1);
+        parent.appendChild(code);
+      } else if (part.startsWith('**') && part.endsWith('**')) {
+        const strong = document.createElement('strong');
+        strong.textContent = part.slice(2, -2);
+        parent.appendChild(strong);
+      } else parent.appendChild(document.createTextNode(part));
+    }
+  }
+  function appendNeiroTextBlocks(parent, text) {
+    const lines = String(text).split(/\r?\n/);
+    let list = null;
+    for (const line of lines) {
+      const bullet = /^\s*[-*]\s+(.+)$/.exec(line);
+      if (bullet) {
+        if (!list) { list = document.createElement('ul'); parent.appendChild(list); }
+        const item = document.createElement('li');
+        appendNeiroInline(item, bullet[1]);
+        list.appendChild(item);
+        continue;
+      }
+      list = null;
+      if (!line.trim()) continue;
+      const heading = /^(#{1,3})\s+(.+)$/.exec(line);
+      const block = document.createElement(heading ? 'h' + heading[1].length : 'p');
+      block.className = heading ? 'neiro-rich-heading' : 'neiro-rich-paragraph';
+      appendNeiroInline(block, heading ? heading[2] : line);
+      parent.appendChild(block);
+    }
+  }
+  function renderNeiroContent(node, content) {
+    const source = String(content || '');
+    const blocks = /\x60\x60\x60([a-zA-Z0-9_+.-]*)[^\S\r\n]*\r?\n([\s\S]*?)\x60\x60\x60/g;
+    let cursor = 0, match;
+    while ((match = blocks.exec(source))) {
+      if (match.index > cursor) appendNeiroTextBlocks(node, source.slice(cursor, match.index));
+      const wrap = document.createElement('section');
+      wrap.className = 'neiro-code-block';
+      const bar = document.createElement('div');
+      bar.className = 'neiro-code-toolbar';
+      const language = document.createElement('span');
+      language.textContent = match[1] || 'CODE';
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'neiro-code-copy';
+      copy.textContent = 'КОПИРОВАТЬ';
+      const codeText = match[2].replace(/\n$/, '');
+      copy.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(codeText);
+          copy.textContent = 'СКОПИРОВАНО';
+          copy.classList.add('copied');
+        } catch (_) { copy.textContent = 'НЕТ ДОСТУПА'; }
+      });
+      bar.append(language, copy);
+      const pre = document.createElement('pre');
+      const code = document.createElement('code');
+      code.textContent = codeText;
+      pre.appendChild(code);
+      wrap.append(bar, pre);
+      node.appendChild(wrap);
+      cursor = blocks.lastIndex;
+    }
+    if (cursor < source.length) appendNeiroTextBlocks(node, source.slice(cursor));
+  }
   function addNeiroMessage(role, content) {
     const node = document.createElement('div');
     node.className = 'neiro-message ' + role;
-    node.textContent = String(content || '');
+    renderNeiroContent(node, content);
     $('neiro-messages').appendChild(node);
     $('neiro-messages').scrollTop = $('neiro-messages').scrollHeight;
   }

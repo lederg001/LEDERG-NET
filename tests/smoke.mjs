@@ -170,7 +170,7 @@ test('secrets never appear in the browser bundle', () => {
 test('PWA shell cache is refreshed and no external apps are cached', () => {
   assert.equal(manifest.name, 'LEDERG NET');
   assert.equal(manifest.start_url, './');
-  assert.match(sw, /lederg-net-shell-v15/);
+  assert.match(sw, /lederg-net-shell-v16/);
   assert.match(sw, /panzer-tools\.js/);
   assert.match(sw, /new URL\(request.url\)\.origin !== self.location.origin/);
 });
@@ -812,4 +812,25 @@ test('PANZER NEIRO falls back to GPT-OSS when GLM inference fails', async () => 
     assert.equal(data.fallback, true);
     assert.deepEqual(calls.map(call => call.model), ['@cf/zai-org/glm-4.7-flash', '@cf/openai/gpt-oss-20b']);
   } finally { globalThis.fetch = originalFetch; }
+});
+
+test('NEIRO renders fenced code blocks as copyable, safely constructed code panels', () => {
+  assert.match(app, /function renderNeiroContent/);
+  assert.match(app, /neiro-code-copy/);
+  assert.match(app, /navigator\.clipboard\.writeText/);
+  assert.match(css, /\.neiro-code-block/);
+  assert.match(css, /\.neiro-code-copy/);
+});
+test('PANZER exposes public username discovery without phone-to-account enumeration', () => {
+  assert.ok(html.includes('panzer-social-form'));
+  assert.ok(html.includes('panzer-social-results'));
+  assert.match(app, /function searchPublicUsername/);
+  assert.ok(app.includes("['VK','vk.com']"));
+  assert.ok(app.includes("['Telegram','t.me']"));
+  assert.doesNotMatch(app, /phone.*(?:vk|telegram|social).*lookup/i);
+});
+test('PANZER phone result clearly labels numbering geography and carrier limitations', () => {
+  assert.match(app, /ГОРОД \/ ЗОНА НУМЕРАЦИИ/);
+  assert.match(app, /не является текущим местоположением абонента/);
+  assert.match(worker, /getPanzerCached\(key\)/);
 });
