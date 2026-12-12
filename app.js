@@ -799,12 +799,13 @@
   let factorySettings = {paused:false,internetEnabled:true,model:'@cf/zai-org/glm-4.7-flash'};
   let factoryPollTimer = null;
   let factoryActiveTask = '';
+  let factoryPollBusy = false;
   async function loadFactoryDashboard() {
     try {
       $('factory-status').textContent = 'ONLINE';
       $('factory-status').classList.add('owner');
-      const [settings,agents,tasks,ideas,mail] = await Promise.all([
-        factoryApi('settings'),factoryApi('agents'),factoryApi('tasks?limit=12'),factoryApi('ideas'),factoryApi('mail/status')
+      const [settings,agents,tasks,ideas,mail,git] = await Promise.all([
+        factoryApi('settings'),factoryApi('agents'),factoryApi('tasks?limit=12'),factoryApi('ideas'),factoryApi('mail/status'),factoryApi('git/status')
       ]);
       factorySettings = settings.settings || factorySettings;
       $('factory-internet-toggle').checked = factorySettings.internetEnabled !== false;
@@ -816,6 +817,7 @@
       renderFactoryTasks(tasks.tasks||[]);
       renderFactoryIdeas(ideas.ideas||[]);
       renderFactoryMail(mail.mail||{connected:false});
+      renderFactoryGit(git.git||{connected:false});
       if (String(authUser.role||'').toLowerCase()==='owner') {
         const approvals = await factoryApi('mail/approvals');
         renderFactoryApprovals(approvals.approvals||[]);
@@ -830,42 +832,58 @@
     }
     if (!factoryPollTimer) factoryPollTimer = setInterval(() => {
       const panel = document.querySelector('[data-admin-panel="factory"]');
-      if (panel && !panel.hidden) loadFactoryTasksOnly();
-    }, 5000);
+      if (panel && !panel.hidden && !factoryPollBusy) loadFactoryTasksOnly();
+    }, 2500);
   }
   function renderFactoryAgents(agents) {
     $('factory-agents-list').innerHTML = agents.map(agent =>
-      '<article class="factory-agent"><span class="factory-agent-dot"></span><b>'+escapeHtml(agent.name)+'</b><strong>'+escapeHtml(agent.title)+'</strong><p>'+escapeHtml(agent.focus)+'</p><small>ROLE ACTIVE · DURABLE STATE</small></article>'
+      '<article class="factory-agent" data-agent-id="'+escapeHtml(agent.id)+'"><span class="factory-agent-dot"></span><b>'+escapeHtml(agent.name)+'</b><strong>'+escapeHtml(agent.title)+'</strong><p>'+escapeHtml(agent.focus)+'</p><small>READY · ON-DEMAND</small></article>'
     ).join('') || '<p class="admin-muted">Список агентов недоступен.</p>';
   }
   function renderFactoryTasks(tasks) {
     $('factory-tasks-list').innerHTML = tasks.length ? tasks.map(task => {
-      const state = task.cancelRequested?'paused':task.status==='completed'?'done':task.status==='failed'?'failed':task.status==='cancelled'?'paused':'running';
+      const state = task.cancelRequested?'paused':task.status==='completed'?'done':task.status==='completed_with_warnings'?'warning':task.status==='failed'?'failed':task.status==='cancelled'?'paused':'running';
       const statusLabel = task.cancelRequested?'STOPPING':task.status.toUpperCase();
-      const stage = task.events?.length ? task.events[task.events.length-1].message : 'Ожидание запуска';
-      return '<div class="factory-task-row"><div class="factory-task-main"><b>'+escapeHtml(task.mode==='site_audit'?'ПОЛНЫЙ АУДИТ':task.mode==='idea_scan'?'ПОИСК ИДЕЙ':'ПОЛЬЗОВАТЕЛЬСКАЯ ЗАДАЧА')+'</b><small>'+escapeHtml(task.prompt||'')+'</small><div class="factory-progress"><i style="width:'+Math.max(0,Math.min(100,Number(task.progress||0)))+'%"></i></div><small>'+escapeHtml(stage)+' · '+Number(task.progress||0)+'%</small></div><span class="factory-task-state '+state+'">'+escapeHtml(statusLabel)+'</span><button type="button" data-factory-open="'+escapeHtml(task.id)+'">ОТКРЫТЬ</button>'+(['queued','running'].includes(task.status)?'<button type="button" class="danger" data-factory-cancel="'+escapeHtml(task.id)+'">СТОП</button>':'')+'</div>';
+      const label = task.mode==='site_audit'?'ПОЛНЫЙ АУДИТ':task.mode==='idea_scan'?'ПОИСК ИДЕЙ':task.mode==='build_feature'?'РАЗРАБОТКА ФУНКЦИИ':'ПОЛЬЗОВАТЕЛЬСКАЯ ЗАДАЧА';
+      const stage = task.progressLabel || task.lastEvent?.message || task.events?.at(-1)?.message || 'Ожидание запуска';
+      return '<div class="factory-task-row"><div class="factory-task-main"><b>'+label+'</b><small>'+escapeHtml(task.prompt||'')+'</small><div class="factory-progress"><i style="width:'+Math.max(0,Math.min(100,Number(task.progress||0)))+'%"></i></div><small>'+escapeHtml(stage)+' · '+Number(task.progress||0)+'%</small></div><span class="factory-task-state '+state+'">'+escapeHtml(statusLabel)+'</span><button type="button" data-factory-open="'+escapeHtml(task.id)+'">ОТКРЫТЬ</button>'+(['queued','running'].includes(task.status)?'<button type="button" class="danger" data-factory-cancel="'+escapeHtml(task.id)+'">СТОП</button>':'')+'</div>';
     }).join('') : '<p class="admin-muted">Пока нет задач. Запусти первый аудит сайта.</p>';
   }
   async function loadFactoryTasksOnly() {
+    if (factoryPollBusy) return;
+    factoryPollBusy = true;
     try {
       const [tasks,ideas] = await Promise.all([factoryApi('tasks?limit=12'),factoryApi('ideas')]);
       renderFactoryTasks(tasks.tasks||[]);
       renderFactoryIdeas(ideas.ideas||[]);
       if (factoryActiveTask) {
         const current=(tasks.tasks||[]).find(task=>task.id===factoryActiveTask);
-        if (current) renderFactoryTaskDetail(current);
+        if (current) await loadFactoryTaskDetail(factoryActiveTask);
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally { factoryPollBusy = false; }
   }
   function renderFactoryTaskDetail(task) {
     const node=$('factory-task-detail');
     node.hidden=false;
+    const agentStates=task.agentStates||[];
+    const agents=agentStates.map(agent=>{
+      const state=agent.status==='completed'?'done':agent.status==='failed'?'failed':agent.status==='running'?'running':'waiting';
+      const progress=Math.max(0,Math.min(100,Number(agent.progress||0)));
+      return '<article class="factory-live-agent '+state+'"><div class="factory-live-agent-head"><b>'+escapeHtml(agent.id||'agent')+'</b><span>'+escapeHtml((agent.status||'waiting').toUpperCase())+'</span></div><small>'+escapeHtml(agent.currentAction||'Ожидает запуска')+'</small><div class="factory-progress"><i style="width:'+progress+'%"></i></div>'+(agent.error?'<small class="admin-error">'+escapeHtml(agent.error)+'</small>':'')+'</article>';
+    }).join('');
     const results=(task.results||[]).map(result =>
-      '<details class="factory-result"><summary>'+escapeHtml(result.label||result.agent)+' '+(result.model?'<small>'+escapeHtml(result.model)+'</small>':'')+'</summary><pre>'+escapeHtml(JSON.stringify(result.output,null,2))+'</pre></details>'
+      '<details class="factory-result"><summary>'+escapeHtml(result.label||result.agent)+' '+(result.model?'<small>'+escapeHtml(result.model)+'</small>':'')+' '+(result.failed?'<small>FAILED</small>':'')+'</summary><pre>'+escapeHtml(JSON.stringify(result.output,null,2))+'</pre></details>'
     ).join('');
-    const events=(task.events||[]).map(event=>'<div class="factory-event"><time>'+escapeHtml(event.at||'')+'</time><b>'+escapeHtml(event.agent||'system')+'</b><span>'+escapeHtml(event.message||'')+'</span></div>').join('');
+    const events=(task.events||[]).slice(-100).map(event=>'<div class="factory-event"><time>'+escapeHtml(event.at||'')+'</time><b>'+escapeHtml(event.agent||'system')+'</b><span>'+escapeHtml(event.message||'')+'</span></div>').join('');
     const screenshot=task.snapshot?.screenshotSaved?'<img class="factory-screenshot" alt="Скриншот сайта из Browser Run" src="'+CORE+'/api/factory/tasks/'+encodeURIComponent(task.id)+'/screenshot">':'';
-    node.innerHTML='<div class="factory-detail-head"><b>'+escapeHtml(task.status.toUpperCase())+' · '+Number(task.progress||0)+'%</b><button type="button" data-factory-close-detail>ЗАКРЫТЬ</button></div><p>'+escapeHtml(task.prompt||'')+'</p>'+screenshot+'<h4>ХОД РАБОТЫ</h4>'+events+'<h4>ОТЧЁТЫ АГЕНТОВ</h4>'+(results||'<p class="admin-muted">Результаты появятся по мере выполнения.</p>')+(task.error?'<p class="admin-error">'+escapeHtml(task.error)+'</p>':'');
+    const snapshot=task.snapshot?'<div class="factory-repo-meter"><b>ПОЛНЫЙ РЕПОЗИТОРИЙ</b><span>'+Number(task.snapshot.loadedFiles||0)+' / '+Number(task.snapshot.files||0)+' файлов</span><span>'+Number(task.snapshot.chars||0).toLocaleString('ru-RU')+' символов</span>'+(task.snapshot.failedFiles?'<small class="admin-error">Не загружено: '+Number(task.snapshot.failedFiles)+'</small>':'')+'</div>':'';
+    const changes=(task.changes||[]).map(change=>
+      '<article class="factory-change"><div class="factory-idea-head"><b>'+escapeHtml(change.path)+'</b><span class="factory-task-state '+(change.status==='published'?'done':'running')+'">'+escapeHtml(change.status.toUpperCase())+'</span></div><p>'+escapeHtml(change.summary||'')+'</p><pre>'+escapeHtml(change.preview||'')+'</pre>'+(change.pullRequestUrl?'<a target="_blank" rel="noopener" href="'+escapeHtml(change.pullRequestUrl)+'">ОТКРЫТЬ PULL REQUEST</a>':'')+'</article>'
+    ).join('');
+    const canPublish=(task.changes||[]).some(change=>change.status==='proposed');
+    const publish=canPublish&&String(authUser.role||'').toLowerCase()==='owner'?'<div class="factory-control-actions"><button type="button" class="admin-primary-button" data-factory-publish="'+escapeHtml(task.id)+'">СОЗДАТЬ GITHUB PULL REQUEST</button></div>':'';
+    node.innerHTML='<div class="factory-detail-head"><b>'+escapeHtml(task.status.toUpperCase())+' · '+Number(task.progress||0)+'%</b><button type="button" data-factory-close-detail>ЗАКРЫТЬ</button></div><p>'+escapeHtml(task.prompt||'')+'</p><p class="admin-muted">'+escapeHtml(task.progressLabel||'')+'</p>'+snapshot+screenshot+'<h4>КОМАНДА В РАБОТЕ · '+agentStates.filter(a=>a.status==='running').length+' ACTIVE</h4><div class="factory-live-agent-grid">'+agents+'</div><h4>LIVE ACTIVITY</h4><div class="factory-live-events">'+events+'</div><h4>ОТЧЁТЫ СПЕЦИАЛИСТОВ</h4>'+(results||'<p class="admin-muted">Результаты появятся по мере выполнения.</p>')+(changes?'<h4>GIT CHANGE PROPOSALS</h4>'+changes+publish:'')+(task.warnings?.length?'<p class="admin-error">'+escapeHtml(task.warnings.join(' · '))+'</p>':'')+(task.error?'<p class="admin-error">'+escapeHtml(task.error)+'</p>':'');
   }
   function renderFactoryIdeas(ideas) {
     $('factory-idea-count').textContent=String(ideas.length)+' IDEAS';
