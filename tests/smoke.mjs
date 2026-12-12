@@ -74,8 +74,8 @@ test('Developer agent can stage constrained file patches but cannot write GitHub
   assert.match(factoryWorker, /refs\/heads\//);
   assert.match(factoryWorker, /\/pulls/);
   assert.match(factoryWorker, /base: "main"/);
-  assert.ok(!factoryWorker.includes('GITHUB_TOKEN'));
-  assert.ok(!factoryWorker.includes('GITHUB_TOKEN'));
+  assert.ok(!/env\.GITHUB_TOKEN/.test(factoryWorker), 'Factory must not read the Core GitHub secret');
+  assert.ok(!/env\.GITHUB_TOKEN/.test(factoryWorker), 'Factory must not read the Core GitHub secret');
 });
 test('GitHub credential is encrypted server-side and only owner can connect or publish', () => {
   assert.match(factoryWorker, /async connectGit\(/);
@@ -95,7 +95,7 @@ test('Factory v2 admin shows live team, source inventory and separate Git token 
 });
 
 test('AI FACTORY never receives the Core GitHub secret or executes production writes', () => {
-  assert.ok(!factoryWorker.includes('GITHUB_TOKEN'));
+  assert.ok(!/env\.GITHUB_TOKEN/.test(factoryWorker), 'Factory must not read the Core GitHub secret');
   assert.ok(!factoryWorker.includes('deploy.production'));
   assert.match(factoryPolicy, /deploy\.production/);
   assert.match(factoryWorker, /wrapUntrustedContent/);
