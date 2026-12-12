@@ -117,6 +117,7 @@
     if ($('mail-frame').contentWindow && mailBridgeNonce) $('mail-frame').contentWindow.postMessage({type:'LEDERG_NET_LOGOUT',nonce:mailBridgeNonce}, '*');
     authUser = null;
     neiroHistory = [];
+    panzerNeiroHistory = [];
     if (window.speechSynthesis) window.speechSynthesis.cancel();
     updateAccountUI();
     tracks = [];
@@ -193,6 +194,7 @@
       v.classList.toggle('active', active);
     });
     $('current-module').textContent = name.toUpperCase();
+    setNeiroMode(name === 'panzer' ? 'panzer' : 'neiro');
     if (name === 'mail') loadMail();
     if (name === 'music') loadMusic();
     if (name === 'admin') loadAdminWorkspace();
@@ -883,6 +885,8 @@
 
 
   let neiroHistory = [];
+  let panzerNeiroHistory = [];
+  let neiroMode = 'neiro';
   let neiroBusy = false;
   let neiroRecognition = null;
   let neiroVoiceMode = false;
@@ -942,10 +946,41 @@
     $('neiro-messages').scrollTop = $('neiro-messages').scrollHeight;
   }
   function resetNeiroConversation() {
-    neiroHistory = [];
-    $('neiro-messages').innerHTML = '<div class="neiro-welcome"><b>Привет. Я LEDERG NEIRO.</b><p>Задай вопрос или начни голосовой разговор.</p></div>';
-    neiroStatus('История диалога очищена.');
+    if (neiroMode === 'panzer') panzerNeiroHistory = [];
+    else neiroHistory = [];
+    renderNeiroConversation();
+    neiroStatus(neiroMode === 'panzer' ? 'История PANZER NEIRO очищена.' : 'История диалога очищена.');
     if (window.speechSynthesis) window.speechSynthesis.cancel();
+  }
+  function renderNeiroConversation() {
+    const history = neiroMode === 'panzer' ? panzerNeiroHistory : neiroHistory;
+    const welcome = neiroMode === 'panzer'
+      ? '<b>LEDERG PANZER NEIRO активна.</b><p>Разбираем защиту, пентест в разрешённом scope, сетевые протоколы, логи и уязвимости.</p>'
+      : '<b>Привет. Я LEDERG NEIRO.</b><p>Задай вопрос или начни голосовой разговор.</p>';
+    $('neiro-messages').innerHTML = '<div class="neiro-welcome" id="neiro-welcome">'+welcome+'</div>';
+    history.forEach(item => addNeiroMessage(item.role, item.content));
+  }
+  function setNeiroMode(mode) {
+    const nextMode = mode === 'panzer' ? 'panzer' : 'neiro';
+    if (nextMode === neiroMode && document.body.classList.contains('panzer-mode') === (nextMode === 'panzer')) return;
+    neiroMode = nextMode;
+    const panzer = neiroMode === 'panzer';
+    document.body.classList.toggle('panzer-mode', panzer);
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) themeMeta.setAttribute('content', panzer ? '#030305' : '#09090d');
+    $('neiro-fab-label').textContent = panzer ? 'P' : 'AI';
+    $('neiro-fab-name').textContent = panzer ? 'PANZER' : 'NEIRO';
+    $('neiro-fab').setAttribute('aria-label', panzer ? 'Открыть LEDERG PANZER NEIRO' : 'Открыть LEDERG NEIRO');
+    $('neiro-panel').setAttribute('aria-label', panzer ? 'LEDERG PANZER NEIRO' : 'LEDERG NEIRO');
+    $('neiro-kicker').textContent = panzer ? 'LEDERG SECURITY INTELLIGENCE' : 'LEDERG INTELLIGENCE';
+    $('neiro-brand').textContent = panzer ? 'PANZER NEIRO' : 'NEIRO';
+    $('neiro-input').placeholder = panzer ? 'Команда или вопрос по безопасности…' : 'Напиши сообщение…';
+    $('neiro-input').setAttribute('aria-label', panzer ? 'Сообщение для LEDERG PANZER NEIRO' : 'Сообщение для LEDERG NEIRO');
+    renderNeiroConversation();
+    neiroStatus(panzer
+      ? 'PANZER NEIRO · GLM-5.2 · работаем только в разрешённом scope.'
+      : 'Речь распознаётся через Nova-3; ответ озвучивается голосом браузера.');
+    if (panzer && !authUser) neiroStatus('Войди в LEDERG NET, чтобы использовать PANZER NEIRO.', true);
   }
   function speakNeiro(text) {
     if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
@@ -967,29 +1002,35 @@
       openAuth('login');
       return;
     }
+    const panzer = neiroMode === 'panzer';
+    const history = panzer ? panzerNeiroHistory : neiroHistory;
+    const endpoint = panzer ? '/api/neiro/panzer-chat' : '/api/neiro/chat';
+    const assistantName = panzer ? 'PANZER NEIRO' : 'LEDERG NEIRO';
     neiroBusy = true;
     $('neiro-send').disabled = true;
     $('neiro-voice').disabled = true;
-    neiroHistory.push({ role: 'user', content: message });
-    neiroHistory = neiroHistory.slice(-12);
+    history.push({ role: 'user', content: message });
+    history.splice(0, Math.max(0, history.length - 12));
     addNeiroMessage('user', message);
-    neiroStatus('LEDERG NEIRO думает…');
+    neiroStatus(assistantName + ' думает…');
     try {
-      const data = await api('/api/neiro/chat', {
+      const data = await api(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify({ history: neiroHistory })
+        body: JSON.stringify({ history: history })
       });
       const answer = String(data.answer || '').trim();
-      if (!answer) throw new Error('NEIRO вернула пустой ответ.');
-      neiroHistory.push({ role: 'assistant', content: answer });
-      neiroHistory = neiroHistory.slice(-12);
-      addNeiroMessage('assistant', answer);
-      neiroStatus((data.model || 'Workers AI') + ' · узел ' + (data.node || 'LEDERG'));
+      if (!answer) throw new Error(assistantName + ' вернула пустой ответ.');
+      history.push({ role: 'assistant', content: answer });
+      history.splice(0, Math.max(0, history.length - 12));
+      if (neiroMode === (panzer ? 'panzer' : 'neiro')) {
+        addNeiroMessage('assistant', answer);
+        neiroStatus((data.model || 'Workers AI') + ' · узел ' + (data.node || 'LEDERG'));
+      }
       if (neiroVoiceMode) speakNeiro(answer);
     } catch (error) {
-      neiroHistory.pop();
-      neiroStatus(error.message || 'Не удалось связаться с LEDERG NEIRO.', true);
+      history.pop();
+      if (neiroMode === (panzer ? 'panzer' : 'neiro')) neiroStatus(error.message || ('Не удалось связаться с ' + assistantName + '.'), true);
     } finally {
       neiroBusy = false;
       $('neiro-send').disabled = false;
