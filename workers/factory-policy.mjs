@@ -237,8 +237,8 @@ export function selectRepositoryFiles(entries, options = {}) {
   const maxFileBytes = Math.max(1, Number(options.maxFileBytes || 512000));
   const maxFiles = Math.max(1, Math.min(500, Number(options.maxFiles || 100)));
   const priority = [
-    'README.md','index.html','app.js','styles.css','styles-v3.css',
-    'workers/lederg-core.js','workers/lederg-ai-factory.mjs',
+    'AGENTS.md','README.md','services/README.md','index.html','app.js','styles.css','styles-v3.css',
+    'workers/lederg-core.js','workers/lederg-ai-factory.mjs','workers/factory-policy.mjs',
     'workers/lederg-neiro-edge.mjs','panzer-tools.js','sw.js'
   ];
   const rank = new Map(priority.map((path, index) => [path, index]));
