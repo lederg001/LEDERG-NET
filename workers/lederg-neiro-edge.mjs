@@ -74,7 +74,7 @@ async function transcribe(request,url,env){
 }
 export default {async fetch(request,env){
  const url=new URL(request.url);
- if(url.pathname==="/health"&&request.method==="GET")return json({ok:true,service:"LEDERG NEIRO EDGE",model:MODEL,panzerModel:PANZER_MODEL,stt:STT_MODEL,node:env.NODE_LABEL||"unknown"});
+ if(url.pathname==="/health"&&request.method==="GET")return json({ok:true,service:"LEDERG NEIRO EDGE",model:MODEL,panzerModel:PANZER_MODEL,panzerFallbackModel:PANZER_FALLBACK_MODEL,stt:STT_MODEL,node:env.NODE_LABEL||"unknown"});
  if(url.pathname==="/v1/transcribe"&&request.method==="POST")return transcribe(request,url,env);
  if(url.pathname==="/v1/chat")return runChat(request,env,MODEL,SYSTEM_PROMPT);
  if(url.pathname==="/v1/panzer-chat")return runChat(request,env,PANZER_MODEL,PANZER_SYSTEM_PROMPT);
