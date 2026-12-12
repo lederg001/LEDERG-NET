@@ -588,8 +588,11 @@ async function callAgentTool(control, task, agentId, toolName, args) {
 
 async function runAgent(control, task, settings, agentId) {
   const storage = control.ctx.storage;
-  const stateKey = "agent-state:" + task.id + ":" + agentId;
-  const prior = await storage.get("agent-result:" + task.id + ":" + agentId);
+  const cycleIndex = Number(task.cycleIndex || 0);
+  const cycleSuffix = cycleIndex ? ":cycle:" + cycleIndex : "";
+  const stateKey = "agent-state:" + task.id + cycleSuffix + ":" + agentId;
+  const resultKey = "agent-result:" + task.id + cycleSuffix + ":" + agentId;
+  const prior = await storage.get(resultKey);
   if (prior) return prior;
   let state = {
     id: agentId,
@@ -604,7 +607,7 @@ async function runAgent(control, task, settings, agentId) {
   await control.addTaskEvent(task.id, { agent: agentId, type: "agent_started", message: "Специалист начал работу." });
   try {
     const manifest = await loadRepositoryManifestForAgent(storage, task.id);
-    const previous = await control.listTaskResults(task.id);
+    const previous = cycleIndex ? await control.listTaskResults(task.id, cycleIndex - 1) : [];
     const context = {
       task: task.prompt,
       mode: task.mode,
@@ -689,7 +692,7 @@ async function runAgent(control, task, settings, agentId) {
       toolCalls: toolCount,
       at: now()
     };
-    await storage.put("agent-result:" + task.id + ":" + agentId, result);
+    await storage.put(resultKey, result);
     state = { ...state, status: "completed", progress: 100, currentAction: "Отчёт готов", updatedAt: now(), completedAt: now(), toolCalls: toolCount, model: selectedModel, summary: String(output.summary || "").slice(0, 500) };
     await storage.put(stateKey, state);
     await control.saveIdeas(task, agentId, output);
@@ -849,9 +852,19 @@ export class FactoryControl extends DurableObject {
     if (settings.paused) return fail("FACTORY_PAUSED", "LEDERG AI FACTORY приостановлена владельцем.", 423);
     const body = await readJson(request);
     const prompt = String(body.prompt || "").trim();
-    const mode = ["site_audit", "idea_scan", "build_feature", "custom"].includes(body.mode) ? body.mode : "site_audit";
+    const modes = ["site_audit", "idea_scan", "build_feature", "autonomous_build", "autonomous_maintenance", "custom"];
+    const mode = modes.includes(body.mode) ? body.mode : "site_audit";
     if (!prompt && mode === "custom") return fail("PROMPT_REQUIRED", "Для пользовательской задачи нужен текст.", 422);
-    if (prompt.length > 1800) return fail("PROMPT_TOO_LONG", "Запрос ограничен 1800 символами.", 422);
+    if (prompt.length > 6000) return fail("PROMPT_TOO_LONG", "Запрос ограничен 6000 символами.", 422);
+    const durationMinutes = Math.max(5, Math.min(720, Number(body.durationMinutes || 60)));
+    const maxCycles = Math.max(1, Math.min(24, Number(body.maxCycles || 12)));
+    const projectName = String(body.projectName || "").trim().slice(0, 100);
+    const projectPath = String(body.projectPath || "").trim().replace(/\\/g, "/").replace(/^\\/+|\\/+$/g, "");
+    if (projectPath && !isPathWithinProject(projectPath + "/README.md", projectPath)) return fail("INVALID_PROJECT_PATH", "Путь проекта содержит недопустимые сегменты.", 422);
+    if (mode === "autonomous_build" && !/^services\\/[a-z0-9][a-z0-9._-]{1,48}$/i.test(projectPath)) {
+      return fail("PROJECT_FOLDER_REQUIRED", "Для нового сервиса укажи отдельную папку services/название-сервиса.", 422);
+    }
+    if (mode === "autonomous_maintenance" && !projectPath) return fail("PROJECT_FOLDER_REQUIRED", "Для длительной доработки укажи папку существующего сервиса.", 422);
     const all = await this.ctx.storage.list({ prefix: "task:" });
     const tasks = Array.from(all.values());
     const active = tasks.filter(task => ["queued", "running"].includes(task.status));
@@ -863,6 +876,14 @@ export class FactoryControl extends DurableObject {
       mode,
       prompt: prompt || (mode === "idea_scan" ? "Изучи весь LEDERG NET и предложи новые полезные функции и самостоятельные сервисы." : mode === "build_feature" ? "Подготовь план реализации и проверяемые предложения изменений LEDERG NET. Не публикуй без подтверждения владельца." : "Проведи полный аудит LEDERG NET: архитектура, продуктовые возможности, безопасность, UX, производительность и QA."),
       phase: "scan",
+      projectName,
+      projectPath: projectPath ? projectPath + "/" : null,
+      durationMinutes,
+      maxCycles: isDevelopmentMode(mode) ? maxCycles : 1,
+      cycleIndex: 0,
+      deadlineAt: isDevelopmentMode(mode) ? new Date(Date.now() + durationMinutes * 60000).toISOString() : null,
+      startedAt: null,
+      cycleHistory: [],
       agentQueue: [],
       agentCursor: 0,
       progressLabel: "Подготовка полного снимка репозитория",
@@ -878,7 +899,7 @@ export class FactoryControl extends DurableObject {
       snapshot: null
     };
     await this.ctx.storage.put("task:" + task.id, task);
-    await this.addAudit({ actor, action: "task_created", target: task.id, details: { mode } });
+    await this.addAudit({ actor, action: "task_created", target: task.id, details: { mode, projectPath: task.projectPath, durationMinutes, maxCycles: task.maxCycles } });
     await this.ctx.storage.setAlarm(Date.now() + 100);
     return json({ ok: true, task }, 202);
   }
@@ -897,24 +918,28 @@ export class FactoryControl extends DurableObject {
     return Array.from(values.values()).sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-160);
   }
 
-  async listTaskResults(taskId) {
+  async listTaskResults(taskId, cycleIndex = 0) {
     const results = [];
+    const suffix = Number(cycleIndex) ? ":cycle:" + Number(cycleIndex) : "";
     for (const agent of AGENTS) {
-      const result = await this.ctx.storage.get("agent-result:" + taskId + ":" + agent.id);
+      const key = "agent-result:" + taskId + suffix + ":" + agent.id;
+      const result = await this.ctx.storage.get(key);
       if (result) results.push(result);
     }
     return results;
   }
 
-  async getAgentStates(taskId) {
+  async getAgentStates(taskId, cycleIndex = 0) {
     const values = [];
+    const suffix = Number(cycleIndex) ? ":cycle:" + Number(cycleIndex) : "";
     for (const agent of AGENTS) {
-      const state = await this.ctx.storage.get("agent-state:" + taskId + ":" + agent.id);
+      const state = await this.ctx.storage.get("agent-state:" + taskId + suffix + ":" + agent.id);
       values.push(state || {
         id: agent.id,
-        status: agent.id === "scanner" ? "queued" : "waiting",
+        status: agent.id === "scanner" && !Number(cycleIndex) ? "queued" : "waiting",
         progress: 0,
-        currentAction: "Ожидает запуска"
+        currentAction: "Ожидает запуска",
+        cycle: Number(cycleIndex) + 1
       });
     }
     return values;
@@ -926,8 +951,8 @@ export class FactoryControl extends DurableObject {
       ...task,
       events: [...(Array.isArray(task.events) ? task.events : []), ...(await this.listTaskEvents(task.id))]
         .sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-160),
-      results: await this.listTaskResults(task.id),
-      agentStates: await this.getAgentStates(task.id),
+      results: await this.listTaskResults(task.id, Number(task.cycleIndex || 0)),
+      agentStates: await this.getAgentStates(task.id, Number(task.cycleIndex || 0)),
       changes: await this.listTaskChanges(task.id),
       snapshot: meta ? {
         files: meta.files.length,
@@ -1164,7 +1189,20 @@ export class FactoryControl extends DurableObject {
       await this.ctx.storage.setAlarm(Date.now() + 100);
       return;
     }
+    if (task.deadlineAt && Date.now() >= Date.parse(task.deadlineAt)) {
+      task.status = "completed_with_warnings";
+      task.phase = "completed";
+      task.progress = 100;
+      task.progressLabel = "Время выполнения истекло до следующего этапа";
+      task.completedAt = now();
+      task.updatedAt = now();
+      await this.ctx.storage.put("task:" + task.id, task);
+      await this.addTaskEvent(task.id, { agent: "system", type: "task_deadline_reached", message: "Лимит времени достигнут. Уже сохранённые результаты доступны." });
+      await this.ctx.storage.setAlarm(Date.now() + 100);
+      return;
+    }
     task.status = "running";
+    task.startedAt = task.startedAt || now();
     task.updatedAt = now();
     await this.ctx.storage.put("task:" + task.id, task);
     try {
@@ -1208,7 +1246,7 @@ export class FactoryControl extends DurableObject {
           task.warnings = (task.warnings || []).concat(["Не удалось загрузить " + meta.failedCount + " файлов после повторов. Остальные файлы доступны агентам."]);
           await this.addTaskEvent(task.id, { agent: "scanner", type: "repository_scan_warning", message: "Некоторые файлы не загрузились: " + meta.failedCount });
         }
-        task.agentQueue = AGENT_WAVES.flat().filter(agentId => agentId !== "developer" || task.mode === "build_feature");
+        task.agentQueue = AGENT_WAVES.flat().filter(agentId => agentId !== "developer" || isDevelopmentMode(task.mode));
         task.agentCursor = 0;
         task.phase = "agents";
         task.events.push({ at: now(), agent: "system", message: "Полный индекс репозитория сохранён. Запускаю " + task.agentQueue.length + " специалистов параллельными группами." });
@@ -1222,18 +1260,42 @@ export class FactoryControl extends DurableObject {
         const queue = Array.isArray(task.agentQueue) ? task.agentQueue : [];
         const cursor = Number(task.agentCursor || 0);
         if (cursor >= queue.length) {
-          const states = await this.getAgentStates(task.id);
+          const cycleIndex = Number(task.cycleIndex || 0);
+          const states = await this.getAgentStates(task.id, cycleIndex);
           const failed = states.filter(state => state.status === "failed");
+          const results = await this.listTaskResults(task.id, cycleIndex);
+          task.cycleHistory = Array.isArray(task.cycleHistory) ? task.cycleHistory : [];
+          task.cycleHistory.push({
+            cycle: cycleIndex + 1,
+            completedAt: now(),
+            failedAgents: failed.length,
+            summaries: results.map(item => ({ agent: item.agent, summary: String(item.output?.summary || "").slice(0, 500) }))
+          });
+          const deadlineReached = task.deadlineAt && Date.now() >= Date.parse(task.deadlineAt);
+          const cyclesRemain = cycleIndex + 1 < Number(task.maxCycles || 1);
+          if (isDevelopmentMode(task.mode) && cyclesRemain && !deadlineReached && !task.cancelRequested) {
+            task.cycleIndex = cycleIndex + 1;
+            task.agentCursor = 0;
+            task.agentQueue = AGENT_WAVES.flat().filter(agentId => agentId !== "developer" || isDevelopmentMode(task.mode));
+            task.progress = Math.min(98, Math.floor(((Date.now() - Date.parse(task.startedAt || task.createdAt)) / Math.max(1, Number(task.durationMinutes || 60) * 60000)) * 95));
+            task.progressLabel = "Цикл " + (task.cycleIndex + 1) + "/" + task.maxCycles + " · продолжаю разработку в " + (task.projectPath || "репозитории");
+            task.updatedAt = now();
+            await this.ctx.storage.put("task:" + task.id, task);
+            await this.addTaskEvent(task.id, { agent: "system", type: "development_cycle_started", message: "Цикл " + (task.cycleIndex + 1) + " начат. Предыдущие результаты и рабочие файлы сохранены." });
+            await this.ctx.storage.setAlarm(Date.now() + 350);
+            return;
+          }
           task.status = failed.length || Number(task.snapshot?.failedFiles || 0) ? "completed_with_warnings" : "completed";
           task.phase = "completed";
           task.progress = 100;
           task.progressLabel = task.status === "completed" ? "Все специалисты завершили работу" : "Работа завершена с предупреждениями";
+          if (deadlineReached) task.progressLabel = "Время выполнения истекло · рабочие изменения сохранены";
           task.completedAt = now();
           task.updatedAt = now();
-          task.events.push({ at: now(), agent: "system", message: "Команда завершила анализ. Итоги, идеи и Git-предложения доступны в админ-панели." });
+          task.events.push({ at: now(), agent: "system", message: "Команда завершила работу. Результаты циклов, рабочие файлы и Git-предложения сохранены." });
           await this.ctx.storage.put("task:" + task.id, task);
           await this.addTaskEvent(task.id, { agent: "system", type: "task_completed", message: "Все этапы команды завершены." });
-          await this.addAudit({ actor: task.createdBy, action: "task_completed", target: task.id, details: { agents: queue.length, failedAgents: failed.length } });
+          await this.addAudit({ actor: task.createdBy, action: "task_completed", target: task.id, details: { agents: queue.length, failedAgents: failed.length, cycles: task.cycleHistory.length, durationMinutes: task.durationMinutes } });
           await this.ctx.storage.setAlarm(Date.now() + 100);
           return;
         }
@@ -1253,8 +1315,22 @@ export class FactoryControl extends DurableObject {
           await this.ctx.storage.setAlarm(Date.now() + 100);
           return;
         }
+        if (latest.deadlineAt && Date.now() >= Date.parse(latest.deadlineAt)) {
+          latest.status = "completed_with_warnings";
+          latest.phase = "completed";
+          latest.progress = 100;
+          latest.progressLabel = "Время выполнения истекло · изменения сохранены";
+          latest.completedAt = now();
+          latest.updatedAt = now();
+          await this.ctx.storage.put("task:" + latest.id, latest);
+          await this.addTaskEvent(latest.id, { agent: "system", type: "task_deadline_reached", message: "Достигнут лимит времени. Все завершённые изменения сохранены." });
+          await this.ctx.storage.setAlarm(Date.now() + 100);
+          return;
+        }
         latest.agentCursor = cursor + batch.length;
-        latest.progress = 10 + Math.round((latest.agentCursor / Math.max(1, queue.length)) * 85);
+        latest.progress = isDevelopmentMode(latest.mode)
+          ? Math.min(98, Math.floor(((Date.now() - Date.parse(latest.startedAt || latest.createdAt)) / Math.max(1, Number(latest.durationMinutes || 60) * 60000)) * 95))
+          : 10 + Math.round((latest.agentCursor / Math.max(1, queue.length)) * 85);
         latest.progressLabel = "Завершено специалистов: " + latest.agentCursor + "/" + queue.length;
         latest.updatedAt = now();
         await this.ctx.storage.put("task:" + task.id, latest);
