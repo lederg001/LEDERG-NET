@@ -185,4 +185,97 @@
       $('panzer-cidr-output').textContent = 'NETWORK: ' + bigIntToIp(network) + '/' + prefix + '\nNETMASK: ' + maskIp + '\nBROADCAST: ' + bigIntToIp(broadcast) + '\nADDRESS COUNT: ' + count.toString() + '\nUSABLE RANGE: ' + bigIntToIp(first) + ' – ' + bigIntToIp(last);
     } catch (error) { $('panzer-cidr-output').textContent = String(error.message || error); }
   });
+
+  // HMAC-SHA256: cryptographic message authentication, entirely in the browser.
+  $('panzer-hmac-run').addEventListener('click', async () => {
+    const keyText = $('panzer-hmac-key').value;
+    const message = $('panzer-hmac-input').value;
+    if (!keyText) return setToolStatus('panzer-hmac-status', 'Укажи секретный ключ.', true);
+    try {
+      const key = await crypto.subtle.importKey(
+        'raw', new TextEncoder().encode(keyText),
+        { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
+      );
+      const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message));
+      $('panzer-hmac-output').value = bytesToHex(signature);
+      setToolStatus('panzer-hmac-status', 'HMAC-SHA256 готов. Ключ и сообщение остались локально.');
+    } catch (error) {
+      setToolStatus('panzer-hmac-status', String(error.message || 'Не удалось вычислить HMAC.'), true);
+    }
+  });
+  $('panzer-hmac-copy').addEventListener('click', () => copyValue($('panzer-hmac-output').value, 'panzer-hmac-status'));
+
+  // URL parsing is deliberately offline: this tool never opens or requests the target URL.
+  $('panzer-url-analyze').addEventListener('click', () => {
+    const value = $('panzer-url-input').value.trim();
+    const output = $('panzer-url-output');
+    try {
+      const url = new URL(value);
+      const flags = [];
+      if (!['https:','http:'].includes(url.protocol)) flags.push('Нестандартная схема: ' + url.protocol);
+      if (url.protocol === 'http:') flags.push('HTTP без шифрования TLS.');
+      if (url.username || url.password) flags.push('В URL встроены учётные данные.');
+      if (url.hostname.toLowerCase().startsWith('xn--') || url.hostname.toLowerCase().split('.').some(part => part.startsWith('xn--'))) flags.push('Punycode: проверь визуально похожие символы в домене.');
+      if (url.port && !['80','443'].includes(url.port)) flags.push('Нестандартный порт: ' + url.port);
+      if (url.hostname.split('.').length > 4) flags.push('Много уровней поддоменов.');
+      const sensitiveKeys = Array.from(url.searchParams.keys()).filter(key => /token|key|auth|session|code|secret|password|signature/i.test(key));
+      if (sensitiveKeys.length) flags.push('Параметры похожи на секреты: ' + sensitiveKeys.join(', ') + '. Не публикуй исходный URL.');
+      const details = [
+        'SCHEME: ' + url.protocol,
+        'HOST: ' + url.hostname,
+        'PORT: ' + (url.port || 'default'),
+        'PATH: ' + url.pathname,
+        'QUERY PARAMS: ' + url.searchParams.size,
+        'FRAGMENT: ' + (url.hash ? 'есть' : 'нет'),
+        'NORMALIZED: ' + url.origin + url.pathname
+      ];
+      if (url.search) details.push('QUERY KEYS: ' + Array.from(url.searchParams.keys()).join(', '));
+      details.push('', 'INDICATORS:');
+      details.push(...(flags.length ? flags.map(flag => '⚠ ' + flag) : ['Явных структурных признаков риска не обнаружено.']));
+      details.push('', 'Важно: структурный анализ не доказывает, что сайт безопасен или вредоносен.');
+      output.textContent = details.join('\n');
+      setToolStatus('panzer-url-status', 'URL разобран локально. Сетевой запрос не отправлялся.');
+    } catch (error) {
+      output.textContent = 'Некорректный URL: ' + String(error.message || error);
+      setToolStatus('panzer-url-status', 'Проверь схему и формат URL.', true);
+    }
+  });
+
+  // Bounded LCS text diff for configuration and log comparison.
+  $('panzer-diff-run').addEventListener('click', () => {
+    const left = $('panzer-diff-a').value;
+    const right = $('panzer-diff-b').value;
+    if (left.length > 20000 || right.length > 20000) {
+      return setToolStatus('panzer-diff-status', 'Ограничение: до 20 000 символов на версию.', true);
+    }
+    const a = left.split('\n');
+    const b = right.split('\n');
+    if (a.length > 500 || b.length > 500) {
+      return setToolStatus('panzer-diff-status', 'Ограничение: до 500 строк на версию.', true);
+    }
+    const width = b.length + 1;
+    const dp = new Uint16Array((a.length + 1) * width);
+    for (let i = a.length - 1; i >= 0; i--) {
+      for (let j = b.length - 1; j >= 0; j--) {
+        dp[i * width + j] = a[i] === b[j]
+          ? dp[(i + 1) * width + j + 1] + 1
+          : Math.max(dp[(i + 1) * width + j], dp[i * width + j + 1]);
+      }
+    }
+    const diff = [];
+    let i = 0, j = 0, removed = 0, added = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) { diff.push('  ' + a[i]); i++; j++; }
+      else if (dp[(i + 1) * width + j] >= dp[i * width + j + 1]) {
+        diff.push('- ' + a[i++]); removed++;
+      } else {
+        diff.push('+ ' + b[j++]); added++;
+      }
+    }
+    while (i < a.length) { diff.push('- ' + a[i++]); removed++; }
+    while (j < b.length) { diff.push('+ ' + b[j++]); added++; }
+    $('panzer-diff-output').textContent = diff.join('\n') || 'Изменений нет.';
+    setToolStatus('panzer-diff-status', 'Удалено строк: ' + removed + ' · Добавлено строк: ' + added + ' · локальный diff.');
+  });
+
 })();

@@ -23,7 +23,8 @@ test('renders internal mail without an address bar', () => {
   assert.match(html, /id="mail-frame"/);
   assert.match(html, /id="view-mail"/);
   assert.ok(!html.includes('allow-same-origin'), 'mail must not share the portal DOM origin');
-  assert.ok(!html.includes('type="url"') && !html.includes('placeholder="Адрес сайта'));
+  assert.ok(!/id="mail-frame"[^>]*type="url"/.test(html));
+  assert.ok(!html.includes('placeholder="Адрес сайта'));
   assert.ok(!app.includes("https://ledmail.cc.cd"));
 });
 test('search uses the LEDERG CORE API and its own result renderer', () => {
@@ -105,7 +106,7 @@ test('LEDERG MUSIC renders ID3 metadata and a custom responsive player', () => {
   assert.match(cssV3, /\.music-player/);
 });
 test('LEDERG PANZER exposes a local security toolkit and professional references', () => {
-  for (const id of ['panzer-pwd-generate','panzer-code-input','panzer-hash-256','panzer-json-pretty','panzer-jwt-decode','panzer-cidr-calc']) assert.ok(html.includes('id=\"'+id+'\"'));
+  for (const id of ['panzer-pwd-generate','panzer-code-input','panzer-hash-256','panzer-json-pretty','panzer-jwt-decode','panzer-cidr-calc','panzer-hmac-run','panzer-url-analyze','panzer-diff-run']) assert.ok(html.includes('id=\"'+id+'\"'));
   for (const tool of ['OWASP ZAP','Burp Suite Community','Nmap','testssl.sh','Semgrep','Trivy','CyberChef','OWASP WSTG']) assert.ok(html.includes(tool));
   for (const token of ['crypto.getRandomValues','crypto.subtle.digest','base64Decode','decodeBase64Url','ipToBigInt']) assert.ok(panzerTools.includes(token));
   assert.match(panzerTools, /Signature: не проверялась|SIGNATURE: не проверялась/);
@@ -125,9 +126,31 @@ test('LEDERG PANZER is present in navigation and exposes IP, phone and domain di
   assert.match(app, /ПОРТЫ ИЗ SHODAN INTERNETDB/);
   assert.match(worker, /kodtelefona\.ru\/api\/v1\/demo/);
   assert.match(worker, /PANZER_RATE_LIMIT/);
-  assert.match(html, /Не показывает владельца номера/);
+  assert.match(html, /Не определяет владельца/);
   assert.match(html, /Оценка по IP/);
   assert.match(html, /массовое сканирование портов/);
+});
+test('PANZER NEIRO uses a generally available model, fallback and multi-node failover', () => {
+  assert.match(neiroEdge, /@cf\/zai-org\/glm-4\.7-flash/);
+  assert.match(neiroEdge, /@cf\/openai\/gpt-oss-20b/);
+  assert.match(neiroEdge, /max_completion_tokens/);
+  assert.match(neiroEdge, /candidates=model===PANZER_MODEL/);
+  assert.match(worker, /const targetNodes = NEIRO_NODES/);
+  assert.match(worker, /panzer-chat/);
+});
+test('PANZER phone intelligence validates international numbers locally and PageSpeed stays passive', () => {
+  assert.match(html, /libphonenumber-js@1\.13\.18/);
+  assert.match(html, /id="panzer-pagespeed-form"/);
+  assert.match(html, /id="panzer-hmac-run"/);
+  assert.match(html, /id="panzer-url-analyze"/);
+  assert.match(html, /id="panzer-diff-run"/);
+  assert.match(app, /window\.libphonenumber\.parsePhoneNumber/);
+  assert.match(app, /\/api\/panzer\/pagespeed/);
+  assert.match(worker, /pagespeedonline\/v5\/runPagespeed/);
+  assert.match(worker, /PANZER_PAGESPEED_RATE_LIMIT/);
+  assert.match(panzerTools, /crypto\.subtle\.sign\('HMAC'/);
+  assert.match(panzerTools, /URL\/PHISHING TRIAGE|new URL\(value\)/);
+  assert.match(panzerTools, /Uint16Array/);
 });
 test('PANZER validates public IPs, domains and Russian +7 number format before lookup', () => {
   assert.match(worker, /function validatePanzerIp/);
@@ -146,7 +169,7 @@ test('secrets never appear in the browser bundle', () => {
 test('PWA shell cache is refreshed and no external apps are cached', () => {
   assert.equal(manifest.name, 'LEDERG NET');
   assert.equal(manifest.start_url, './');
-  assert.match(sw, /lederg-net-shell-v14/);
+  assert.match(sw, /lederg-net-shell-v15/);
   assert.match(sw, /panzer-tools\.js/);
   assert.match(sw, /new URL\(request.url\)\.origin !== self.location.origin/);
 });
@@ -278,7 +301,7 @@ test('LEDERG NEIRO is available to regular signed-in users with voice controls',
   assert.match(cssV3, /100dvh/);
   assert.match(worker, /\/api\/neiro\/panzer-chat/);
   assert.match(worker, /\/v1\/panzer-chat/);
-  assert.match(neiroEdge, /@cf\/zai-org\/glm-5\.2/);
+  assert.match(neiroEdge, /@cf\/zai-org\/glm-4\.7-flash/);
   assert.match(neiroEdge, /PANZER_SYSTEM_PROMPT/);
   assert.match(neiroEdge, /\/v1\/panzer-chat/);
 });
@@ -707,13 +730,21 @@ test('PANZER number lookup accepts geographic +7 ranges as well as mobile ranges
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test('LEDERG PANZER NEIRO routes to a dedicated GLM-5.2 model and isolated chat prompt', () => {
+test('LEDERG PANZER NEIRO routes to a dedicated GLM-4.7-Flash model and isolated chat prompt', () => {
   assert.match(app, /panzerNeiroHistory/);
   assert.match(app, /\/api\/neiro\/panzer-chat/);
   assert.match(app, /setNeiroMode/);
   assert.match(worker, /\/api\/neiro\/panzer-chat/);
   assert.match(worker, /\/v1\/panzer-chat/);
-  assert.match(neiroEdge, /@cf\/zai-org\/glm-5\.2/);
+  assert.match(neiroEdge, /@cf\/zai-org\/glm-4\.7-flash/);
+  assert.match(neiroEdge, /PANZER_FALLBACK_MODEL/);
   assert.match(neiroEdge, /PANZER_SYSTEM_PROMPT/);
   assert.match(neiroEdge, /function runChat/);
+});
+
+test('PANZER cache and rate-limit maps are bounded under high-cardinality traffic', () => {
+  assert.match(worker, /RATE_BUCKETS\.size > 4096/);
+  assert.match(worker, /PANZER_CACHE\.size >= 512/);
+  assert.match(worker, /function getPanzerCached/);
+  assert.match(worker, /function setPanzerCached/);
 });
