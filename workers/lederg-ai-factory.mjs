@@ -1783,14 +1783,17 @@ export class FactoryControl extends DurableObject {
 
   async mailStatus() {
     const config = await this.ctx.storage.get("mail:config");
-    return config ? { connected: true, address: config.address, keyPrefix: config.keyPrefix, connectedAt: config.connectedAt, lastScannedAt: config.lastScannedAt || null } : { connected: false, address: null };
+    const uniqueAddress = Boolean(config?.address && /^ai-factory-[a-f0-9]{48}@ledmail\\.cc\\.cd$/i.test(config.address));
+    return config ? { connected: true, address: config.address, uniqueAddress, keyPrefix: config.keyPrefix, connectedAt: config.connectedAt, lastScannedAt: config.lastScannedAt || null } : { connected: false, address: null, uniqueAddress: false };
   }
 
   async connectMail(sessionToken, actor) {
     if (!sessionToken) return fail("SESSION_REQUIRED", "Сессия владельца не передана.", 401);
     if (!this.env.FACTORY_VAULT_KEY) return fail("MAIL_VAULT_NOT_CONFIGURED", "Не настроен защищённый сейф интеграций.", 503);
     const current = await this.ctx.storage.get("mail:config");
-    if (current) return json({ ok: true, mail: await this.mailStatus(), alreadyConnected: true });
+    if (current?.address && /^ai-factory-[a-f0-9]{48}@ledmail\\.cc\\.cd$/i.test(current.address)) {
+      return json({ ok: true, mail: await this.mailStatus(), alreadyConnected: true });
+    }
     const headers = { "Authorization": "Bearer " + sessionToken, "Accept": "application/json", "Content-Type": "application/json", "Origin": MAIL_ORIGIN, "Referer": MAIL_ORIGIN + "/" };
     const listResponse = await fetch(MAIL_ORIGIN + "/api/mailboxes", { headers });
     const listData = await listResponse.json().catch(() => ({}));
@@ -1822,10 +1825,11 @@ export class FactoryControl extends DurableObject {
       keyPrefix: String(keyData.data.key_prefix || "").slice(0, 16),
       encrypted,
       connectedAt: now(),
-      createdBy: actor
+      createdBy: actor,
+      replacedAddress: current?.address || null
     });
-    await this.addAudit({ actor, action: "mail_connected", target: connected.address });
-    return json({ ok: true, mail: await this.mailStatus(), message: "Создана отдельная LEDERG MAIL для AI FACTORY. API-ключ сохранён в зашифрованном виде и ограничен этой почтой." }, 201);
+    await this.addAudit({ actor, action: current ? "mail_rotated_to_unique_address" : "mail_connected", target: connected.address, details: current?.address ? { previousAddress: current.address } : undefined });
+    return json({ ok: true, mail: await this.mailStatus(), message: "Создан уникальный LEDERG MAIL адрес для AI FACTORY. Почтовый API-ключ сохранён зашифрованным и ограничен этим ящиком." }, 201);
   }
 
   async getMailApiKey() {
