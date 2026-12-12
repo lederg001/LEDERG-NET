@@ -1037,8 +1037,8 @@ async function panzerRoute(request, env, url) {
     const phone = normalizeRussianPhone(url.searchParams.get("phone"));
     if (!phone) return fail("PANZER_INVALID_PHONE", "Укажи российский номер в формате +7XXXXXXXXXX.", 422, PORTAL_ORIGIN);
     const key = "phone:" + phone;
-    const cached = PANZER_CACHE.get(key);
-    if (cached && cached.expires > Date.now()) return json(cached.value, 200, corsHeaders(PORTAL_ORIGIN));
+    const cached = getPanzerCached(key);
+    if (cached) return json(cached, 200, corsHeaders(PORTAL_ORIGIN));
     const result = await panzerJson("https://www.kodtelefona.ru/api/v1/demo/?phone=" + encodeURIComponent(phone));
     if (result.response.status === 429) return fail("PANZER_PHONE_LIMIT", "Исчерпан дневной лимит бесплатной базы номеров. Попробуй завтра.", 429, PORTAL_ORIGIN);
     if (!result.response.ok || result.data.valid !== true) return fail("PANZER_PHONE_LOOKUP", "Не удалось найти диапазон номера в открытой базе.", 404, PORTAL_ORIGIN);
@@ -1048,8 +1048,10 @@ async function panzerRoute(request, env, url) {
       operator: String(result.data.operator || "Не определён").slice(0, 120),
       region: String(result.data.region || "").slice(0, 120),
       city: result.data.city ? String(result.data.city).slice(0, 120) : "",
-      source: "open-numbering-registry",
-      note: "Определяется оператор и регион исходного диапазона, не владелец и не текущее местоположение. Перенос номера (MNP) может изменить фактического оператора."
+      country: String(result.data.country || "RU").slice(0, 8),
+      rangeKnown: result.data.range_known !== false,
+      source: String(result.data.source || "open numbering registry").slice(0, 80),
+      note: "Показываются оператор и территория, которым был выделен исходный диапазон нумерации. Это не владелец, не адрес и не текущее местоположение. При переносе номера (MNP) фактический оператор может отличаться."
     };
     setPanzerCached(key, data, 60 * 60 * 1000);
     return json(data, 200, corsHeaders(PORTAL_ORIGIN));
