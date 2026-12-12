@@ -9,6 +9,8 @@ const RATE_BUCKETS = new Map();
 const MUSIC_METADATA_PATH = "music-metadata.json";
 const MAX_COVER_BYTES = 300 * 1024;
 const PANZER_CACHE = new Map();
+const PANZER_PROTECTED_DOMAINS = ["lederg-net.cc.cd", "lederg-core.lederg.workers.dev", "lederg-neiro-edge.lederg.workers.dev"];
+const PANZER_PROTECTED_IPS = new Set(["185.199.108.153", "185.199.109.153", "185.199.110.153", "185.199.111.153", "2606:50c0:8000::153", "2606:50c0:8001::153", "2606:50c0:8002::153", "2606:50c0:8003::153"]);
 const NEIRO_NODES = [
   { name: "dns", url: "https://lederg-neiro-edge.lederg.workers.dev" },
   { name: "dns1", url: "https://lederg-neiro-edge.lederg001.workers.dev" },
@@ -818,11 +820,13 @@ async function neiroRoute(request, url) {
     return fail("NEIRO_TRANSCRIPTION_UNAVAILABLE", "Не удалось распознать речь. Попробуй ещё раз или напиши сообщение.", 503, PORTAL_ORIGIN);
   }
 
-  if (url.pathname !== "/api/neiro/chat" || request.method !== "POST") {
+  const isPanzerChat = url.pathname === "/api/neiro/panzer-chat";
+  if (url.pathname !== "/api/neiro/chat" && !isPanzerChat || request.method !== "POST") {
     return fail("NOT_FOUND", "LEDERG NEIRO route not found.", 404, PORTAL_ORIGIN);
   }
-  if (!rateLimit(request, "neiro:" + String(session.user.login || session.user.chat_id || "user"), 15, 60000)) {
-    return fail("NEIRO_RATE_LIMIT", "Слишком много запросов к LEDERG NEIRO. Подожди немного.", 429, PORTAL_ORIGIN);
+  const userKey = String(session.user.login || session.user.chat_id || "user");
+  if (!rateLimit(request, (isPanzerChat ? "panzer-neiro:" : "neiro:") + userKey, isPanzerChat ? 10 : 15, 60000)) {
+    return fail("NEIRO_RATE_LIMIT", "Слишком много запросов к AI. Подожди немного.", 429, PORTAL_ORIGIN);
   }
 
   let body;
@@ -834,10 +838,11 @@ async function neiroRoute(request, url) {
 
   const start = NEIRO_NEXT_NODE % NEIRO_NODES.length;
   NEIRO_NEXT_NODE = (NEIRO_NEXT_NODE + 1) % NEIRO_NODES.length;
-  for (let offset = 0; offset < NEIRO_NODES.length; offset += 1) {
-    const node = NEIRO_NODES[(start + offset) % NEIRO_NODES.length];
+  const targetNodes = isPanzerChat ? [NEIRO_NODES[0]] : NEIRO_NODES;
+  for (let offset = 0; offset < targetNodes.length; offset += 1) {
+    const node = isPanzerChat ? targetNodes[0] : targetNodes[(start + offset) % targetNodes.length];
     try {
-      const upstream = await fetch(node.url + "/v1/chat", {
+      const upstream = await fetch(node.url + (isPanzerChat ? "/v1/panzer-chat" : "/v1/chat"), {
         method: "POST",
         headers: {
           "Authorization": "Bearer " + session.token,
@@ -860,7 +865,7 @@ async function neiroRoute(request, url) {
       }
     } catch (_) {}
   }
-  return fail("NEIRO_UNAVAILABLE", "Все вычислительные узлы NEIRO временно недоступны. Повтори запрос позже.", 503, PORTAL_ORIGIN);
+  return fail(isPanzerChat ? "PANZER_NEIRO_UNAVAILABLE" : "NEIRO_UNAVAILABLE", isPanzerChat ? "Узел PANZER NEIRO временно недоступен." : "Все вычислительные узлы NEIRO временно недоступны. Повтори запрос позже.", 503, PORTAL_ORIGIN);
 }
 
 async function serveMusicCover(request, env, rawId) {
@@ -901,9 +906,25 @@ function isPublicIp(value) {
   if (lower === "::" || lower === "::1" || lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe8") || lower.startsWith("fe9") || lower.startsWith("fea") || lower.startsWith("feb") || lower.startsWith("ff") || lower.startsWith("2001:db8")) return false;
   return lower.startsWith("2") || lower.startsWith("3");
 }
+function canonicalPanzerIp(value) {
+  const ip = String(value || "").trim().replace(/^\[|\]$/g, "").toLowerCase();
+  if (ip.includes(":")) {
+    try { return new URL("http://[" + ip + "]/").hostname.replace(/^\[|\]$/g, "").toLowerCase(); }
+    catch (_) { return ip; }
+  }
+  const parts = ip.split(".");
+  if (parts.length !== 4 || parts.some(part => !/^\d{1,3}$/.test(part) || Number(part) > 255)) return ip;
+  return parts.map(part => String(Number(part))).join(".");
+}
 function validatePanzerIp(value) {
-  const ip = String(value || "").trim();
+  const ip = canonicalPanzerIp(value);
   return ip.length <= 45 && isPublicIp(ip) ? ip : "";
+}
+function isProtectedPanzerDomain(domain) {
+  return PANZER_PROTECTED_DOMAINS.some(root => domain === root || domain.endsWith("." + root));
+}
+function isProtectedPanzerIp(ip) {
+  return PANZER_PROTECTED_IPS.has(canonicalPanzerIp(ip));
 }
 function normalizePanzerDomain(value) {
   let raw = String(value || "").trim().toLowerCase();
@@ -944,6 +965,7 @@ async function panzerRoute(request, env, url) {
   if (path === "/api/panzer/ip" && request.method === "GET") {
     const ip = validatePanzerIp(url.searchParams.get("ip"));
     if (!ip) return fail("PANZER_INVALID_IP", "Укажи корректный публичный IPv4 или IPv6 адрес.", 422, PORTAL_ORIGIN);
+    if (isProtectedPanzerIp(ip)) return fail("PANZER_PROTECTED_TARGET", "IP-адрес LEDERG NET и его общего хостинга исключён из проверок PANZER.", 403, PORTAL_ORIGIN);
     const key = "ip:" + ip;
     const cached = PANZER_CACHE.get(key);
     if (cached && cached.expires > Date.now()) return json(cached.value, 200, corsHeaders(PORTAL_ORIGIN));
@@ -1004,6 +1026,7 @@ async function panzerRoute(request, env, url) {
   if (path === "/api/panzer/domain" && request.method === "GET") {
     const domain = normalizePanzerDomain(url.searchParams.get("domain"));
     if (!domain) return fail("PANZER_INVALID_DOMAIN", "Введи публичное доменное имя, например example.com.", 422, PORTAL_ORIGIN);
+    if (isProtectedPanzerDomain(domain)) return fail("PANZER_PROTECTED_TARGET", "Домен и инфраструктура LEDERG NET защищены от запросов через PANZER.", 403, PORTAL_ORIGIN);
     const key = "domain:" + domain;
     const cached = PANZER_CACHE.get(key);
     if (cached && cached.expires > Date.now()) return json(cached.value, 200, corsHeaders(PORTAL_ORIGIN));
