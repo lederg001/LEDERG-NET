@@ -9,7 +9,7 @@ const RATE_BUCKETS = new Map();
 const MUSIC_METADATA_PATH = "music-metadata.json";
 const MAX_COVER_BYTES = 300 * 1024;
 const PANZER_CACHE = new Map();
-const PANZER_PROTECTED_DOMAINS = ["lederg-net.cc.cd", "lederg-core.lederg.workers.dev", "lederg-neiro-edge.lederg.workers.dev"];
+const PANZER_PROTECTED_DOMAINS = ["lederg-net.cc.cd", "lederg-core.lederg.workers.dev", "lederg-neiro-edge.lederg.workers.dev", "lederg-neiro-edge.lederg001.workers.dev", "lederg-neiro-edge.ledergdns2.workers.dev", "lederg-neiro-edge.ledergdns3.workers.dev", "lederg-neiro-edge.ledergdns4.workers.dev", "lederg-neiro-edge.ledergdns5.workers.dev", "lederg-neiro-edge.ledergneiro6.workers.dev", "lederg-neiro-edge.ledergdns7.workers.dev", "lederg-neiro-edge.ledergdns8.workers.dev"];
 const PANZER_PROTECTED_IPS = new Set(["185.199.108.153", "185.199.109.153", "185.199.110.153", "185.199.111.153", "2606:50c0:8000::153", "2606:50c0:8001::153", "2606:50c0:8002::153", "2606:50c0:8003::153"]);
 const NEIRO_NODES = [
   { name: "dns", url: "https://lederg-neiro-edge.lederg.workers.dev" },
