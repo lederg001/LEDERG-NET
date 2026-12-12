@@ -22,13 +22,13 @@ const DEFAULT_MODEL = "@cf/zai-org/glm-4.7-flash";
 const FALLBACK_MODEL = "@cf/openai/gpt-oss-20b";
 const MAX_TASKS_PER_DAY = 16;
 const MAX_ACTIVE_TASKS = 3;
-const REPOSITORY_BATCH_SIZE = 6;
+const REPOSITORY_BATCH_SIZE = 10;
 const REPOSITORY_MAX_FILES = 100;
 const REPOSITORY_MAX_FILE_BYTES = 512000;
 const REPOSITORY_CHUNK_SIZE = 30000;
-const AGENT_PARALLELISM = 3;
-const MAX_AGENT_TOOL_ROUNDS = 5;
-const MAX_AGENT_TOOL_CALLS = 12;
+const AGENT_PARALLELISM = 4;
+const MAX_AGENT_TOOL_ROUNDS = 7;
+const MAX_AGENT_TOOL_CALLS = 20;
 const AGENTS = [
   { id: "scanner", name: "SITE SCANNER", title: "Аналитик сайта", focus: "Собирает полный текстовый репозиторий и проверяет опубликованный сайт." },
   { id: "frontend", name: "FRONTEND ENGINEER", title: "Frontend-разработчик", focus: "Исследует HTML, CSS, JS, PWA, навигацию, адаптивность и клиентские ошибки." },
@@ -542,7 +542,7 @@ async function callAgentModel(env, model, messages, tools) {
     try {
       const options = {
         messages: normalizedMessages,
-        max_tokens: 1800,
+        max_tokens: 2600,
         temperature: 0.2
       };
       if (Array.isArray(tools) && tools.length) {
@@ -1194,7 +1194,7 @@ export class FactoryControl extends DurableObject {
     const all = await this.ctx.storage.list({ prefix: "change:" + taskId + ":" });
     const changes = Array.from(all.values()).filter(change => change.status === "proposed");
     if (!changes.length) throw new Error("NO_PROPOSED_GIT_CHANGES");
-    if (changes.length > 8) throw new Error("PULL_REQUEST_FILE_LIMIT_EXCEEDED");
+    if (changes.length > 30) throw new Error("PULL_REQUEST_FILE_LIMIT_EXCEEDED");
     const token = await this.getGitToken();
     const mainRef = await this.gitRequest(token, "/repos/lederg001/LEDERG-NET/git/ref/heads/main");
     const baseSha = mainRef.object?.sha;
@@ -1722,7 +1722,7 @@ export class FactoryControl extends DurableObject {
       const metadata = {
         main_module: "index.mjs",
         compatibility_date: "2026-12-10",
-        compatibility_flags: ["nodejs_compat"]
+        compatibility_flags: ["nodejs_compat"],\n        workers_dev: false
       };
       const form = new FormData();
       form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
