@@ -85,6 +85,18 @@ test('GitHub credential is encrypted server-side and only owner can connect or p
   assert.match(factoryWorker, /taskPublishMatch/);
   assert.match(factoryWorker, /pull.html_url/);
 });
+test('AI FACTORY supports replacing a GitHub PAT and accepts fine-grained or classic tokens', () => {
+  assert.match(html, /maxlength="4096"/);
+  assert.match(html, /github_pat_… или ghp_…/);
+  assert.match(app, /factoryGitConnected/);
+  assert.doesNotMatch(app, /factory-git-token-row'\\)\\.hidden=connected/);
+  assert.match(app, /ЗАМЕНИТЬ GITHUB ТОКЕН/);
+  assert.match(factoryWorker, /github_pat_\\[A-Za-z0-9_\\]\\+/);
+  assert.match(factoryWorker, /ghp_\\[A-Za-z0-9\\]\\+/);
+  assert.match(factoryWorker, /GITHUB_TOKEN_INVALID/);
+  assert.match(factoryWorker, /GITHUB_ACCOUNT_SUSPENDED/);
+});
+
 test('Factory v2 admin shows live team, source inventory and separate Git token controls', () => {
   assert.match(app, /factory-live-agent-grid/);
   assert.match(html, /factory-git-token/);
