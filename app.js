@@ -892,6 +892,17 @@
       return '<article class="factory-idea"><div class="factory-idea-head"><b>'+escapeHtml(idea.title)+'</b><span class="factory-task-state '+(idea.status==='approved'?'done':idea.status==='rejected'?'failed':'running')+'">'+state+'</span></div><p>'+escapeHtml(idea.problem||'')+'</p><p>'+escapeHtml(idea.solution||'')+'</p><div class="factory-idea-meta"><span>ЦЕННОСТЬ: '+escapeHtml(idea.value||'—')+'</span><span>СЛОЖНОСТЬ: '+escapeHtml(idea.effort||'medium')+'</span><span>ПРИОРИТЕТ: '+Number(idea.priority||5)+'/10</span></div>'+(idea.risk?'<small>РИСК: '+escapeHtml(idea.risk)+'</small>':'')+(idea.status==='proposed'?'<div class="factory-control-actions"><button type="button" class="admin-primary-button" data-factory-idea="approved" data-id="'+escapeHtml(idea.id)+'">ОДОБРИТЬ ИДЕЮ</button><button type="button" class="danger" data-factory-idea="rejected" data-id="'+escapeHtml(idea.id)+'">ОТКЛОНИТЬ</button></div>':'')+'</article>';
     }).join(''):'<p class="admin-muted">Новых идей пока нет. Запусти аудит или поиск идей.</p>';
   }
+  function renderFactoryGit(git) {
+    const connected=!!git.connected;
+    $('factory-git-state').textContent=connected?'CONNECTED':'NOT CONNECTED';
+    $('factory-git-state').classList.toggle('owner',connected);
+    $('factory-git-description').textContent=connected
+      ? 'Подключён GitHub аккаунт '+(git.login||'')+' к репозиторию '+(git.repo||'lederg001/LEDERG-NET')+'. Токен зашифрован на сервере и моделям не передаётся.'
+      : 'Подключи отдельный Fine-grained Personal Access Token только для lederg001/LEDERG-NET. Разрешения: Contents Read/Write, Pull requests Read/Write, Metadata Read.';
+    $('factory-git-token-row').hidden=connected;
+    $('factory-git-connect').disabled=connected||String(authUser.role||'').toLowerCase()!=='owner';
+    $('factory-git-disconnect').disabled=!connected||String(authUser.role||'').toLowerCase()!=='owner';
+  }
   function renderFactoryMail(mail) {
     $('factory-mail-state').textContent=mail.connected?'CONNECTED':'NOT CONNECTED';
     $('factory-mail-state').classList.toggle('owner',!!mail.connected);
@@ -924,7 +935,7 @@
     try{
       const data=await factoryApi('tasks',{method:'POST',body:JSON.stringify({mode,prompt})});
       $('factory-task-prompt').value='';
-      adminSetStatus('factory-task-status','Задача создана. Агенты начнут работу по очереди.','ok');
+      adminSetStatus('factory-task-status','Задача создана. Полный репозиторий индексируется, специалисты работают параллельными группами.','ok');
       await loadFactoryTasksOnly();
       await loadFactoryTaskDetail(data.task.id);
     }catch(error){adminSetStatus('factory-task-status',error.message,'error');}
@@ -946,6 +957,28 @@
       $('factory-pause').textContent=factorySettings.paused?'ВОЗОБНОВИТЬ':'ПРИОСТАНОВИТЬ';
       adminSetStatus('factory-settings-status',factorySettings.paused?'Команда приостановлена.':'Команда возобновлена.','ok');
     }catch(error){adminSetStatus('factory-settings-status',error.message,'error');}
+  });
+  $('factory-git-connect').addEventListener('click',async()=>{
+    const token=$('factory-git-token').value.trim();
+    if(!token){adminSetStatus('factory-git-status','Вставь отдельный GitHub Fine-grained PAT.','error');return;}
+    if(!window.confirm('Проверить и сохранить зашифрованный токен GitHub для lederg001/LEDERG-NET?'))return;
+    const button=$('factory-git-connect');button.disabled=true;
+    adminSetStatus('factory-git-status','Проверяем права токена только на LEDERG-NET…');
+    try{
+      const data=await factoryApi('git/connect',{method:'POST',body:JSON.stringify({token})});
+      $('factory-git-token').value='';
+      renderFactoryGit(data.git||{connected:true});
+      adminSetStatus('factory-git-status',data.message||'GitHub подключён.','ok');
+    }catch(error){adminSetStatus('factory-git-status',error.message||'Не удалось подключить GitHub.','error');}
+    finally{button.disabled=false;}
+  });
+  $('factory-git-disconnect').addEventListener('click',async()=>{
+    if(!window.confirm('Отозвать сохранённый доступ AI FACTORY к GitHub?'))return;
+    try{
+      const data=await factoryApi('git/disconnect',{method:'POST',body:'{}'});
+      renderFactoryGit(data.git||{connected:false});
+      adminSetStatus('factory-git-status','GitHub отключён.','ok');
+    }catch(error){adminSetStatus('factory-git-status',error.message||'Не удалось отключить GitHub.','error');}
   });
   $('factory-mail-connect').addEventListener('click',async()=>{
     if(!window.confirm('Создать отдельный почтовый адрес ai-factory@ledmail.cc.cd и выдать AI FACTORY доступ только к этой почте?'))return;
@@ -980,8 +1013,18 @@
       }
     }catch(error){adminSetStatus('factory-task-status',error.message,'error');}
   });
-  $('factory-task-detail').addEventListener('click',event=>{
-    if(event.target.closest('[data-factory-close-detail]')){$('factory-task-detail').hidden=true;factoryActiveTask='';}
+  $('factory-task-detail').addEventListener('click',async event=>{
+    if(event.target.closest('[data-factory-close-detail]')){$('factory-task-detail').hidden=true;factoryActiveTask='';return;}
+    const publish=event.target.closest('[data-factory-publish]');
+    if(publish){
+      if(!window.confirm('Создать отдельную ветку и GitHub Pull Request из подготовленных изменений? main останется нетронутой.'))return;
+      publish.disabled=true;
+      try{
+        const result=await factoryApi('tasks/'+encodeURIComponent(publish.dataset.factoryPublish)+'/publish',{method:'POST',body:'{}'});
+        await loadFactoryTaskDetail(publish.dataset.factoryPublish);
+        adminSetStatus('factory-task-status','Pull Request создан: '+(result.publication?.url||''),'ok');
+      }catch(error){adminSetStatus('factory-task-status',error.message||'Не удалось создать Pull Request.','error');publish.disabled=false;}
+    }
   });
   $('factory-ideas-list').addEventListener('click',async event=>{
     const button=event.target.closest('[data-factory-idea]');if(!button)return;
