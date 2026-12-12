@@ -628,7 +628,95 @@
     });
   }
   submitPanzerForm('panzer-ip-form','panzer-ip-result','/api/panzer/ip','panzer-ip-input',renderPanzerIp);
-  submitPanzerForm('panzer-phone-form','panzer-phone-result','/api/panzer/phone','panzer-phone-input',data=>'<div class="panzer-data-grid">'+[['НОМЕР',data.phone],['ОПЕРАТОР',data.operator],['РЕГИОН',data.region],['КОД',data.code],['ГОРОД',data.city]].filter(x=>x[1]).map(x=>'<div><small>'+escapeHtml(x[0])+'</small><b>'+escapeHtml(String(x[1]))+'</b></div>').join('')+'</div><p class="panzer-result-note">'+escapeHtml(data.note||'Оператор и регион по диапазону нумерации.')+'</p>');
+  $('panzer-phone-form').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const input=$('panzer-phone-input').value.trim();
+    const result=$('panzer-phone-result');
+    const button=$('panzer-phone-form').querySelector('button');
+    if(!window.libphonenumber||typeof window.libphonenumber.parsePhoneNumber!=='function'){
+      setPanzerMessage('panzer-phone-result','Не загрузилась библиотека актуальных метаданных номера. Обнови страницу и повтори проверку.',true);
+      return;
+    }
+    button.disabled=true;
+    setPanzerMessage('panzer-phone-result','РАЗБОР МЕЖДУНАРОДНОГО НОМЕРА…');
+    try{
+      const phone=window.libphonenumber.parsePhoneNumber(input,{defaultCountry:'RU',extract:false});
+      if(!phone)throw new Error('Не удалось разобрать номер. Используй международный формат с + и кодом страны.');
+      const country=phone.country||'';
+      let countryName=country||'Негеографический / не определён';
+      if(country){
+        try{countryName=new Intl.DisplayNames(['ru'],{type:'region'}).of(country)||country;}catch(_){}
+      }
+      const typeNames={
+        MOBILE:'Мобильный',FIXED_LINE:'Стационарный',FIXED_LINE_OR_MOBILE:'Стационарный / мобильный',
+        TOLL_FREE:'Бесплатный номер',PREMIUM_RATE:'Платный номер',SHARED_COST:'Совместная оплата',
+        VOIP:'VoIP',PERSONAL_NUMBER:'Персональный',PAGER:'Пейджер',UAN:'Универсальный доступ',
+        VOICEMAIL:'Голосовая почта',UNKNOWN:'Не определён'
+      };
+      const isPossible=phone.isPossible();
+      const isValid=phone.isValid();
+      let rows=[
+        ['МЕЖДУНАРОДНЫЙ',phone.formatInternational()],
+        ['E.164',phone.number],
+        ['СТРАНА',countryName+(country?' · '+country:'')],
+        ['КОД СТРАНЫ','+'+phone.countryCallingCode],
+        ['ТИП ЛИНИИ',typeNames[phone.getType()]||'Не определён'],
+        ['ДЛИНА','Возможная: '+(isPossible?'да':'нет')],
+        ['ВАЛИДАЦИЯ',isValid?'Номер соответствует метаданным нумерации':'Номер не проходит строгую проверку метаданных']
+      ];
+      let note='Проверены формат и план нумерации. Это не проверка активности SIM-карты, абонента или принадлежности аккаунту.';
+      if(country==='RU'&&phone.number.startsWith('+7')){
+        try{
+          const data=await api('/api/panzer/phone?'+new URLSearchParams({phone:phone.number}));
+          rows.push(['ИСХОДНЫЙ ОПЕРАТОРСКИЙ ДИАПАЗОН',data.operator||'Не определён']);
+          if(data.region)rows.push(['РЕГИОН ДИАПАЗОНА',data.region]);
+          if(data.city)rows.push(['ГОРОД / ЗОНА',data.city]);
+          if(data.code)rows.push(['КОД ДИАПАЗОНА',data.code]);
+          note=data.note||note;
+        }catch(error){
+          rows.push(['СПРАВОЧНИК ОПЕРАТОРОВ','Временно недоступен']);
+          note+=' Проверка оператора не прошла: '+String(error.message||'ошибка источника');
+        }
+      }else if(country==='KZ'){
+        note+=' Казахстан использует общий код +7 с Россией; российский справочник диапазонов не применялся.';
+      }else{
+        note+=' Операторский справочник доступен только для поддерживаемых российских диапазонов +7.';
+      }
+      result.innerHTML='<div class="panzer-data-grid">'+rows.map(row=>'<div><small>'+escapeHtml(row[0])+'</small><b>'+escapeHtml(String(row[1]))+'</b></div>').join('')+'</div><p class="panzer-result-note">'+escapeHtml(note)+'</p>';
+      result.classList.remove('error');
+    }catch(error){
+      setPanzerMessage('panzer-phone-result',error.message||'Не удалось проверить номер.',true);
+    }finally{button.disabled=false;}
+  });
+  $('panzer-pagespeed-form').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const value=$('panzer-pagespeed-input').value.trim();
+    const result=$('panzer-pagespeed-result');
+    const button=$('panzer-pagespeed-form').querySelector('button');
+    button.disabled=true;
+    setPanzerMessage('panzer-pagespeed-result','ЗАПУСК МОБИЛЬНОГО LIGHTHOUSE-АУДИТА…');
+    try{
+      const data=await api('/api/panzer/pagespeed?'+new URLSearchParams({url:value}));
+      const scoreRows=[
+        ['PERFORMANCE',data.scores.performance],
+        ['ACCESSIBILITY',data.scores.accessibility],
+        ['BEST PRACTICES',data.scores.bestPractices],
+        ['SEO',data.scores.seo]
+      ];
+      const metrics=[
+        ['FIRST CONTENTFUL PAINT',data.metrics.firstContentfulPaint],
+        ['LARGEST CONTENTFUL PAINT',data.metrics.largestContentfulPaint],
+        ['TOTAL BLOCKING TIME',data.metrics.totalBlockingTime],
+        ['CUMULATIVE LAYOUT SHIFT',data.metrics.cumulativeLayoutShift],
+        ['SPEED INDEX',data.metrics.speedIndex]
+      ];
+      const scoreHtml=scoreRows.map(row=>'<div><small>'+escapeHtml(row[0])+'</small><b>'+escapeHtml(row[1]===null?'—':String(row[1])+'/100')+'</b></div>').join('');
+      const metricsHtml=metrics.map(row=>'<div><small>'+escapeHtml(row[0])+'</small><b>'+escapeHtml(row[1]||'—')+'</b></div>').join('');
+      result.innerHTML='<b class="panzer-domain-name">'+escapeHtml(data.url)+'</b><small class="panzer-tool-note">MOBILE LIGHTHOUSE · '+escapeHtml(data.fetchedAt||'')+'</small><div class="panzer-data-grid panzer-pagespeed-scores">'+scoreHtml+'</div><h3 class="panzer-pagespeed-subtitle">CORE WEB VITALS / LAB</h3><div class="panzer-data-grid">'+metricsHtml+'</div><p class="panzer-result-note">'+escapeHtml(data.note||'')+'</p>';
+      result.classList.remove('error');
+    }catch(error){setPanzerMessage('panzer-pagespeed-result',error.message||'PageSpeed временно недоступен.',true);}
+    finally{button.disabled=false;}
+  });
   submitPanzerForm('panzer-domain-form','panzer-domain-result','/api/panzer/domain','panzer-domain-input',data=>{
     const groups=(data.dns||[]).map(group=>'<section class="panzer-dns-group"><b>'+escapeHtml(group.type)+'</b><div>'+(group.records.length?group.records.map(value=>'<code>'+escapeHtml(value)+'</code>').join(''):'<span>Нет записей</span>')+'</div></section>').join('');
     const rdap=data.rdap?'<section class="panzer-rdap"><b>RDAP REGISTRATION DATA</b><p>Handle: '+escapeHtml(data.rdap.handle||'—')+'</p><p>Статус: '+escapeHtml((data.rdap.status||[]).join(', ')||'—')+'</p><p>Nameservers: '+escapeHtml((data.rdap.nameservers||[]).join(', ')||'—')+'</p><div>'+((data.rdap.events||[]).map(event=>'<small>'+escapeHtml(event.action)+': '+escapeHtml(event.date)+'</small>').join(' · '))+'</div></section>':'<p class="panzer-result-note">RDAP-запись недоступна для этого домена.</p>';
@@ -978,7 +1066,7 @@
     $('neiro-input').setAttribute('aria-label', panzer ? 'Сообщение для LEDERG PANZER NEIRO' : 'Сообщение для LEDERG NEIRO');
     renderNeiroConversation();
     neiroStatus(panzer
-      ? 'PANZER NEIRO · GLM-5.2 · работаем только в разрешённом scope.'
+      ? 'PANZER NEIRO · GLM-4.7-FLASH + резервная модель · инженерный режим.'
       : 'Речь распознаётся через Nova-3; ответ озвучивается голосом браузера.');
     if (panzer && !authUser) neiroStatus('Войди в LEDERG NET, чтобы использовать PANZER NEIRO.', true);
   }
