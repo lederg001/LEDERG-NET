@@ -109,19 +109,40 @@ async function limitedText(response, maximum) {
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
   return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
 }
-async function safeFetchText(value, maximum = 16000, headers = {}) {
+async function fetchWithRetry(url, init, options = {}) {
+  const attempts = Math.max(1, Math.min(4, Number(options.attempts || 3)));
+  const timeoutMs = Math.max(1000, Math.min(45000, Number(options.timeoutMs || 30000)));
+  let lastError;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      const response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+      if (isRetryableHttpStatus(response.status) && attempt < attempts - 1) {
+        try { await response.body?.cancel(); } catch {}
+        await new Promise(resolve => setTimeout(resolve, 350 * (2 ** attempt) + Math.floor(Math.random() * 180)));
+        continue;
+      }
+      return response;
+    } catch (error) {
+      lastError = error;
+      if (!isRetryableFetchError(error) || attempt >= attempts - 1) throw error;
+      await new Promise(resolve => setTimeout(resolve, 350 * (2 ** attempt) + Math.floor(Math.random() * 180)));
+    }
+  }
+  throw lastError || new Error("UPSTREAM_FETCH_FAILED");
+}
+
+async function safeFetchText(value, maximum = 16000, headers = {}, options = {}) {
   let target = new URL(value);
-  for (let hop = 0; hop <= 3; hop++) {
+  for (let hop = 0; hop <= 4; hop++) {
     if (!isAllowedPublicUrl(target.href)) throw new Error("PUBLIC_HTTPS_URL_REQUIRED");
-    const response = await fetch(target.href, {
+    const response = await fetchWithRetry(target.href, {
       method: "GET",
       redirect: "manual",
-      signal: AbortSignal.timeout(12000),
-      headers: { "User-Agent": "LEDERG-AI-FACTORY/1.0 (+https://lederg-net.cc.cd)", "Accept": "text/html, text/plain, application/json;q=0.9, */*;q=0.5", ...headers }
-    });
+      headers: { "User-Agent": "LEDERG-AI-FACTORY/2.0 (+https://lederg-net.cc.cd)", "Accept": "text/html, text/plain, application/json;q=0.9, */*;q=0.5", ...headers }
+    }, options);
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       const location = response.headers.get("Location");
-      if (!location || hop === 3) throw new Error("REDIRECT_LIMIT");
+      if (!location || hop === 4) throw new Error("REDIRECT_LIMIT");
       target = new URL(location, target);
       continue;
     }
