@@ -1149,7 +1149,8 @@ export class FactoryControl extends DurableObject {
           await this.ctx.storage.setAlarm(Date.now() + 100);
           return;
         }
-        const batch = queue.slice(cursor, cursor + AGENT_PARALLELISM);
+        let batch = queue.slice(cursor, cursor + AGENT_PARALLELISM);
+        if (batch.includes("lead") && batch.length > 1) batch = batch.filter(agentId => agentId !== "lead");
         await this.addTaskEvent(task.id, { agent: "system", type: "agent_wave_started", message: "Старт группы специалистов: " + batch.join(", ") });
         task.progressLabel = "Работают: " + batch.join(", ");
         task.updatedAt = now();
