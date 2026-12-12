@@ -266,7 +266,9 @@ test('LEDERG NEIRO is available to regular signed-in users with voice controls',
   assert.match(app, /speechSynthesis/);
   assert.match(worker, /\/api\/neiro\/chat/);
   assert.match(worker, /\/internal\/net-auth\/verify/);
-  assert.equal((worker.match(/lederg-neiro-edge\./g) || []).length, 10);
+  const nodeBlockStart = worker.indexOf('const NEIRO_NODES = [');
+  const nodeBlockEnd = worker.indexOf('];', nodeBlockStart) + 2;
+  assert.equal((worker.slice(nodeBlockStart, nodeBlockEnd).match(/lederg-neiro-edge\./g) || []).length, 9);
   assert.match(css, /\.neiro-fab/);
   assert.ok(html.includes('id="neiro-nodes-state"'));
   assert.match(app, /\/api\/neiro\/health/);
