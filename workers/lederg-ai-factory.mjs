@@ -1415,7 +1415,8 @@ export class FactoryControl extends DurableObject {
             task.agentCursor = 0;
             task.agentQueue = AGENT_WAVES.flat().filter(agentId => agentId !== "developer" || isDevelopmentMode(task.mode));
             const durationMs = Math.max(5, Number(task.durationMinutes || 60)) * 60000;
-            const cycleIntervalMs = Math.max(30000, Math.floor(durationMs / Math.max(1, Number(task.maxCycles || 1))));
+            const cycleSlots = Math.max(1, Number(task.maxCycles || 1) - 1);
+            const cycleIntervalMs = Math.max(30000, Math.floor(durationMs / cycleSlots));
             const startedAtMs = Date.parse(task.startedAt || task.createdAt);
             const nextCycleAt = startedAtMs + (cycleIndex + 1) * cycleIntervalMs;
             const nextDelayMs = Math.max(350, nextCycleAt - Date.now());
