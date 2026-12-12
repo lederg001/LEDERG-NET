@@ -12,6 +12,7 @@ import {
   applyFileEdits,
   isRetryableHttpStatus,
   isRetryableFetchError,
+  isPathWithinProject,
   normalizeWorkersAiContent,
   normalizeWorkersAiMessages
 } from '../workers/factory-policy.mjs';
@@ -57,6 +58,16 @@ test('Workers AI message normalization strips unsupported fields and rejects inv
   ]);
   assert.deepEqual(normalized, [{ role: 'assistant', content: 'text output' }]);
   assert.throws(() => normalizeWorkersAiMessages([{ role: 'function', content: 'bad' }]), /Unsupported Workers AI message role/);
+});
+
+test('development project scopes prevent writing outside the selected service folder', () => {
+  assert.equal(isPathWithinProject('services/mail/index.html', 'services/mail'), true);
+  assert.equal(isPathWithinProject('services/mail/src/app.js', 'services/mail/'), true);
+  assert.equal(isPathWithinProject('services/other/index.html', 'services/mail'), false);
+  assert.equal(isPathWithinProject('app.js', 'services/mail'), false);
+  assert.equal(isPathWithinProject('../secrets.txt', 'services/mail'), false);
+  assert.equal(isPathWithinProject('services/mail/../other.js', 'services/mail'), false);
+  assert.equal(isPathWithinProject('app.js', ''), true);
 });
 
 test('public internet policy allows HTTPS public hosts only', () => {
