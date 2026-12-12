@@ -45,8 +45,12 @@ async function runChat(request, env, model, systemPrompt) {
     messages:[{role:"system",content:systemPrompt},...history],
     temperature:0.45
    };
-   if(candidate===PANZER_MODEL)modelInput.max_completion_tokens=1800;
-   else modelInput.max_tokens=1800;
+   if(candidate===PANZER_MODEL){
+    modelInput.max_completion_tokens=1800;
+    modelInput.chat_template_kwargs={enable_thinking:false};
+   }else{
+    modelInput.max_tokens=1800;
+   }
    const result=await env.AI.run(candidate,modelInput);
    const answer=typeof result?.response==="string"?result.response:(typeof result?.choices?.[0]?.message?.content==="string"?result.choices[0].message.content:"");
    if(!answer.trim())throw new Error("EMPTY_MODEL_RESPONSE");
