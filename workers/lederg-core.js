@@ -90,12 +90,43 @@ function rateLimit(request, key, limit, windowMs) {
   const bucketKey = key + ":" + ip;
   const current = Date.now();
   const prior = RATE_BUCKETS.get(bucketKey);
-  if (!prior || current - prior.started >= windowMs) {
-    RATE_BUCKETS.set(bucketKey, { started: current, count: 1 });
+  if (!prior || current >= prior.expires) {
+    RATE_BUCKETS.delete(bucketKey);
+    RATE_BUCKETS.set(bucketKey, { started: current, expires: current + windowMs, count: 1 });
+    if (RATE_BUCKETS.size > 4096) {
+      for (const [storedKey, bucket] of RATE_BUCKETS) {
+        if (bucket.expires <= current) RATE_BUCKETS.delete(storedKey);
+        if (RATE_BUCKETS.size <= 4096) break;
+      }
+      while (RATE_BUCKETS.size > 4096) RATE_BUCKETS.delete(RATE_BUCKETS.keys().next().value);
+    }
     return true;
   }
   prior.count += 1;
+  RATE_BUCKETS.delete(bucketKey);
+  RATE_BUCKETS.set(bucketKey, prior);
   return prior.count <= limit;
+}
+function getPanzerCached(key) {
+  const entry = PANZER_CACHE.get(key);
+  if (!entry) return null;
+  if (entry.expires <= Date.now()) {
+    PANZER_CACHE.delete(key);
+    return null;
+  }
+  return entry.value;
+}
+function setPanzerCached(key, value, ttlMs) {
+  const now = Date.now();
+  if (PANZER_CACHE.size >= 512) {
+    for (const [storedKey, entry] of PANZER_CACHE) {
+      if (entry.expires <= now) PANZER_CACHE.delete(storedKey);
+      if (PANZER_CACHE.size < 512) break;
+    }
+  }
+  while (PANZER_CACHE.size >= 512) PANZER_CACHE.delete(PANZER_CACHE.keys().next().value);
+  PANZER_CACHE.delete(key);
+  PANZER_CACHE.set(key, { value, expires: now + ttlMs });
 }
 
 function decodeEntities(value) {
@@ -968,8 +999,8 @@ async function panzerRoute(request, env, url) {
     if (!ip) return fail("PANZER_INVALID_IP", "Укажи корректный публичный IPv4 или IPv6 адрес.", 422, PORTAL_ORIGIN);
     if (isProtectedPanzerIp(ip)) return fail("PANZER_PROTECTED_TARGET", "IP-адрес LEDERG NET и его общего хостинга исключён из проверок PANZER.", 403, PORTAL_ORIGIN);
     const key = "ip:" + ip;
-    const cached = PANZER_CACHE.get(key);
-    if (cached && cached.expires > Date.now()) return json(cached.value, 200, corsHeaders(PORTAL_ORIGIN));
+    const cached = getPanzerCached(key);
+    if (cached) return json(cached, 200, corsHeaders(PORTAL_ORIGIN));
     const [result, portIndex] = await Promise.all([
       panzerJson("https://ipwho.is/" + encodeURIComponent(ip)),
       panzerJson("https://internetdb.shodan.io/" + encodeURIComponent(ip)).catch(() => ({ response: { ok: false, status: 0 }, data: {} }))
@@ -998,7 +1029,7 @@ async function panzerRoute(request, env, url) {
       portSource: "Shodan InternetDB",
       portDataNote: "Это порты, ранее замеченные индексом Shodan. Данные могут быть устаревшими; это не live-проверка и не активное сканирование."
     };
-    PANZER_CACHE.set(key, { value: data, expires: Date.now() + 6 * 60 * 60 * 1000 });
+    setPanzerCached(key, data, 6 * 60 * 60 * 1000);
     return json(data, 200, corsHeaders(PORTAL_ORIGIN));
   }
 
@@ -1020,7 +1051,7 @@ async function panzerRoute(request, env, url) {
       source: "open-numbering-registry",
       note: "Определяется оператор и регион исходного диапазона, не владелец и не текущее местоположение. Перенос номера (MNP) может изменить фактического оператора."
     };
-    PANZER_CACHE.set(key, { value: data, expires: Date.now() + 24 * 60 * 60 * 1000 });
+    setPanzerCached(key, data, 60 * 60 * 1000);
     return json(data, 200, corsHeaders(PORTAL_ORIGIN));
   }
 
@@ -1079,7 +1110,7 @@ async function panzerRoute(request, env, url) {
       source: "Google PageSpeed Insights / Lighthouse",
       note: "Снимок мобильного Lighthouse-теста, а не постоянный мониторинг. Результаты зависят от времени, сети и конфигурации сайта."
     };
-    PANZER_CACHE.set(key, { value: data, expires: Date.now() + 60 * 60 * 1000 });
+    setPanzerCached(key, data, 60 * 60 * 1000);
     return json(data, 200, corsHeaders(PORTAL_ORIGIN));
   }
 
@@ -1111,7 +1142,7 @@ async function panzerRoute(request, env, url) {
       }
     } catch (_) {}
     const data = { ok: true, domain: domain, dns: dnsResults, rdap: rdap };
-    PANZER_CACHE.set(key, { value: data, expires: Date.now() + 30 * 60 * 1000 });
+    setPanzerCached(key, data, 30 * 60 * 1000);
     return json(data, 200, corsHeaders(PORTAL_ORIGIN));
   }
   return fail("NOT_FOUND", "LEDERG PANZER route not found.", 404, PORTAL_ORIGIN);
