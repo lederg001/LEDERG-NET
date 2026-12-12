@@ -43,7 +43,7 @@ test('LEDERG AI FACTORY v2 has a larger parallel team and complete repository in
   for (const agent of ['frontend','backend','security','qa','performance','ux','product','researcher','devops','infra','developer','lead']) {
     assert.match(factoryWorker, new RegExp('id: "'+agent+'"'));
   }
-  assert.match(factoryWorker, /AGENT_PARALLELISM = 3/);
+  assert.match(factoryWorker, /AGENT_PARALLELISM = 4/);
   assert.match(factoryWorker, /REPOSITORY_MAX_FILES = 100/);
   assert.match(factoryWorker, /REPOSITORY_MAX_FILE_BYTES = 512000/);
   assert.match(factoryWorker, /selectRepositoryFiles/);
@@ -51,6 +51,61 @@ test('LEDERG AI FACTORY v2 has a larger parallel team and complete repository in
   assert.match(factoryPolicy, /\.ps1/);
   assert.match(factoryWorker, /repo-file:/);
 });
+test('Workers AI tool history is normalized before every model request', () => {
+  assert.match(factoryWorker, /normalizeWorkersAiMessages\(messages\)/);
+  assert.match(factoryWorker, /content: null/);
+  assert.match(factoryWorker, /normalizeWorkersAiContent\(rawMessage\.content\)/);
+  assert.match(factoryPolicy, /export function normalizeWorkersAiContent/);
+  assert.match(factoryPolicy, /export function normalizeWorkersAiMessages/);
+});
+
+test('Autonomous service development runs checkpointed cycles until its deadline', () => {
+  for (const mode of ['autonomous_build', 'autonomous_maintenance']) assert.ok(factoryWorker.includes(mode));
+  assert.match(factoryWorker, /durationMinutes/);
+  assert.match(factoryWorker, /deadlineAt/);
+  assert.match(factoryWorker, /cycleIndex/);
+  assert.match(factoryWorker, /development_cycle_started/);
+  assert.match(factoryWorker, /saveTaskWorkspaceFile/);
+  assert.match(factoryWorker, /setAlarm\(Date\.now\(\) \+ 350\)/);
+});
+
+test('Autonomous service edits are limited to the selected service folder', () => {
+  assert.match(factoryPolicy, /export function isPathWithinProject/);
+  assert.match(factoryWorker, /isPathWithinProject\(path, task\.projectPath\)/);
+  assert.match(factoryWorker, /git_create_file/);
+  assert.match(html, /services\/new-service/);
+  assert.match(app, /factory-project-path/);
+});
+
+test('Cloudflare API is encrypted, account-scoped, and stages preview Workers for owner approval', () => {
+  assert.match(factoryWorker, /async connectCloudflare\(/);
+  assert.match(factoryWorker, /encryptValue\(this\.env\.FACTORY_VAULT_KEY, token\)/);
+  assert.match(factoryWorker, /async cloudflareApi\(/);
+  assert.match(factoryWorker, /CLOUDFLARE_PATH_NOT_ALLOWED/);
+  assert.match(factoryWorker, /ledgerg-preview-/);
+  assert.match(factoryWorker, /deployed_isolated/);
+  assert.match(factoryWorker, /workers_dev: false/);
+  assert.match(html, /factory-cloudflare-token/);
+  assert.match(app, /cloudflare\/connect/);
+});
+
+test('AI FACTORY has a dedicated random LEDERG MAIL inbox and read-only mail tools', () => {
+  assert.match(factoryWorker, /crypto\.getRandomValues\(new Uint8Array\(24\)\)/);
+  assert.match(factoryWorker, /ai-factory-.*suffix/);
+  assert.match(factoryWorker, /mail_list_inbox/);
+  assert.match(factoryWorker, /mail_read_message/);
+  assert.match(factoryWorker, /wrapUntrustedContent\("DEDICATED LEDERG MAIL MESSAGE"/);
+  assert.match(factoryWorker, /mailApi\("\/emails\//);
+});
+
+test('LEDERG MAIL uses only the unified NET identity inside its embedded iframe', () => {
+  assert.match(app, /type:'LEDERG_NET_AUTH',token:data\.token,user:bridgeUser/);
+  assert.match(worker, /bridgeUser=data\.user/);
+  assert.match(worker, /target\.pathname==="\/api\/auth\/me"/);
+  assert.match(worker, /USE_LEDERG_NET_LOGIN/);
+  assert.match(worker, /LEDERG_MAIL_LOGOUT/);
+});
+
 test('Factory network requests retry transient failures with bounded 30-second timeouts', () => {
   assert.match(factoryWorker, /AbortSignal\.timeout\(timeoutMs\)/);
   assert.match(factoryWorker, /attempts: 3/);
