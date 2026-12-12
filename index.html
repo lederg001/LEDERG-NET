@@ -102,7 +102,7 @@
           <div><small>LEDERG / NETWORK INTELLIGENCE</small><h1>LEDERG <b>PANZER</b></h1><p>IP-информация, телефонные диапазоны, DNS и регистрация доменов.</p></div>
           <span class="module-state"><i class="pulse"></i>PUBLIC DATA ONLY</span>
         </div>
-        <div class="panzer-notice"><b>ПАНЕЛЬ ПУБЛИЧНОЙ ДИАГНОСТИКИ</b><span>Проверяются открытые сетевые сведения. PANZER не раскрывает владельцев телефонных номеров, не определяет точный адрес человека и массовое сканирование портов не выполняется.</span></div>
+        <div class="panzer-notice"><b>ПАНЕЛЬ ПУБЛИЧНОЙ ДИАГНОСТИКИ</b><span>Домен LEDERG NET, его Core/AI-инфраструктура и IP GitHub Pages исключены из запросов через PANZER. PANZER не раскрывает владельцев телефонных номеров и не определяет точный адрес человека; открытые порты берутся только из пассивного индекса; активное и массовое сканирование портов не выполняется.</span></div>
         <div class="panzer-grid">
           <article class="panzer-card">
             <div class="panzer-card-head"><span class="panzer-icon">◎</span><div><small>IP INTELLIGENCE</small><h2>ПРОВЕРКА IP</h2><p>Страна, регион, провайдер, ASN и порты из индекса Shodan.</p></div></div>
@@ -123,7 +123,104 @@
             <small class="panzer-footnote">Пассивная проверка записей и RDAP. Полного сканирования портов чужих IP и серверов нет.</small>
           </article>
         </div>
-        <div class="panzer-footer"><span>LEDERG PANZER / OSINT DIAGNOSTICS</span><span>AUTHENTICATED ACCESS · RATE LIMITED</span></div>
+        
+        <section class="panzer-tools" aria-labelledby="panzer-tools-title">
+          <div class="panzer-tools-heading"><div><small>LOCAL SECURITY TOOLKIT</small><h2 id="panzer-tools-title">ИНСТРУМЕНТЫ ПЕНТЕСТЕРА</h2><p>Локальные утилиты работают прямо в браузере. Введённые данные не отправляются на сервер.</p></div><span class="panzer-local-badge">LOCAL ONLY</span></div>
+          <div class="panzer-tools-grid">
+            <article class="panzer-card panzer-tool-card">
+              <div class="panzer-card-head"><span class="panzer-icon">⚿</span><div><small>CRYPTO / CREDENTIALS</small><h2>ГЕНЕРАТОР ПАРОЛЕЙ</h2><p>Криптографически стойкая случайная генерация.</p></div></div>
+              <div class="panzer-tool-fields">
+                <label for="panzer-pwd-length">ДЛИНА: <output id="panzer-pwd-length-value">24</output></label>
+                <input id="panzer-pwd-length" type="range" min="12" max="64" value="24">
+                <div class="panzer-check-grid">
+                  <label><input id="panzer-pwd-upper" type="checkbox" checked> A–Z</label>
+                  <label><input id="panzer-pwd-lower" type="checkbox" checked> a–z</label>
+                  <label><input id="panzer-pwd-digits" type="checkbox" checked> 0–9</label>
+                  <label><input id="panzer-pwd-symbols" type="checkbox" checked> Символы</label>
+                  <label><input id="panzer-pwd-avoid" type="checkbox" checked> Без похожих знаков</label>
+                </div>
+                <button id="panzer-pwd-generate" type="button" class="panzer-tool-button">СГЕНЕРИРОВАТЬ</button>
+                <div class="panzer-tool-output-row"><input id="panzer-pwd-output" type="text" readonly autocomplete="off" spellcheck="false" aria-label="Сгенерированный пароль"><button id="panzer-pwd-copy" type="button">КОПИРОВАТЬ</button></div>
+                <small class="panzer-tool-note" id="panzer-pwd-strength">Пароль создаётся локально и не сохраняется.</small>
+              </div>
+            </article>
+            <article class="panzer-card panzer-tool-card">
+              <div class="panzer-card-head"><span class="panzer-icon">⇄</span><div><small>ENCODING / TRANSFORM</small><h2>КОДИРОВЩИК</h2><p>Base64 и URL encode/decode для тестовых строк и API.</p></div></div>
+              <div class="panzer-tool-fields">
+                <label for="panzer-code-input">ВХОДНЫЕ ДАННЫЕ</label>
+                <textarea id="panzer-code-input" rows="4" placeholder="Текст или кодированная строка…"></textarea>
+                <div class="panzer-tool-actions">
+                  <button type="button" data-panzer-code="base64-encode">BASE64 ENCODE</button>
+                  <button type="button" data-panzer-code="base64-decode">BASE64 DECODE</button>
+                  <button type="button" data-panzer-code="url-encode">URL ENCODE</button>
+                  <button type="button" data-panzer-code="url-decode">URL DECODE</button>
+                </div>
+                <label for="panzer-code-output">РЕЗУЛЬТАТ</label>
+                <textarea id="panzer-code-output" rows="4" readonly aria-label="Результат кодирования"></textarea>
+                <div class="panzer-tool-bottom"><small id="panzer-code-status">Обработка выполняется локально.</small><button type="button" id="panzer-code-copy">КОПИРОВАТЬ</button></div>
+              </div>
+            </article>
+            <article class="panzer-card panzer-tool-card">
+              <div class="panzer-card-head"><span class="panzer-icon">#</span><div><small>HASH / INTEGRITY</small><h2>ХЕШИРОВАНИЕ</h2><p>SHA-256 и SHA-512 текста или локального файла.</p></div></div>
+              <div class="panzer-tool-fields">
+                <label for="panzer-hash-input">ТЕКСТ</label>
+                <textarea id="panzer-hash-input" rows="3" placeholder="Строка для вычисления хеша…"></textarea>
+                <div class="panzer-tool-actions"><button type="button" id="panzer-hash-256">SHA-256</button><button type="button" id="panzer-hash-512">SHA-512</button></div>
+                <label for="panzer-hash-file">ИЛИ ФАЙЛ НА УСТРОЙСТВЕ</label>
+                <input id="panzer-hash-file" type="file">
+                <div class="panzer-tool-output-row"><input id="panzer-hash-output" type="text" readonly placeholder="Хеш появится здесь"><button type="button" id="panzer-hash-copy">КОПИРОВАТЬ</button></div>
+                <small class="panzer-tool-note" id="panzer-hash-status">Файл обрабатывается в памяти браузера и не загружается.</small>
+              </div>
+            </article>
+            <article class="panzer-card panzer-tool-card">
+              <div class="panzer-card-head"><span class="panzer-icon">{ }</span><div><small>DATA / DEBUG</small><h2>JSON FORMATTER</h2><p>Проверка синтаксиса, форматирование и сжатие JSON.</p></div></div>
+              <div class="panzer-tool-fields">
+                <label for="panzer-json-input">JSON</label>
+                <textarea id="panzer-json-input" rows="5" spellcheck="false" placeholder='{"status":"ok"}'></textarea>
+                <div class="panzer-tool-actions"><button type="button" id="panzer-json-pretty">ФОРМАТИРОВАТЬ</button><button type="button" id="panzer-json-minify">МИНИФИЦИРОВАТЬ</button></div>
+                <label for="panzer-json-output">РЕЗУЛЬТАТ</label>
+                <textarea id="panzer-json-output" rows="5" readonly spellcheck="false"></textarea>
+                <small class="panzer-tool-note" id="panzer-json-status">JSON проверяется локально.</small>
+              </div>
+            </article>
+            <article class="panzer-card panzer-tool-card">
+              <div class="panzer-card-head"><span class="panzer-icon">JWT</span><div><small>TOKEN INSPECTION</small><h2>JWT DECODER</h2><p>Просмотр header и payload без проверки подписи.</p></div></div>
+              <div class="panzer-tool-fields">
+                <label for="panzer-jwt-input">JWT TOKEN</label>
+                <textarea id="panzer-jwt-input" rows="3" spellcheck="false" placeholder="eyJhbGciOi..."></textarea>
+                <button type="button" id="panzer-jwt-decode" class="panzer-tool-button">РАЗОБРАТЬ JWT</button>
+                <pre id="panzer-jwt-output" class="panzer-tool-pre">Header и payload появятся здесь.</pre>
+                <small class="panzer-tool-note" id="panzer-jwt-status">Декодирование не подтверждает подлинность токена. Не вставляй реальные секретные токены.</small>
+              </div>
+            </article>
+            <article class="panzer-card panzer-tool-card">
+              <div class="panzer-card-head"><span class="panzer-icon">⌗</span><div><small>NETWORK / SUBNET</small><h2>IPv4 CIDR CALCULATOR</h2><p>Расчёт сети, маски, broadcast и числа адресов.</p></div></div>
+              <div class="panzer-tool-fields">
+                <label for="panzer-cidr-ip">IPv4 АДРЕС</label>
+                <input id="panzer-cidr-ip" type="text" inputmode="decimal" placeholder="192.168.1.25" autocomplete="off">
+                <label for="panzer-cidr-prefix">ПРЕФИКС</label>
+                <input id="panzer-cidr-prefix" type="number" min="0" max="32" value="24" inputmode="numeric">
+                <button type="button" id="panzer-cidr-calc" class="panzer-tool-button">РАССЧИТАТЬ ПОДСЕТЬ</button>
+                <div id="panzer-cidr-output" class="panzer-tool-pre">Сеть, маска и диапазон адресов появятся здесь.</div>
+              </div>
+            </article>
+            <article class="panzer-card panzer-tool-card panzer-tool-card-wide">
+              <div class="panzer-card-head"><span class="panzer-icon">↗</span><div><small>PRO SECURITY TOOLCHAIN</small><h2>ПРОФЕССИОНАЛЬНЫЕ ИНСТРУМЕНТЫ</h2><p>Официальные проекты для аудита систем в пределах разрешённого scope.</p></div></div>
+              <div class="panzer-resource-links">
+                <a href="https://www.zaproxy.org/" target="_blank" rel="noopener noreferrer"><b>OWASP ZAP</b><small>Бесплатный веб-сканер и прокси</small></a>
+                <a href="https://portswigger.net/burp/communitydownload" target="_blank" rel="noopener noreferrer"><b>Burp Suite Community</b><small>Перехват и ручной анализ HTTP</small></a>
+                <a href="https://nmap.org/" target="_blank" rel="noopener noreferrer"><b>Nmap</b><small>Аудит портов собственных хостов</small></a>
+                <a href="https://testssl.sh/" target="_blank" rel="noopener noreferrer"><b>testssl.sh</b><small>Проверка TLS-конфигурации</small></a>
+                <a href="https://semgrep.dev/" target="_blank" rel="noopener noreferrer"><b>Semgrep</b><small>Статический анализ кода</small></a>
+                <a href="https://trivy.dev/" target="_blank" rel="noopener noreferrer"><b>Trivy</b><small>Зависимости, контейнеры и IaC</small></a>
+                <a href="https://gchq.github.io/CyberChef/" target="_blank" rel="noopener noreferrer"><b>CyberChef</b><small>Локальные преобразования и анализ данных</small></a>
+                <a href="https://owasp.org/www-project-web-security-testing-guide/stable/" target="_blank" rel="noopener noreferrer"><b>OWASP WSTG</b><small>Методика тестирования веб-приложений</small></a>
+              </div>
+              <p class="panzer-tool-note">Активные проверки, перебор и сканирование запускай только для принадлежащих тебе систем или при явном разрешении владельца. Сначала зафиксируй scope, лимиты и время теста.</p>
+            </article>
+          </div>
+        </section>
+        <div class="panzer-footer"><span>LEDERG PANZER / DEFENSIVE SECURITY TOOLKIT</span><span>AUTHORIZED SCOPE · LOCAL CRYPTO · RATE LIMITED</span></div>
       </section>
 
       <section class="view admin-view" id="view-admin" hidden>
@@ -235,21 +332,22 @@
   </section>
 </div>
 <script src="./app.js" defer></script>
+<script src="./panzer-tools.js" defer></script>
 
 <div class="neiro-widget">
   <button id="neiro-fab" class="neiro-fab" type="button" aria-label="Открыть LEDERG NEIRO">
-    <span class="neiro-fab-orbit"></span><b>AI</b><small>NEIRO</small>
+    <span class="neiro-fab-orbit"></span><b id="neiro-fab-label">AI</b><small id="neiro-fab-name">NEIRO</small>
   </button>
   <section id="neiro-panel" class="neiro-panel" aria-label="LEDERG NEIRO" hidden>
     <header class="neiro-header">
-      <div><small>LEDERG INTELLIGENCE</small><b>LEDERG <em>NEIRO</em></b><span id="neiro-nodes-state" class="neiro-header-status">AI NODES · ПРОВЕРКА</span></div>
+      <div><small id="neiro-kicker">LEDERG INTELLIGENCE</small><b>LEDERG <em id="neiro-brand">NEIRO</em></b><span id="neiro-nodes-state" class="neiro-header-status">AI NODES · ПРОВЕРКА</span></div>
       <div class="neiro-header-actions">
         <button id="neiro-clear" type="button" aria-label="Очистить диалог">↻</button>
         <button id="neiro-close" type="button" aria-label="Закрыть">×</button>
       </div>
     </header>
     <div id="neiro-messages" class="neiro-messages" aria-live="polite">
-      <div class="neiro-welcome"><b>Привет. Я LEDERG NEIRO.</b><p>Задай вопрос или начни голосовой разговор.</p></div>
+      <div class="neiro-welcome" id="neiro-welcome"><b>Привет. Я LEDERG NEIRO.</b><p>Задай вопрос или начни голосовой разговор.</p></div>
     </div>
     <div class="neiro-controls">
       <button id="neiro-voice" class="neiro-voice" type="button" aria-label="Начать голосовой разговор" aria-pressed="false"><span>🎙</span></button>

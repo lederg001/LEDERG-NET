@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises';
 
 const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const app = await readFile(new URL('../app.js', import.meta.url), 'utf8');
+const panzerTools = await readFile(new URL('../panzer-tools.js', import.meta.url), 'utf8');
+const neiroEdge = await readFile(new URL('../workers/lederg-neiro-edge.mjs', import.meta.url), 'utf8');
 const css = await readFile(new URL('../styles.css', import.meta.url), 'utf8');
 const cssV3 = await readFile(new URL('../styles-v3.css', import.meta.url), 'utf8');
 const sw = await readFile(new URL('../sw.js', import.meta.url), 'utf8');
@@ -102,6 +104,14 @@ test('LEDERG MUSIC renders ID3 metadata and a custom responsive player', () => {
   assert.match(cssV3, /@media\s*\(max-width:\s*480px\)/);
   assert.match(cssV3, /\.music-player/);
 });
+test('LEDERG PANZER exposes a local security toolkit and professional references', () => {
+  for (const id of ['panzer-pwd-generate','panzer-code-input','panzer-hash-256','panzer-json-pretty','panzer-jwt-decode','panzer-cidr-calc']) assert.ok(html.includes('id=\"'+id+'\"'));
+  for (const tool of ['OWASP ZAP','Burp Suite Community','Nmap','testssl.sh','Semgrep','Trivy','CyberChef','OWASP WSTG']) assert.ok(html.includes(tool));
+  for (const token of ['crypto.getRandomValues','crypto.subtle.digest','base64Decode','decodeBase64Url','ipToBigInt']) assert.ok(panzerTools.includes(token));
+  assert.match(panzerTools, /Signature: не проверялась|SIGNATURE: не проверялась/);
+  assert.ok(html.includes('Local ONLY') || html.includes('LOCAL ONLY'));
+  assert.doesNotThrow(() => new Function(panzerTools));
+});
 test('LEDERG PANZER is present in navigation and exposes IP, phone and domain diagnostics', () => {
   assert.match(html, /data-view=\"panzer\"/);
   for (const id of ['panzer-ip-form','panzer-phone-form','panzer-domain-form','panzer-ip-result','panzer-phone-result','panzer-domain-result']) assert.ok(html.includes('id=\"'+id+'\"'));
@@ -123,7 +133,11 @@ test('PANZER validates public IPs, domains and Russian +7 number format before l
   assert.match(worker, /function validatePanzerIp/);
   assert.match(worker, /function normalizePanzerDomain/);
   assert.match(worker, /function normalizeRussianPhone/);
+  assert.match(worker, /\^7\[3-9\]\\d\{9\}\$/);
   assert.match(worker, /isPrivate|isPublicIp/);
+  assert.match(worker, /PANZER_PROTECTED_DOMAINS/);
+  assert.match(worker, /PANZER_PROTECTED_IPS/);
+  assert.match(worker, /PANZER_PROTECTED_TARGET/);
 });
 test('secrets never appear in the browser bundle', () => {
   assert.ok(!/gh[pousr]_[A-Za-z0-9_]{20,}/.test(app));
@@ -132,7 +146,8 @@ test('secrets never appear in the browser bundle', () => {
 test('PWA shell cache is refreshed and no external apps are cached', () => {
   assert.equal(manifest.name, 'LEDERG NET');
   assert.equal(manifest.start_url, './');
-  assert.match(sw, /lederg-net-shell-v13/);
+  assert.match(sw, /lederg-net-shell-v14/);
+  assert.match(sw, /panzer-tools\.js/);
   assert.match(sw, /new URL\(request.url\)\.origin !== self.location.origin/);
 });
 test('portal app and core worker have parsable JavaScript', () => {
@@ -251,10 +266,21 @@ test('LEDERG NEIRO is available to regular signed-in users with voice controls',
   assert.match(app, /speechSynthesis/);
   assert.match(worker, /\/api\/neiro\/chat/);
   assert.match(worker, /\/internal\/net-auth\/verify/);
-  assert.equal((worker.match(/lederg-neiro-edge\./g) || []).length, 9);
+  const nodeBlockStart = worker.indexOf('const NEIRO_NODES = [');
+  const nodeBlockEnd = worker.indexOf('];', nodeBlockStart) + 2;
+  assert.equal((worker.slice(nodeBlockStart, nodeBlockEnd).match(/lederg-neiro-edge\./g) || []).length, 9);
   assert.match(css, /\.neiro-fab/);
   assert.ok(html.includes('id="neiro-nodes-state"'));
   assert.match(app, /\/api\/neiro\/health/);
+  assert.match(app, /\/api\/neiro\/panzer-chat/);
+  assert.match(app, /setNeiroMode/);
+  assert.match(cssV3, /body\.panzer-mode/);
+  assert.match(cssV3, /100dvh/);
+  assert.match(worker, /\/api\/neiro\/panzer-chat/);
+  assert.match(worker, /\/v1\/panzer-chat/);
+  assert.match(neiroEdge, /@cf\/zai-org\/glm-5\.2/);
+  assert.match(neiroEdge, /PANZER_SYSTEM_PROMPT/);
+  assert.match(neiroEdge, /\/v1\/panzer-chat/);
 });
 
 test('LEDERG NEIRO chat authenticates through the shared NET session and reaches an AI node', async () => {
@@ -630,4 +656,64 @@ test('LEDERG MAIL proxy preflight accepts PATCH from LEDERG NET', async () => {
   assert.equal(response.headers.get('Access-Control-Allow-Credentials'), null);
   assert.match(response.headers.get('Access-Control-Allow-Methods') || '', /PATCH/);
   assert.match(response.headers.get('Access-Control-Allow-Headers') || '', /Authorization/i);
+});
+
+test('PANZER refuses to query LEDERG NET protected domains and GitHub Pages addresses', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    assert.equal(String(input), 'https://ledmail.cc.cd/internal/net-auth/verify');
+    return new Response(JSON.stringify({ user: { login: 'tester', role: 'user' } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const token = 'p'.repeat(64);
+    const domainRequest = new Request('https://lederg-core.lederg.workers.dev/api/panzer/domain?domain=api.lederg-net.cc.cd', {
+      headers: { Origin: 'https://lederg-net.cc.cd', Cookie: 'lederg_net_session=' + token }
+    });
+    const domainResponse = await core.fetch(domainRequest, {});
+    assert.equal(domainResponse.status, 403);
+    assert.equal((await domainResponse.json()).error.code, 'PANZER_PROTECTED_TARGET');
+    const ipRequest = new Request('https://lederg-core.lederg.workers.dev/api/panzer/ip?ip=185.199.108.153', {
+      headers: { Origin: 'https://lederg-net.cc.cd', Cookie: 'lederg_net_session=' + token }
+    });
+    const ipResponse = await core.fetch(ipRequest, {});
+    assert.equal(ipResponse.status, 403);
+    assert.equal((await ipResponse.json()).error.code, 'PANZER_PROTECTED_TARGET');
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('PANZER number lookup accepts geographic +7 ranges as well as mobile ranges', async () => {
+  const originalFetch = globalThis.fetch;
+  let called = false;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url === 'https://ledmail.cc.cd/internal/net-auth/verify') {
+      return new Response(JSON.stringify({ user: { login: 'phone-test', role: 'user' } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url === 'https://www.kodtelefona.ru/api/v1/demo/?phone=74951234567') {
+      called = true;
+      return new Response(JSON.stringify({ valid: true, number: '+74951234567', code: '495', operator: 'Test carrier', region: 'Moscow', city: 'Moscow' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    throw new Error('Unexpected upstream: ' + url);
+  };
+  try {
+    const token = 'g'.repeat(64);
+    const request = new Request('https://lederg-core.lederg.workers.dev/api/panzer/phone?phone=%2B7%20495%20123-45-67', {
+      headers: { Origin: 'https://lederg-net.cc.cd', Cookie: 'lederg_net_session=' + token }
+    });
+    const response = await core.fetch(request, {});
+    assert.equal(response.status, 200);
+    assert.equal(called, true);
+    assert.equal((await response.json()).operator, 'Test carrier');
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('LEDERG PANZER NEIRO routes to a dedicated GLM-5.2 model and isolated chat prompt', () => {
+  assert.match(app, /panzerNeiroHistory/);
+  assert.match(app, /\/api\/neiro\/panzer-chat/);
+  assert.match(app, /setNeiroMode/);
+  assert.match(worker, /\/api\/neiro\/panzer-chat/);
+  assert.match(worker, /\/v1\/panzer-chat/);
+  assert.match(neiroEdge, /@cf\/zai-org\/glm-5\.2/);
+  assert.match(neiroEdge, /PANZER_SYSTEM_PROMPT/);
+  assert.match(neiroEdge, /function runChat/);
 });
