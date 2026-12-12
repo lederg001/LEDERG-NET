@@ -421,6 +421,21 @@
           </article>
 
           <div class="admin-two-col factory-top-grid">
+            <article class="admin-card factory-cloudflare-card">
+              <div class="admin-card-head"><div><small>CLOUDFLARE API CONTROL</small><h3>ДОСТУП AI-КОМАНДЫ К CLOUDFLARE</h3></div><span id="factory-cloudflare-state" class="admin-role-pill">NOT CONNECTED</span></div>
+              <p id="factory-cloudflare-description" class="admin-muted">Подключи Cloudflare API Token. Нейронки смогут изучать Worker Scripts, D1 и KV. Новые Worker создаются только в изолированном Preview-пространстве после подтверждения владельца.</p>
+              <label class="admin-field">CLOUDFLARE ACCOUNT ID
+                <input id="factory-cloudflare-account-id" type="text" maxlength="32" value="250f56ead96fcc0bb198274c8dff5063" spellcheck="false" autocomplete="off">
+              </label>
+              <label id="factory-cloudflare-token-row" class="admin-field">CLOUDFLARE API TOKEN
+                <input id="factory-cloudflare-token" type="password" maxlength="4096" autocomplete="new-password" spellcheck="false" placeholder="Вставь Cloudflare API Token">
+              </label>
+              <div class="factory-control-actions"><button id="factory-cloudflare-connect" class="admin-primary-button" type="button">＋ ПОДКЛЮЧИТЬ CLOUDFLARE</button><button id="factory-cloudflare-disconnect" class="danger" type="button" disabled>ОТКЛЮЧИТЬ</button></div>
+              <div id="factory-cloudflare-status" class="admin-form-status" role="status"></div>
+              <p class="admin-muted">Минимум: Workers Scripts Read и Write. Для просмотра D1/KV добавь соответствующие Read-разрешения. Токен шифруется на сервере и моделям не выдаётся.</p>
+              <div class="admin-card-head"><div><small>OWNER APPROVAL</small><h3>ПРЕДЛОЖЕНИЯ CLOUDFLARE</h3></div><span id="factory-cloudflare-action-count" class="admin-muted">0</span></div>
+              <div id="factory-cloudflare-actions" class="factory-cloudflare-actions"><p class="admin-muted">Предложения на создание изолированных Preview Workers появятся здесь.</p></div>
+            </article>
             <article class="admin-card">
               <div class="admin-card-head"><div><small>LEDERG MAIL CONNECTOR</small><h3>СЛУЖЕБНАЯ ПОЧТА AI FACTORY</h3></div><span id="factory-mail-state" class="admin-role-pill">NOT CONNECTED</span></div>
               <p id="factory-mail-description" class="admin-muted">Будет создан отдельный почтовый адрес ai-factory@ledmail.cc.cd. Агентам разрешается читать только этот почтовый ящик; API-ключ ограничен одним mailbox и хранится зашифрованным.</p>
