@@ -63,6 +63,14 @@ async function readJson(request) {
 }
 function now() { return new Date().toISOString(); }
 function id() { return crypto.randomUUID(); }
+function bytesToBase64(bytes) {
+  let binary = "";
+  const array = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  for (let offset = 0; offset < array.length; offset += 0x8000) {
+    binary += String.fromCharCode(...array.subarray(offset, Math.min(offset + 0x8000, array.length)));
+  }
+  return btoa(binary);
+}
 function decodeB64Url(value) {
   const normalized = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
   const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
@@ -1060,82 +1068,125 @@ export class FactoryControl extends DurableObject {
     if (task.cancelRequested) {
       task.status = "cancelled";
       task.updatedAt = now();
-      task.events.push({ at: now(), agent: "system", message: "Задача остановлена по запросу администратора." });
       await this.ctx.storage.put("task:" + task.id, task);
+      await this.addTaskEvent(task.id, { agent: "system", type: "task_cancelled", message: "Задача остановлена администратором." });
+      await this.addAudit({ actor: task.createdBy, action: "task_cancelled", target: task.id });
+      await this.ctx.storage.setAlarm(Date.now() + 100);
       return;
     }
     task.status = "running";
     task.updatedAt = now();
-    const stage = TASK_STAGES[task.stageIndex];
-    if (!stage) {
-      task.status = "completed";
-      task.progress = 100;
-      task.updatedAt = now();
-      await this.ctx.storage.put("task:" + task.id, task);
-      return;
-    }
-    task.events.push({ at: now(), agent: stage.agent, message: stage.label + " — начало." });
     await this.ctx.storage.put("task:" + task.id, task);
     try {
-      if (stage.id === "site_scan") {
-        task.snapshot = await buildSiteSnapshot(this.env, this.ctx.storage, task.id);
-        task.results.push({ agent: stage.agent, label: stage.label, output: task.snapshot, at: now() });
-      } else if (stage.id === "research") {
-        const research = await webResearch(task.prompt + " Cloudflare Workers AI Durable Objects Agents SDK современные возможности", settings.internetEnabled);
-        await this.ctx.storage.put("research:" + task.id, research);
-        task.results.push({ agent: stage.agent, label: stage.label, output: { sources: JSON.parse(research || "[]").map(item => ({ title: item.title, url: item.url })) }, at: now() });
-      } else {
-        const snapshot = await loadSnapshot(this.ctx.storage, task.id);
-        const research = await this.ctx.storage.get("research:" + task.id) || "";
-        const prompts = stagePrompt(stage.id, task, snapshot, research);
-        const generated = await callModel(this.env, settings.model || DEFAULT_MODEL, prompts.system, prompts.user);
-        const output = parseModelObject(generated.text);
-        task.results.push({ agent: stage.agent, label: stage.label, model: generated.model, output, at: now() });
-        await this.saveIdeas(task, stage.agent, output);
-      }
-      const latestTask = await this.ctx.storage.get("task:" + task.id);
-      if (latestTask?.cancelRequested) {
-        latestTask.status = "cancelled";
-        latestTask.updatedAt = now();
-        latestTask.events.push({ at: now(), agent: "system", message: "Задача остановлена по запросу администратора." });
-        await this.ctx.storage.put("task:" + task.id, latestTask);
+      if (task.phase === "scan") {
+        const scanState = await this.ctx.storage.get("agent-state:" + task.id + ":scanner") || {
+          id: "scanner", status: "running", progress: 0, startedAt: now(), toolCalls: 0
+        };
+        scanState.status = "running";
+        scanState.currentAction = "Читаю Git tree и полные исходники LEDERG NET";
+        scanState.updatedAt = now();
+        await this.ctx.storage.put("agent-state:" + task.id + ":scanner", scanState);
+        const meta = await processRepositorySnapshotBatch(this.env, this.ctx.storage, task.id, (agent, message) =>
+          this.addTaskEvent(task.id, { agent, type: "repository_scan", message })
+        );
+        scanState.progress = meta.complete ? 100 : Math.min(95, Math.round((meta.loadedCount / Math.max(1, meta.files.length)) * 100));
+        scanState.currentAction = meta.complete ? "Индекс полного репозитория готов" : "Файлов загружено " + meta.loadedCount + " из " + meta.files.length;
+        scanState.updatedAt = now();
+        if (meta.complete) {
+          scanState.status = "completed";
+          scanState.completedAt = now();
+          scanState.summary = "Файлов загружено: " + meta.loadedCount + "/" + meta.files.length + ". Объём текста: " + meta.totalBytes + " символов.";
+        }
+        await this.ctx.storage.put("agent-state:" + task.id + ":scanner", scanState);
+        task.snapshot = {
+          files: meta.files.length,
+          loadedFiles: meta.loadedCount,
+          failedFiles: meta.failedCount,
+          chars: meta.totalBytes,
+          complete: meta.complete,
+          screenshotSaved: Boolean(meta.screenshotSaved)
+        };
+        task.progress = meta.complete ? 10 : Math.max(1, Math.round((meta.loadedCount / Math.max(1, meta.files.length)) * 10));
+        task.progressLabel = meta.complete ? "Репозиторий готов; запускаю специалистов" : "Читаю полный репозиторий: " + meta.loadedCount + "/" + meta.files.length;
+        task.updatedAt = now();
+        if (!meta.complete) {
+          await this.ctx.storage.put("task:" + task.id, task);
+          await this.ctx.storage.setAlarm(Date.now() + 500);
+          return;
+        }
+        if (meta.failedCount) {
+          task.warnings = (task.warnings || []).concat(["Не удалось загрузить " + meta.failedCount + " файлов после повторов. Остальные файлы доступны агентам."]);
+          await this.addTaskEvent(task.id, { agent: "scanner", type: "repository_scan_warning", message: "Некоторые файлы не загрузились: " + meta.failedCount });
+        }
+        task.agentQueue = AGENT_WAVES.flat().filter(agentId => agentId !== "developer" || task.mode === "build_feature");
+        task.agentCursor = 0;
+        task.phase = "agents";
+        task.events.push({ at: now(), agent: "system", message: "Полный индекс репозитория сохранён. Запускаю " + task.agentQueue.length + " специалистов параллельными группами." });
+        await this.addTaskEvent(task.id, { agent: "system", type: "agent_waves_started", message: "Полный репозиторий готов. Команда из " + (task.agentQueue.length + 1) + " ролей начинает анализ." });
+        await this.ctx.storage.put("task:" + task.id, task);
+        await this.ctx.storage.setAlarm(Date.now() + 250);
         return;
       }
-      task.stageIndex += 1;
-      task.stageAttempts = 0;
-      task.error = null;
-      task.progress = Math.round((task.stageIndex / TASK_STAGES.length) * 100);
-      task.updatedAt = now();
-      task.events.push({ at: now(), agent: stage.agent, message: stage.label + " — завершено." });
-      if (task.stageIndex >= TASK_STAGES.length) {
-        task.status = "completed";
-        task.progress = 100;
-        task.completedAt = now();
-        task.events.push({ at: now(), agent: "system", message: "Команда завершила анализ. Результаты и идеи доступны в админ-панели." });
-        await this.addAudit({ actor: task.createdBy, action: "task_completed", target: task.id });
+
+      if (task.phase === "agents") {
+        const queue = Array.isArray(task.agentQueue) ? task.agentQueue : [];
+        const cursor = Number(task.agentCursor || 0);
+        if (cursor >= queue.length) {
+          const states = await this.getAgentStates(task.id);
+          const failed = states.filter(state => state.status === "failed");
+          task.status = failed.length || Number(task.snapshot?.failedFiles || 0) ? "completed_with_warnings" : "completed";
+          task.phase = "completed";
+          task.progress = 100;
+          task.progressLabel = task.status === "completed" ? "Все специалисты завершили работу" : "Работа завершена с предупреждениями";
+          task.completedAt = now();
+          task.updatedAt = now();
+          task.events.push({ at: now(), agent: "system", message: "Команда завершила анализ. Итоги, идеи и Git-предложения доступны в админ-панели." });
+          await this.ctx.storage.put("task:" + task.id, task);
+          await this.addTaskEvent(task.id, { agent: "system", type: "task_completed", message: "Все этапы команды завершены." });
+          await this.addAudit({ actor: task.createdBy, action: "task_completed", target: task.id, details: { agents: queue.length, failedAgents: failed.length } });
+          await this.ctx.storage.setAlarm(Date.now() + 100);
+          return;
+        }
+        const batch = queue.slice(cursor, cursor + AGENT_PARALLELISM);
+        await this.addTaskEvent(task.id, { agent: "system", type: "agent_wave_started", message: "Старт группы специалистов: " + batch.join(", ") });
+        task.progressLabel = "Работают: " + batch.join(", ");
+        task.updatedAt = now();
+        await this.ctx.storage.put("task:" + task.id, task);
+        await Promise.allSettled(batch.map(agentId => runAgent(this, task, settings, agentId)));
+        const latest = await this.ctx.storage.get("task:" + task.id) || task;
+        if (latest.cancelRequested) {
+          latest.status = "cancelled";
+          latest.updatedAt = now();
+          await this.ctx.storage.put("task:" + task.id, latest);
+          await this.addTaskEvent(task.id, { agent: "system", type: "task_cancelled", message: "Задача остановлена после завершения текущей группы." });
+          await this.ctx.storage.setAlarm(Date.now() + 100);
+          return;
+        }
+        latest.agentCursor = cursor + batch.length;
+        latest.progress = 10 + Math.round((latest.agentCursor / Math.max(1, queue.length)) * 85);
+        latest.progressLabel = "Завершено специалистов: " + latest.agentCursor + "/" + queue.length;
+        latest.updatedAt = now();
+        await this.ctx.storage.put("task:" + task.id, latest);
+        await this.addTaskEvent(task.id, { agent: "system", type: "agent_wave_completed", message: "Группа завершила работу: " + batch.join(", ") });
+        await this.ctx.storage.setAlarm(Date.now() + 350);
+        return;
       }
-      await this.ctx.storage.put("task:" + task.id, task);
-      if (task.status === "running") await this.ctx.storage.setAlarm(Date.now() + 900);
+
+      if (task.phase === "completed") return;
+      throw new Error("UNKNOWN_TASK_PHASE: " + String(task.phase));
     } catch (error) {
-      const latestTask = await this.ctx.storage.get("task:" + task.id);
-      if (latestTask?.cancelRequested) {
-        latestTask.status = "cancelled";
-        latestTask.updatedAt = now();
-        latestTask.events.push({ at: now(), agent: "system", message: "Задача остановлена по запросу администратора." });
-        await this.ctx.storage.put("task:" + task.id, latestTask);
-        return;
+      const latest = await this.ctx.storage.get("task:" + task.id) || task;
+      latest.alarmAttempts = Number(latest.alarmAttempts || 0) + 1;
+      latest.error = String(error?.message || error).slice(0, 400);
+      latest.updatedAt = now();
+      await this.addTaskEvent(task.id, { agent: latest.phase === "scan" ? "scanner" : "system", type: "pipeline_error", message: latest.error + " · попытка " + latest.alarmAttempts + "/3" });
+      if (latest.alarmAttempts >= 3) {
+        latest.status = "failed";
+        latest.completedAt = now();
+        await this.addAudit({ actor: latest.createdBy, action: "task_failed", target: latest.id, details: { error: latest.error } });
       }
-      task.stageAttempts = Number(task.stageAttempts || 0) + 1;
-      task.error = String(error?.message || error).slice(0, 300);
-      task.updatedAt = now();
-      task.events.push({ at: now(), agent: stage.agent, message: "Ошибка этапа: " + task.error });
-      if (task.stageAttempts >= 2) {
-        task.status = "failed";
-        task.events.push({ at: now(), agent: "system", message: "Задача остановлена после двух неудачных попыток." });
-        await this.addAudit({ actor: task.createdBy, action: "task_failed", target: task.id, details: { error: task.error } });
-      }
-      await this.ctx.storage.put("task:" + task.id, task);
-      if (task.status === "running") await this.ctx.storage.setAlarm(Date.now() + 4000);
+      await this.ctx.storage.put("task:" + task.id, latest);
+      if (latest.status === "running") await this.ctx.storage.setAlarm(Date.now() + 2000 * latest.alarmAttempts);
     }
   }
 
