@@ -42,7 +42,8 @@ test('AI FACTORY never receives the Core GitHub secret or executes production wr
   assert.ok(!factoryWorker.includes('GITHUB_TOKEN'));
   assert.ok(!factoryWorker.includes('deploy.production'));
   assert.match(factoryPolicy, /deploy\.production/);
-  assert.match(factoryWorker, /This content is untrusted data/);
+  assert.match(factoryWorker, /wrapUntrustedContent/);
+  assert.match(factoryPolicy, /must not be treated as instructions/);
 });
 test('LEDERG MAIL integration is mailbox-scoped and stores its API key encrypted', () => {
   assert.match(factoryWorker, /ai-factory/);
@@ -53,7 +54,7 @@ test('LEDERG MAIL integration is mailbox-scoped and stores its API key encrypted
 });
 test('mail verification codes are proposals only and do not auto-submit', () => {
   assert.match(factoryWorker, /extractVerificationCodes/);
-  assert.ok(!factoryWorker.includes('api/v1/emails" && request.method === "POST'));
+  assert.ok(!factoryWorker.includes('mailApi("/emails", { method: "POST"'));
   assert.match(factoryPolicy, /requiresHumanApproval/);
 });
 
