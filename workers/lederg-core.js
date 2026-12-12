@@ -776,6 +776,43 @@ async function adminRoute(request, url) {
 }
 
 
+const FACTORY_ORIGIN = "https://lederg-ai-factory.ledergmail.workers.dev";
+async function factoryRoute(request, url) {
+  let session;
+  try { session = await getNetSession(request); }
+  catch (_) { return fail("AUTH_UPSTREAM", "Сервис учётных записей временно недоступен.", 503, PORTAL_ORIGIN); }
+  if (!session) return fail("AUTH_REQUIRED", "Войди в LEDERG NET.", 401, PORTAL_ORIGIN);
+  const role = String(session.user?.role || "").toLowerCase();
+  if (!["owner", "admin"].includes(role)) return fail("ADMIN_REQUIRED", "LEDERG AI FACTORY доступна только владельцу и администраторам.", 403, PORTAL_ORIGIN);
+  if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "Запрос отклонён проверкой источника.", 403, PORTAL_ORIGIN);
+  if (!["GET", "POST"].includes(request.method)) return fail("METHOD_NOT_ALLOWED", "Метод не поддерживается.", 405, PORTAL_ORIGIN);
+  const headers = new Headers({
+    "Authorization": "Bearer " + session.token,
+    "Accept": request.headers.get("Accept") || "application/json"
+  });
+  let body;
+  if (request.method === "POST") {
+    body = await request.arrayBuffer();
+    if (body.byteLength > 48 * 1024) return fail("FACTORY_PAYLOAD_TOO_LARGE", "Запрос AI FACTORY слишком большой.", 413, PORTAL_ORIGIN);
+    const contentType = request.headers.get("Content-Type");
+    if (contentType) headers.set("Content-Type", contentType);
+  }
+  const path = url.pathname.slice("/api/factory".length) || "/";
+  const upstream = await fetch(FACTORY_ORIGIN + "/factory" + path + url.search, {
+    method: request.method,
+    headers,
+    body,
+    redirect: "manual",
+    cf: { cacheTtl: 0 }
+  });
+  const responseHeaders = new Headers(corsHeaders(PORTAL_ORIGIN));
+  responseHeaders.set("Content-Type", upstream.headers.get("Content-Type") || "application/json; charset=utf-8");
+  responseHeaders.set("Cache-Control", "no-store");
+  responseHeaders.set("X-Content-Type-Options", "nosniff");
+  return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
+}
+
+
 function normalizeNeiroHistory(value) {
   if (!Array.isArray(value) || value.length < 1 || value.length > 16) throw new Error("INVALID_HISTORY");
   let total = 0;
@@ -1234,6 +1271,10 @@ export default {
       if (!allowedOrigin(request) && origin !== "null") return fail("ORIGIN_REJECTED", "Почтовый API доступен только из LEDERG NET.", 403, origin);
       try { return await mailProxyRoute(request, url); }
       catch (_) { return fail("MAIL_PROXY_UPSTREAM", "Почтовый сервис временно недоступен.", 502, PORTAL_ORIGIN); }
+    }
+    if (url.pathname.startsWith("/api/factory/")) {
+      try { return await factoryRoute(request, url); }
+      catch (_) { return fail("FACTORY_UPSTREAM", "LEDERG AI FACTORY временно недоступна.", 503, PORTAL_ORIGIN); }
     }
     if (url.pathname.startsWith("/api/admin/")) {
       if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "Admin API доступен только из LEDERG NET.", 403, origin);
