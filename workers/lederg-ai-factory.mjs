@@ -932,8 +932,8 @@ export class FactoryControl extends DurableObject {
   async connectGit(request, actor) {
     const body = await readJson(request);
     const token = String(body.token || "").trim();
-    if (token.length < 30 || token.length > 300 || !/^(github_pat_|ghp_)/.test(token)) {
-      return fail("GITHUB_TOKEN_FORMAT", "Вставь GitHub Fine-grained PAT (рекомендуется github_pat_).");
+    if (token.length < 30 || token.length > 300 || !/^github_pat_/.test(token)) {
+      return fail("GITHUB_TOKEN_FORMAT", "Нужен GitHub Fine-grained PAT с префиксом github_pat_. Classic PAT не принимается.");
     }
     if (!this.env.FACTORY_VAULT_KEY) return fail("GIT_VAULT_NOT_CONFIGURED", "Не настроен защищённый сейф интеграций.", 503);
     try {
@@ -994,6 +994,9 @@ export class FactoryControl extends DurableObject {
     for (const change of changes) {
       const path = change.path.split("/").map(encodeURIComponent).join("/");
       const current = await this.gitRequest(token, "/repos/lederg001/LEDERG-NET/contents/" + path + "?ref=" + encodeURIComponent(branch));
+      if (String(current.sha || "") !== String(change.baseSha || "")) {
+        throw new Error("GIT_BRANCH_BASE_CHANGED: " + change.path + " — файл изменился между проверкой и созданием ветки.");
+      }
       const bytes = new TextEncoder().encode(String(change.content || ""));
       const content = bytesToBase64(bytes);
       await this.gitRequest(token, "/repos/lederg001/LEDERG-NET/contents/" + path, {
