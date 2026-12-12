@@ -865,6 +865,10 @@
   }
   function renderFactoryTaskDetail(task) {
     const node=$('factory-task-detail');
+    const priorEvents=node.querySelector('.factory-live-events');
+    const priorScroll=priorEvents?priorEvents.scrollTop:0;
+    const priorOpen=Array.from(node.querySelectorAll('details')).map(item=>item.open);
+    const priorScreenshot=node.querySelector('.factory-screenshot');
     node.hidden=false;
     const agentStates=task.agentStates||[];
     const agents=agentStates.map(agent=>{
@@ -876,7 +880,7 @@
       '<details class="factory-result"><summary>'+escapeHtml(result.label||result.agent)+' '+(result.model?'<small>'+escapeHtml(result.model)+'</small>':'')+' '+(result.failed?'<small>FAILED</small>':'')+'</summary><pre>'+escapeHtml(JSON.stringify(result.output,null,2))+'</pre></details>'
     ).join('');
     const events=(task.events||[]).slice(-100).map(event=>'<div class="factory-event"><time>'+escapeHtml(event.at||'')+'</time><b>'+escapeHtml(event.agent||'system')+'</b><span>'+escapeHtml(event.message||'')+'</span></div>').join('');
-    const screenshot=task.snapshot?.screenshotSaved?'<img class="factory-screenshot" alt="Скриншот сайта из Browser Run" src="'+CORE+'/api/factory/tasks/'+encodeURIComponent(task.id)+'/screenshot">':'';
+    const screenshot=priorScreenshot?priorScreenshot.outerHTML:(task.snapshot?.screenshotSaved?'<img class="factory-screenshot" alt="Скриншот сайта из Browser Run" src="'+CORE+'/api/factory/tasks/'+encodeURIComponent(task.id)+'/screenshot">':'');
     const snapshot=task.snapshot?'<div class="factory-repo-meter"><b>ПОЛНЫЙ РЕПОЗИТОРИЙ</b><span>'+Number(task.snapshot.loadedFiles||0)+' / '+Number(task.snapshot.files||0)+' файлов</span><span>'+Number(task.snapshot.chars||0).toLocaleString('ru-RU')+' символов</span>'+(task.snapshot.failedFiles?'<small class="admin-error">Не загружено: '+Number(task.snapshot.failedFiles)+'</small>':'')+'</div>':'';
     const changes=(task.changes||[]).map(change=>
       '<article class="factory-change"><div class="factory-idea-head"><b>'+escapeHtml(change.path)+'</b><span class="factory-task-state '+(change.status==='published'?'done':'running')+'">'+escapeHtml(change.status.toUpperCase())+'</span></div><p>'+escapeHtml(change.summary||'')+'</p><pre>'+escapeHtml(change.preview||'')+'</pre>'+(change.pullRequestUrl?'<a target="_blank" rel="noopener" href="'+escapeHtml(change.pullRequestUrl)+'">ОТКРЫТЬ PULL REQUEST</a>':'')+'</article>'
@@ -884,6 +888,9 @@
     const canPublish=(task.changes||[]).some(change=>change.status==='proposed');
     const publish=canPublish&&String(authUser.role||'').toLowerCase()==='owner'?'<div class="factory-control-actions"><button type="button" class="admin-primary-button" data-factory-publish="'+escapeHtml(task.id)+'">СОЗДАТЬ GITHUB PULL REQUEST</button></div>':'';
     node.innerHTML='<div class="factory-detail-head"><b>'+escapeHtml(task.status.toUpperCase())+' · '+Number(task.progress||0)+'%</b><button type="button" data-factory-close-detail>ЗАКРЫТЬ</button></div><p>'+escapeHtml(task.prompt||'')+'</p><p class="admin-muted">'+escapeHtml(task.progressLabel||'')+'</p>'+snapshot+screenshot+'<h4>КОМАНДА В РАБОТЕ · '+agentStates.filter(a=>a.status==='running').length+' ACTIVE</h4><div class="factory-live-agent-grid">'+agents+'</div><h4>LIVE ACTIVITY</h4><div class="factory-live-events">'+events+'</div><h4>ОТЧЁТЫ СПЕЦИАЛИСТОВ</h4>'+(results||'<p class="admin-muted">Результаты появятся по мере выполнения.</p>')+(changes?'<h4>GIT CHANGE PROPOSALS</h4>'+changes+publish:'')+(task.warnings?.length?'<p class="admin-error">'+escapeHtml(task.warnings.join(' · '))+'</p>':'')+(task.error?'<p class="admin-error">'+escapeHtml(task.error)+'</p>':'');
+    node.querySelectorAll('details').forEach((item,index)=>{if(priorOpen[index])item.open=true;});
+    const liveEvents=node.querySelector('.factory-live-events');
+    if(liveEvents)liveEvents.scrollTop=priorScroll;
   }
   function renderFactoryIdeas(ideas) {
     $('factory-idea-count').textContent=String(ideas.length)+' IDEAS';
@@ -923,6 +930,7 @@
     const data=await factoryApi('tasks/'+encodeURIComponent(id));
     factoryActiveTask=id;
     renderFactoryTaskDetail(data.task);
+    if(['completed','completed_with_warnings','failed','cancelled'].includes(data.task.status)) factoryActiveTask='';
   }
   $('factory-task-form').addEventListener('submit',async event=>{
     event.preventDefault();
