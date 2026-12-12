@@ -485,3 +485,35 @@ body.panzer-mode .panzer-pagespeed-scores>div{background:linear-gradient(145deg,
 .factory-panel .factory-approval>strong{font:800 21px/1.2 ui-monospace,Consolas,monospace;letter-spacing:.16em;color:#ff8299}
 @media(max-width:1100px){.factory-panel .factory-agent-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){.factory-panel .admin-section-head{display:block}.factory-panel .admin-section-head h2{font-size:21px}.factory-panel .factory-agent-grid{grid-template-columns:1fr 1fr}.factory-panel .factory-task-row{grid-template-columns:minmax(0,1fr) auto}.factory-panel .factory-task-row>.factory-task-state{grid-column:2;grid-row:1}.factory-panel .factory-task-row>button{grid-row:2}.factory-panel .factory-event{grid-template-columns:1fr;gap:3px}.factory-panel .factory-event time{font-size:9px}.factory-panel .factory-idea-meta{gap:7px}.factory-panel .factory-control-actions button{flex:1 1 auto}}
+
+/* LEDERG AI FACTORY v2 — live parallel agent telemetry */
+.factory-panel .admin-field input{width:100%;border:1px solid #34313b;border-radius:10px;background:#0b0b11;color:#f5f4f6;padding:11px 12px;font:inherit;letter-spacing:normal;outline:none}
+.factory-panel .admin-field input:focus{border-color:#ff496d;box-shadow:0 0 0 3px #ff496d20}
+.factory-panel .factory-agent-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.factory-panel .factory-live-agent-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.factory-panel .factory-live-agent{min-width:0;padding:11px;border:1px solid #302d37;border-radius:10px;background:#111117}
+.factory-panel .factory-live-agent-head{display:flex;align-items:center;justify-content:space-between;gap:7px}
+.factory-panel .factory-live-agent-head b{font-size:9px;letter-spacing:.07em;color:#e9e4ed}
+.factory-panel .factory-live-agent-head span{font-size:8px;font-weight:900;letter-spacing:.08em;color:#96909d}
+.factory-panel .factory-live-agent small{display:block;margin-top:8px;color:#9e99a5;font-size:9px;line-height:1.45;overflow-wrap:anywhere}
+.factory-panel .factory-live-agent.running{border-color:#71404c;background:linear-gradient(145deg,#24151d,#111117)}
+.factory-panel .factory-live-agent.running .factory-live-agent-head span{color:#ff8299}
+.factory-panel .factory-live-agent.running .factory-agent-dot{background:#ff4d73}
+.factory-panel .factory-live-agent.done{border-color:#285c49}
+.factory-panel .factory-live-agent.done .factory-live-agent-head span{color:#70ddb0}
+.factory-panel .factory-live-agent.failed{border-color:#703246}
+.factory-panel .factory-live-agent.failed .factory-live-agent-head span{color:#ff8299}
+.factory-panel .factory-live-agent .factory-progress{margin-top:8px}
+.factory-panel .factory-live-events{max-height:300px;overflow:auto;padding:8px 12px;border:1px solid #302d37;border-radius:10px;background:#0d0c12}
+.factory-panel .factory-live-events .factory-event{grid-template-columns:125px 125px minmax(0,1fr);font-size:9px}
+.factory-panel .factory-repo-meter{display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin:12px 0;padding:11px 13px;border:1px solid #3b303b;border-radius:10px;background:#17121b;color:#bbb5c0;font-size:10px}
+.factory-panel .factory-repo-meter b{color:#ff8299;letter-spacing:.08em}
+.factory-panel .factory-repo-meter span{padding:4px 7px;border-radius:20px;background:#26202b}
+.factory-panel .factory-repo-meter small{color:#ff8299}
+.factory-panel .factory-change{margin:9px 0;padding:13px;border:1px solid #623143;border-radius:11px;background:#161018}
+.factory-panel .factory-change p{font-size:11px;color:#c0b9c5}
+.factory-panel .factory-change pre{max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;border-radius:8px;background:#09080d;color:#d4ced8;font-size:9px}
+.factory-panel .factory-change>a{color:#ff8199;font-size:10px;font-weight:900}
+.factory-panel .factory-task-state.warning{background:#322611;color:#f5ce71}
+@media(max-width:1100px){.factory-panel .factory-agent-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.factory-panel .factory-live-agent-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.factory-panel .factory-agent-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.factory-panel .factory-live-agent-grid{grid-template-columns:1fr 1fr}.factory-panel .factory-live-events .factory-event{grid-template-columns:1fr;gap:3px}.factory-panel .factory-repo-meter{align-items:flex-start;flex-direction:column}.factory-panel .factory-change pre{max-height:180px}}
