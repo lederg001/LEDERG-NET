@@ -838,9 +838,10 @@ async function neiroRoute(request, url) {
 
   const start = NEIRO_NEXT_NODE % NEIRO_NODES.length;
   NEIRO_NEXT_NODE = (NEIRO_NEXT_NODE + 1) % NEIRO_NODES.length;
-  const targetNodes = isPanzerChat ? [NEIRO_NODES[0]] : NEIRO_NODES;
+  // PANZER NEIRO shares the healthy edge pool and falls through to another node on errors.
+  const targetNodes = NEIRO_NODES;
   for (let offset = 0; offset < targetNodes.length; offset += 1) {
-    const node = isPanzerChat ? targetNodes[0] : targetNodes[(start + offset) % targetNodes.length];
+    const node = targetNodes[(start + offset) % targetNodes.length];
     try {
       const upstream = await fetch(node.url + (isPanzerChat ? "/v1/panzer-chat" : "/v1/chat"), {
         method: "POST",
@@ -1020,6 +1021,65 @@ async function panzerRoute(request, env, url) {
       note: "Определяется оператор и регион исходного диапазона, не владелец и не текущее местоположение. Перенос номера (MNP) может изменить фактического оператора."
     };
     PANZER_CACHE.set(key, { value: data, expires: Date.now() + 24 * 60 * 60 * 1000 });
+    return json(data, 200, corsHeaders(PORTAL_ORIGIN));
+  }
+
+  if (path === "/api/panzer/pagespeed" && request.method === "GET") {
+    const raw = String(url.searchParams.get("url") || "").trim();
+    if (raw.length > 2048) return fail("PANZER_INVALID_URL", "Адрес слишком длинный.", 422, PORTAL_ORIGIN);
+    let target;
+    try { target = new URL(raw.includes("://") ? raw : "https://" + raw); }
+    catch (_) { return fail("PANZER_INVALID_URL", "Укажи корректный публичный URL.", 422, PORTAL_ORIGIN); }
+    const host = target.hostname.toLowerCase();
+    const isIpLiteral = host.includes(":") || /^\\d{1,3}(?:\\.\\d{1,3}){3}$/.test(host);
+    if (!["http:","https:"].includes(target.protocol) || target.username || target.password ||
+        !host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
+        host.endsWith(".internal") || host.endsWith(".test") || host.endsWith(".invalid") ||
+        (isIpLiteral && !isPublicIp(host))) {
+      return fail("PANZER_UNSAFE_URL", "Допускаются только публичные HTTP/HTTPS-адреса.", 422, PORTAL_ORIGIN);
+    }
+    target.hash = "";
+    const normalizedUrl = target.href.slice(0, 2048);
+    const key = "pagespeed:mobile:" + normalizedUrl;
+    const cached = PANZER_CACHE.get(key);
+    if (cached && cached.expires > Date.now()) return json(cached.value, 200, corsHeaders(PORTAL_ORIGIN));
+    if (!rateLimit(request, "panzer-pagespeed", 3, 60000)) {
+      return fail("PANZER_PAGESPEED_RATE_LIMIT", "Лимит PageSpeed: не более трёх новых анализов в минуту. Повторный результат берётся из кэша.", 429, PORTAL_ORIGIN);
+    }
+    const endpoint = new URL("https://www.googleapis.com/pagespeedonline/v5/runPagespeed");
+    endpoint.searchParams.set("url", normalizedUrl);
+    endpoint.searchParams.set("strategy", "mobile");
+    for (const category of ["PERFORMANCE","ACCESSIBILITY","BEST_PRACTICES","SEO"]) endpoint.searchParams.append("category", category);
+    const result = await panzerJson(endpoint.href);
+    if (result.response.status === 429) return fail("PANZER_PAGESPEED_LIMIT", "Google PageSpeed временно ограничил запросы. Попробуй позже.", 429, PORTAL_ORIGIN);
+    if (!result.response.ok || !result.data.lighthouseResult) {
+      return fail("PANZER_PAGESPEED_UPSTREAM", "Google PageSpeed не смог завершить анализ этого сайта.", 502, PORTAL_ORIGIN);
+    }
+    const lighthouse = result.data.lighthouseResult;
+    const score = category => {
+      const value = lighthouse.categories && lighthouse.categories[category] && lighthouse.categories[category].score;
+      return Number.isFinite(value) ? Math.round(value * 100) : null;
+    };
+    const audits = lighthouse.audits || {};
+    const metric = id => audits[id] && audits[id].displayValue ? String(audits[id].displayValue).slice(0, 80) : "—";
+    const data = {
+      ok: true, url: normalizedUrl, strategy: "mobile",
+      fetchedAt: lighthouse.fetchTime || new Date().toISOString(),
+      scores: {
+        performance: score("performance"), accessibility: score("accessibility"),
+        bestPractices: score("best-practices"), seo: score("seo")
+      },
+      metrics: {
+        firstContentfulPaint: metric("first-contentful-paint"),
+        largestContentfulPaint: metric("largest-contentful-paint"),
+        totalBlockingTime: metric("total-blocking-time"),
+        cumulativeLayoutShift: metric("cumulative-layout-shift"),
+        speedIndex: metric("speed-index")
+      },
+      source: "Google PageSpeed Insights / Lighthouse",
+      note: "Снимок мобильного Lighthouse-теста, а не постоянный мониторинг. Результаты зависят от времени, сети и конфигурации сайта."
+    };
+    PANZER_CACHE.set(key, { value: data, expires: Date.now() + 60 * 60 * 1000 });
     return json(data, 200, corsHeaders(PORTAL_ORIGIN));
   }
 
