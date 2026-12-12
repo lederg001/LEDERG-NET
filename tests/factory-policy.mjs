@@ -11,8 +11,53 @@ import {
   isFactoryWritableGitPath,
   applyFileEdits,
   isRetryableHttpStatus,
-  isRetryableFetchError
+  isRetryableFetchError,
+  normalizeWorkersAiContent,
+  normalizeWorkersAiMessages
 } from '../workers/factory-policy.mjs';
+
+test('Workers AI content parts are normalized into plain strings', () => {
+  assert.equal(normalizeWorkersAiContent('plain text'), 'plain text');
+  assert.equal(normalizeWorkersAiContent(null), '');
+  assert.equal(normalizeWorkersAiContent([
+    { type: 'text', text: 'first part' },
+    { type: 'text', text: 'second part' },
+    { type: 'image', image_url: 'https://example.com/image.png' }
+  ]), 'first part\nsecond part');
+  assert.equal(normalizeWorkersAiContent({ text: 'wrapped text' }), 'wrapped text');
+});
+
+test('Workers AI tool-call history follows the provider message schema', () => {
+  const calls = [{
+    id: 'call_1',
+    type: 'function',
+    function: { name: 'repo_read_file', arguments: { path: 'app.js' } }
+  }];
+  const normalized = normalizeWorkersAiMessages([
+    { role: 'system', content: [{ type: 'text', text: 'system prompt' }] },
+    { role: 'user', content: [{ type: 'text', text: 'inspect the repo' }] },
+    { role: 'assistant', content: 'model preamble', tool_calls: calls },
+    { role: 'tool', tool_call_id: 'call_1', content: { result: 'ok' } }
+  ]);
+  assert.equal(normalized[0].content, 'system prompt');
+  assert.equal(normalized[1].content, 'inspect the repo');
+  assert.equal(normalized[2].content, null);
+  assert.deepEqual(normalized[2].tool_calls, [{
+    id: 'call_1',
+    type: 'function',
+    function: { name: 'repo_read_file', arguments: '{"path":"app.js"}' }
+  }]);
+  assert.equal(normalized[3].content, '{"result":"ok"}');
+  assert.equal(normalized[3].tool_call_id, 'call_1');
+});
+
+test('Workers AI message normalization strips unsupported fields and rejects invalid roles', () => {
+  const normalized = normalizeWorkersAiMessages([
+    { role: 'assistant', content: ['text output'], metadata: { private: true } }
+  ]);
+  assert.deepEqual(normalized, [{ role: 'assistant', content: 'text output' }]);
+  assert.throws(() => normalizeWorkersAiMessages([{ role: 'function', content: 'bad' }]), /Unsupported Workers AI message role/);
+});
 
 test('public internet policy allows HTTPS public hosts only', () => {
   assert.equal(isAllowedPublicUrl('https://example.com/docs'), true);
