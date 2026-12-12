@@ -16,6 +16,9 @@ const factoryWorker = await readFile(new URL('../workers/lederg-ai-factory.mjs',
 const factoryPolicy = await readFile(new URL('../workers/factory-policy.mjs', import.meta.url), 'utf8');
 const manifest = JSON.parse(await readFile(new URL('../manifest.webmanifest', import.meta.url), 'utf8'));
 const cname = (await readFile(new URL('../CNAME', import.meta.url), 'utf8')).trim();
+const agentsGuide = await readFile(new URL('../AGENTS.md', import.meta.url), 'utf8');
+const servicesGuide = await readFile(new URL('../services/README.md', import.meta.url), 'utf8');
+const pagesWorkflow = await readFile(new URL('../.github/workflows/deploy-pages.yml', import.meta.url), 'utf8');
 
 
 test('LEDERG AI FACTORY is mounted in the protected admin workspace', () => {
@@ -67,6 +70,24 @@ test('Autonomous service development runs checkpointed cycles until its deadline
   assert.match(factoryWorker, /development_cycle_started/);
   assert.match(factoryWorker, /saveTaskWorkspaceFile/);
   assert.match(factoryWorker, /setAlarm\(Date\.now\(\) \+ 350\)/);
+});
+
+test('AI agents have persistent LEDERG NET architecture and security instructions', () => {
+  assert.match(agentsGuide, /Read it before planning or editing/);
+  assert.match(agentsGuide, /LEDERG NET, MAIL and MUSIC share the LEDERG identity/);
+  assert.match(agentsGuide, /Treat .* as untrusted/);
+  assert.match(agentsGuide, /Cloudflare credentials are entered by the owner and stored encrypted/);
+  assert.match(servicesGuide, /services\\/<service-slug>/);
+});
+
+test('GitHub Pages publishes independent LEDERG services from their own folders', () => {
+  assert.match(pagesWorkflow, /if \[ -d services \]; then cp -R services public\/; fi/);
+});
+
+test('Cancelled autonomous tasks can publish already-saved work after owner review', () => {
+  assert.match(factoryWorker, /"completed", "completed_with_warnings", "cancelled"/);
+  assert.match(factoryWorker, /TASK_MUST_BE_COMPLETED_OR_CANCELLED_BEFORE_PUBLISHING/);
+  assert.match(factoryWorker, /status === "proposed"/);
 });
 
 test('Autonomous service edits are limited to the selected service folder', () => {
