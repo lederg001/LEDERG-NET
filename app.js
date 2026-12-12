@@ -298,7 +298,8 @@
     if (!authUser || !mailLoaded || !mailBridgeNonce || !$('mail-frame').contentWindow) return;
     try {
       const data = await api('/api/auth/bridge-token', {headers:{Accept:'application/json'}});
-      $('mail-frame').contentWindow.postMessage({type:'LEDERG_NET_AUTH',token:data.token,nonce:mailBridgeNonce},'*');
+      const bridgeUser={id:authUser.id||'',login:authUser.login||'',role:authUser.role||'user',first_name:authUser.first_name||'',last_name:authUser.last_name||'',email:authUser.email||''};
+      $('mail-frame').contentWindow.postMessage({type:'LEDERG_NET_AUTH',token:data.token,user:bridgeUser,nonce:mailBridgeNonce},'*');
     } catch (_) {}
   }
   $('mail-frame').addEventListener('load', () => {
@@ -307,6 +308,7 @@
   window.addEventListener('message', event => {
     if (event.source !== $('mail-frame').contentWindow || event.origin !== 'null') return;
     if (event.data?.type === 'LEDERG_MAIL_READY' && event.data?.nonce === mailBridgeNonce) sendMailBridgeToken();
+    if (event.data?.type === 'LEDERG_MAIL_LOGOUT' && event.data?.nonce === mailBridgeNonce) $('logout-button').click();
   });
 
   function showMusic(message, error=false) {
