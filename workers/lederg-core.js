@@ -777,7 +777,7 @@ async function adminRoute(request, url) {
 
 
 const FACTORY_ORIGIN = "https://lederg-ai-factory.ledergmail.workers.dev";
-async function factoryRoute(request, url) {
+async function factoryRoute(request, env, url) {
   let session;
   try { session = await getNetSession(request); }
   catch (_) { return fail("AUTH_UPSTREAM", "Сервис учётных записей временно недоступен.", 503, PORTAL_ORIGIN); }
@@ -798,13 +798,21 @@ async function factoryRoute(request, url) {
     if (contentType) headers.set("Content-Type", contentType);
   }
   const path = url.pathname.slice("/api/factory".length) || "/";
-  const upstream = await fetch(FACTORY_ORIGIN + "/factory" + path + url.search, {
+  const factoryRequest = new Request("https://factory.internal/factory" + path + url.search, {
     method: request.method,
     headers,
     body,
-    redirect: "manual",
-    cf: { cacheTtl: 0 }
+    redirect: "manual"
   });
+  const upstream = env.FACTORY
+    ? await env.FACTORY.fetch(factoryRequest)
+    : await fetch(FACTORY_ORIGIN + "/factory" + path + url.search, {
+        method: request.method,
+        headers,
+        body,
+        redirect: "manual",
+        cf: { cacheTtl: 0 }
+      });
   const responseHeaders = new Headers(corsHeaders(PORTAL_ORIGIN));
   responseHeaders.set("Content-Type", upstream.headers.get("Content-Type") || "application/json; charset=utf-8");
   responseHeaders.set("Cache-Control", "no-store");
@@ -1273,7 +1281,7 @@ export default {
       catch (_) { return fail("MAIL_PROXY_UPSTREAM", "Почтовый сервис временно недоступен.", 502, PORTAL_ORIGIN); }
     }
     if (url.pathname.startsWith("/api/factory/")) {
-      try { return await factoryRoute(request, url); }
+      try { return await factoryRoute(request, env, url); }
       catch (_) { return fail("FACTORY_UPSTREAM", "LEDERG AI FACTORY временно недоступна.", 503, PORTAL_ORIGIN); }
     }
     if (url.pathname.startsWith("/api/admin/")) {
