@@ -735,7 +735,15 @@ test('LEDERG PANZER NEIRO routes to a dedicated GLM-4.7-Flash model and isolated
   assert.match(app, /setNeiroMode/);
   assert.match(worker, /\/api\/neiro\/panzer-chat/);
   assert.match(worker, /\/v1\/panzer-chat/);
-  assert.match(neiroEdge, /@cf\/zai-org\/glm-5\.2/);
+  assert.match(neiroEdge, /@cf\/zai-org\/glm-4\.7-flash/);
+  assert.match(neiroEdge, /PANZER_FALLBACK_MODEL/);
   assert.match(neiroEdge, /PANZER_SYSTEM_PROMPT/);
   assert.match(neiroEdge, /function runChat/);
+});
+
+test('PANZER cache and rate-limit maps are bounded under high-cardinality traffic', () => {
+  assert.match(worker, /RATE_BUCKETS\.size > 4096/);
+  assert.match(worker, /PANZER_CACHE\.size >= 512/);
+  assert.match(worker, /function getPanzerCached/);
+  assert.match(worker, /function setPanzerCached/);
 });
