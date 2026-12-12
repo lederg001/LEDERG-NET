@@ -165,3 +165,23 @@
 .neiro-nodes-state{padding:7px 15px;border-bottom:1px solid #2d2430;background:#100e14;color:#9e8998;font-size:8px;font-weight:900;letter-spacing:.14em}
 .neiro-nodes-state.online{color:#8cd7ad}
 .neiro-nodes-state.offline{color:#ef879b}
+
+/* Structured Markdown and copyable code blocks shared by LEDERG NEIRO and PANZER NEIRO. */
+.neiro-message{white-space:normal;overflow-wrap:anywhere}
+.neiro-rich-paragraph{margin:0 0 8px;white-space:pre-wrap}
+.neiro-rich-heading{margin:8px 0 6px;color:#ff8aa4;font-size:1.04em;line-height:1.35}
+.neiro-message ul{margin:5px 0 10px;padding-left:22px}
+.neiro-message li{margin:3px 0}
+.neiro-inline-code{padding:2px 5px;border:1px solid #493744;border-radius:5px;background:#0b0a10;color:#ffb5c5;font: .92em ui-monospace,SFMono-Regular,Consolas,monospace}
+.neiro-code-block{margin:10px 0;border:1px solid #4b3443;border-radius:11px;background:#09090d;overflow:hidden;min-width:0}
+.neiro-code-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-bottom:1px solid #382b36;background:#151019;color:#b8aab8;font-size:9px;font-weight:900;letter-spacing:.1em}
+.neiro-code-copy{flex:0 0 auto;padding:6px 9px;border:1px solid #784052;border-radius:7px;background:#26121c;color:#ffb1c2;font-size:9px;font-weight:900;cursor:pointer}
+.neiro-code-copy:hover,.neiro-code-copy.copied{border-color:#d94a70;background:#45182a;color:#fff}
+.neiro-code-block pre{max-width:100%;margin:0;padding:13px;overflow:auto;white-space:pre;tab-size:2}
+.neiro-code-block pre code{color:#e9e1eb;font:11px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}
+.panzer-social-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.panzer-social-item{display:grid;gap:7px;min-width:0;padding:10px;border:1px solid #39303b;border-radius:10px;background:#111016}
+.panzer-social-item b{color:#f4dce4;font-size:11px}
+.panzer-social-item a{color:#ff9ab0;font-size:9px;font-weight:900;text-decoration:none}
+.panzer-social-item a:hover{text-decoration:underline}
+@media(max-width:520px){.panzer-social-grid{grid-template-columns:1fr}.neiro-code-block pre{font-size:10px}}
