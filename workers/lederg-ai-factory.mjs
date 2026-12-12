@@ -249,7 +249,7 @@ async function loadSnapshot(storage, taskId) {
   return chunks.join("");
 }
 async function webResearch(query, enabled) {
-  if (!enabled) return "Интернет-исследование отключено владельцем в настройках.";
+  if (!enabled) return JSON.stringify({ disabled: true, message: "Интернет-исследование отключено владельцем в настройках." });
   const searchUrl = "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(String(query || "LEDERG NET Cloudflare AI website features").slice(0, 240));
   const search = await safeFetchText(searchUrl, 220000);
   const results = parseSearchResults(search.text, 6);
@@ -440,7 +440,7 @@ export class FactoryControl extends DurableObject {
     const settings = await this.getSettings();
     if (settings.paused) return;
     const tasks = await this.listTasks(50);
-    const task = tasks.find(item => ["queued", "running"].includes(item.status));
+    const task = tasks.find(item => item.status === "running") || tasks.find(item => item.status === "queued");
     if (!task) return;
     task.status = "running";
     task.updatedAt = now();
@@ -472,6 +472,8 @@ export class FactoryControl extends DurableObject {
         await this.saveIdeas(task, stage.agent, output);
       }
       task.stageIndex += 1;
+      task.stageAttempts = 0;
+      task.error = null;
       task.progress = Math.round((task.stageIndex / TASK_STAGES.length) * 100);
       task.updatedAt = now();
       task.events.push({ at: now(), agent: stage.agent, message: stage.label + " — завершено." });
@@ -485,11 +487,11 @@ export class FactoryControl extends DurableObject {
       await this.ctx.storage.put("task:" + task.id, task);
       if (task.status === "running") await this.ctx.storage.setAlarm(Date.now() + 900);
     } catch (error) {
-      task.attempts = Number(task.attempts || 0) + 1;
+      task.stageAttempts = Number(task.stageAttempts || 0) + 1;
       task.error = String(error?.message || error).slice(0, 300);
       task.updatedAt = now();
       task.events.push({ at: now(), agent: stage.agent, message: "Ошибка этапа: " + task.error });
-      if (task.attempts >= 2) {
+      if (task.stageAttempts >= 2) {
         task.status = "failed";
         task.events.push({ at: now(), agent: "system", message: "Задача остановлена после двух неудачных попыток." });
         await this.addAudit({ actor: task.createdBy, action: "task_failed", target: task.id, details: { error: task.error } });
@@ -516,7 +518,7 @@ export class FactoryControl extends DurableObject {
         value: String(raw.value || "").slice(0, 600),
         effort: ["low", "medium", "high"].includes(raw.effort) ? raw.effort : "medium",
         risk: String(raw.risk || "").slice(0, 500),
-        priority: Math.max(1, Math.min(10, Number(raw.priority || 5))),
+        priority: Number.isFinite(Number(raw.priority)) ? Math.max(1, Math.min(10, Number(raw.priority))) : 5,
         status: "proposed",
         createdAt: now()
       };
