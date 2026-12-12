@@ -17,8 +17,8 @@ const REPO_API = "https://api.github.com/repos/lederg001/LEDERG-NET";
 const MAIL_ORIGIN = "https://ledmail.cc.cd";
 const DEFAULT_MODEL = "@cf/zai-org/glm-4.7-flash";
 const FALLBACK_MODEL = "@cf/openai/gpt-oss-20b";
-const MAX_TASKS_PER_DAY = 30;
-const MAX_ACTIVE_TASKS = 4;
+const MAX_TASKS_PER_DAY = 16;
+const MAX_ACTIVE_TASKS = 3;
 const REPOSITORY_BATCH_SIZE = 6;
 const REPOSITORY_MAX_FILES = 100;
 const REPOSITORY_MAX_FILE_BYTES = 512000;
@@ -603,6 +603,9 @@ async function runAgent(control, task, settings, agentId) {
     let selectedModel = settings.model || DEFAULT_MODEL;
     let toolCount = 0;
     for (let round = 0; round < MAX_AGENT_TOOL_ROUNDS; round++) {
+      state = { ...state, updatedAt: now(), currentAction: "Модель " + selectedModel + " анализирует контекст (этап " + (round + 1) + "/" + MAX_AGENT_TOOL_ROUNDS + ")", progress: Math.min(92, 12 + round * 12), toolCalls: toolCount };
+      await storage.put(stateKey, state);
+      await control.addTaskEvent(task.id, { agent: agentId, type: "model_started", message: "Модель анализирует материалы, этап " + (round + 1) + "." });
       const generated = await callAgentModel(control.env, selectedModel, messages, tools);
       selectedModel = generated.model;
       const message = generated.message;
@@ -1108,7 +1111,8 @@ export class FactoryControl extends DurableObject {
     const settings = await this.getSettings();
     if (settings.paused) return;
     const tasks = await this.listTasks(50);
-    const task = tasks.find(item => item.status === "running") || tasks.find(item => item.status === "queued");
+    const task = tasks.filter(item => ["running", "queued"].includes(item.status))
+      .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))[0];
     if (!task) return;
     if (task.cancelRequested) {
       task.status = "cancelled";
