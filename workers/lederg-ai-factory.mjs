@@ -1536,7 +1536,7 @@ export class FactoryControl extends DurableObject {
       const headers = { "Authorization": "Bearer " + token, "Accept": "application/json" };
       const verifyResponse = await fetch("https://api.cloudflare.com/client/v4/user/tokens/verify", {
         headers,
-        signal: AbortSignal.timeout(12000)
+        signal: AbortSignal.timeout(30000)
       });
       const verifyData = await verifyResponse.json().catch(() => ({}));
       if (!verifyResponse.ok || verifyData.success !== true || verifyData.result?.status !== "active") {
