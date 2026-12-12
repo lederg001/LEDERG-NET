@@ -697,7 +697,16 @@ async function runAgent(control, task, settings, agentId) {
   await control.addTaskEvent(task.id, { agent: agentId, type: "agent_started", message: "Специалист начал работу." });
   try {
     const manifest = await loadRepositoryManifestForAgent(storage, task.id);
-    const previous = cycleIndex ? await control.listTaskResults(task.id, cycleIndex - 1) : [];
+    const canUseTeamFindings = ["developer", "lead"].includes(agentId);
+    const previousCycle = canUseTeamFindings && cycleIndex
+      ? await control.listTaskResults(task.id, cycleIndex - 1)
+      : [];
+    const currentCycle = canUseTeamFindings
+      ? await control.listTaskResults(task.id, cycleIndex)
+      : [];
+    const priorByAgent = new Map(previousCycle.map(item => [item.agent, item]));
+    for (const item of currentCycle) priorByAgent.set(item.agent, item);
+    const previous = Array.from(priorByAgent.values());
     const context = {
       task: task.prompt,
       mode: task.mode,
@@ -965,7 +974,7 @@ export class FactoryControl extends DurableObject {
     const prompt = String(body.prompt || "").trim();
     const modes = ["site_audit", "idea_scan", "build_feature", "autonomous_build", "autonomous_maintenance", "custom"];
     const mode = modes.includes(body.mode) ? body.mode : "site_audit";
-    if (!prompt && mode === "custom") return fail("PROMPT_REQUIRED", "Для пользовательской задачи нужен текст.", 422);
+    if (!prompt && ["custom", "autonomous_build", "autonomous_maintenance"].includes(mode)) return fail("PROMPT_REQUIRED", "Для этой задачи обязательно опиши требуемый результат.", 422);
     if (prompt.length > 6000) return fail("PROMPT_TOO_LONG", "Запрос ограничен 6000 символами.", 422);
     const durationMinutes = Math.max(5, Math.min(720, Number(body.durationMinutes || 60)));
     const maxCycles = Math.max(1, Math.min(24, Number(body.maxCycles || 12)));
@@ -1188,8 +1197,8 @@ export class FactoryControl extends DurableObject {
     if (existing?.url) return existing;
     const task = await this.ctx.storage.get("task:" + taskId);
     if (!task) throw new Error("TASK_NOT_FOUND");
-    if (!["completed", "completed_with_warnings"].includes(task.status)) {
-      throw new Error("TASK_MUST_BE_COMPLETED_BEFORE_PUBLISHING");
+    if (!["completed", "completed_with_warnings", "cancelled"].includes(task.status)) {
+      throw new Error("TASK_MUST_BE_COMPLETED_OR_CANCELLED_BEFORE_PUBLISHING");
     }
     const all = await this.ctx.storage.list({ prefix: "change:" + taskId + ":" });
     const changes = Array.from(all.values()).filter(change => change.status === "proposed");
