@@ -300,7 +300,7 @@ test('LEDERG NEIRO is available to regular signed-in users with voice controls',
   assert.match(cssV3, /100dvh/);
   assert.match(worker, /\/api\/neiro\/panzer-chat/);
   assert.match(worker, /\/v1\/panzer-chat/);
-  assert.match(neiroEdge, /@cf\/zai-org\/glm-5\.2/);
+  assert.match(neiroEdge, /@cf\/zai-org\/glm-4\.7-flash/);
   assert.match(neiroEdge, /PANZER_SYSTEM_PROMPT/);
   assert.match(neiroEdge, /\/v1\/panzer-chat/);
 });
