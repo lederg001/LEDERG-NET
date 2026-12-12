@@ -338,7 +338,7 @@
         <section class="admin-panel factory-panel" data-admin-panel="factory" hidden>
           <div class="admin-section-head"><div><small>AUTONOMOUS DEVELOPMENT TEAM</small><h2>LEDERG <b>AI FACTORY</b></h2><p class="admin-muted">Команда AI-агентов анализирует LEDERG NET, исследует открытый интернет и готовит проверяемые предложения.</p></div><span id="factory-status" class="admin-role-pill">ПРОВЕРКА</span></div>
 
-          <div class="admin-warning"><b>ПОЛИТИКА ВЫПОЛНЕНИЯ:</b> команда читает полный текстовый репозиторий и публичный сайт, работает параллельными группами и использует публичный HTTPS-интернет. Developer может готовить предложения изменений только в разрешённых текстовых файлах. Отдельный GitHub Fine-grained PAT хранится зашифрованным; создание ветки и Pull Request выполняется только после подтверждения владельца. Текущий токен LEDERG MUSIC агентам не передаётся. Почта ограничена отдельным mailbox: чтение и обнаружение кодов, без автоматической отправки писем и ввода кодов на сторонних сайтах.</div>
+          <div class="admin-warning"><b>ПОЛИТИКА ВЫПОЛНЕНИЯ:</b> команда читает полный текстовый репозиторий и публичный сайт, работает параллельными группами и использует публичный HTTPS-интернет. В режиме автономной разработки запускаются повторяющиеся циклы анализа, разработки и контроля качества; изменения сохраняются в изолированной папке проекта. Отдельный GitHub Fine-grained PAT хранится зашифрованным; создание ветки и Pull Request выполняется только после подтверждения владельца. Текущий токен LEDERG MUSIC агентам не передаётся. Почта ограничена отдельным mailbox: чтение и обнаружение кодов, без автоматической отправки писем и ввода кодов на сторонних сайтах.</div>
 
           <div class="admin-two-col factory-top-grid">
             <article class="admin-card">
@@ -348,13 +348,33 @@
                   <select id="factory-task-mode">
                     <option value="site_audit">Полный аудит LEDERG NET</option>
                     <option value="idea_scan">Найти новые идеи и сервисы</option>
-                    <option value="build_feature">Разработать новую функцию (Git PR)</option>
+                    <option value="build_feature">Разработать одну функцию (Git PR)</option>
+                    <option value="autonomous_build">Создать сервис автономно · несколько циклов</option>
+                    <option value="autonomous_maintenance">Длительно дорабатывать сервис</option>
                     <option value="custom">Моя задача для команды</option>
                   </select>
                 </label>
                 <label class="admin-field">ЗАДАНИЕ / КОНТЕКСТ
-                  <textarea id="factory-task-prompt" rows="3" maxlength="1800" placeholder="Например: изучите весь сайт и предложите, как превратить LEDERG NET в полноценную экосистему."></textarea>
+                  <textarea id="factory-task-prompt" rows="4" maxlength="6000" placeholder="Опиши цель, функции, дизайн, ограничения и критерии готовности. Чем конкретнее ТЗ — тем точнее результат."></textarea>
                 </label>
+                <div id="factory-project-fields" class="factory-project-fields" hidden>
+                  <label class="admin-field">НАЗВАНИЕ СЕРВИСА
+                    <input id="factory-project-name" type="text" maxlength="100" placeholder="Например: LEDERG MAIL">
+                  </label>
+                  <label class="admin-field">ПАПКА ПРОЕКТА
+                    <input id="factory-project-path" type="text" maxlength="96" value="services/new-service" spellcheck="false">
+                  </label>
+                  <p class="factory-field-help">Каждый сервис ведётся в своей папке. Агентам запрещено менять файлы вне выбранного каталога. Для нового сервиса используется services/имя-сервиса.</p>
+                  <div class="factory-run-options">
+                    <label class="admin-field">ВРЕМЯ РАЗРАБОТКИ
+                      <select id="factory-duration"><option value="30">30 минут</option><option value="60">1 час</option><option value="180">3 часа</option><option value="360" selected>6 часов</option><option value="720">12 часов</option></select>
+                    </label>
+                    <label class="admin-field">МАКСИМУМ ЦИКЛОВ
+                      <select id="factory-max-cycles"><option value="4">4 цикла</option><option value="8">8 циклов</option><option value="12" selected>12 циклов</option><option value="24">24 цикла</option></select>
+                    </label>
+                  </div>
+                  <p class="factory-field-help">Команда повторно анализирует результат, проверяет рабочие файлы, исправляет ошибки и продолжает до истечения времени или лимита циклов. Можно закрыть вкладку — очередь хранится в Cloudflare.</p>
+                </div>
                 <button id="factory-task-submit" type="submit" class="admin-primary-button">▶ ЗАПУСТИТЬ AI FACTORY</button>
                 <div id="factory-task-status" class="admin-form-status" role="status"></div>
               </form>
