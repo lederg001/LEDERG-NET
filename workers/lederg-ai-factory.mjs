@@ -4,7 +4,12 @@ import {
   parseSearchResults,
   requiresHumanApproval,
   extractVerificationCodes,
-  wrapUntrustedContent
+  wrapUntrustedContent,
+  selectRepositoryFiles,
+  isFactoryWritableGitPath,
+  applyFileEdits,
+  isRetryableHttpStatus,
+  isRetryableFetchError
 } from "./factory-policy.mjs";
 
 const SITE_URL = "https://lederg-net.cc.cd/";
@@ -12,27 +17,36 @@ const REPO_API = "https://api.github.com/repos/lederg001/LEDERG-NET";
 const MAIL_ORIGIN = "https://ledmail.cc.cd";
 const DEFAULT_MODEL = "@cf/zai-org/glm-4.7-flash";
 const FALLBACK_MODEL = "@cf/openai/gpt-oss-20b";
-const MAX_TASKS_PER_DAY = 20;
-const MAX_ACTIVE_TASKS = 3;
-const MAX_SNAPSHOT_CHARS = 145000;
-const SNAPSHOT_CHUNK_SIZE = 36000;
-const TASK_STAGES = [
-  { id: "site_scan", label: "Аудит сайта и исходников", agent: "scanner" },
-  { id: "research", label: "Интернет-исследование", agent: "researcher" },
-  { id: "architect", label: "Архитектура", agent: "architect" },
-  { id: "product", label: "Продуктовые идеи", agent: "product" },
-  { id: "security", label: "Безопасность", agent: "security" },
-  { id: "qa", label: "QA и производительность", agent: "qa" },
-  { id: "lead", label: "Сводка руководителя", agent: "lead" }
-];
+const MAX_TASKS_PER_DAY = 30;
+const MAX_ACTIVE_TASKS = 4;
+const REPOSITORY_BATCH_SIZE = 6;
+const REPOSITORY_MAX_FILES = 100;
+const REPOSITORY_MAX_FILE_BYTES = 512000;
+const REPOSITORY_CHUNK_SIZE = 30000;
+const AGENT_PARALLELISM = 3;
+const MAX_AGENT_TOOL_ROUNDS = 5;
+const MAX_AGENT_TOOL_CALLS = 12;
 const AGENTS = [
-  { id: "scanner", name: "SITE SCANNER", title: "Аналитик сайта", focus: "Читает публичный сайт, дерево репозитория, исходники, навигацию и accessibility tree." },
-  { id: "researcher", name: "WEB RESEARCHER", title: "Интернет-исследователь", focus: "Ищет актуальные технологии, практики и идеи в публичном интернете." },
-  { id: "architect", name: "SYSTEM ARCHITECT", title: "Архитектор", focus: "Оценивает структуру, API, backend, масштабирование и технический долг." },
-  { id: "product", name: "PRODUCT STRATEGIST", title: "Продуктовый стратег", focus: "Предлагает новые функции и сервисы LEDERG с оценкой ценности и сложности." },
-  { id: "security", name: "SECURITY REVIEWER", title: "Специалист безопасности", focus: "Ищет риски авторизации, утечки данных, SSRF, prompt injection и небезопасных действий." },
-  { id: "qa", name: "QA ENGINEER", title: "Инженер тестирования", focus: "Формирует тест-план, проверяет UX, надёжность, доступность и производительность." },
-  { id: "lead", name: "TEAM LEADER", title: "Руководитель команды", focus: "Сводит выводы команды, устраняет противоречия и расставляет приоритеты." }
+  { id: "scanner", name: "SITE SCANNER", title: "Аналитик сайта", focus: "Собирает полный текстовый репозиторий и проверяет опубликованный сайт." },
+  { id: "frontend", name: "FRONTEND ENGINEER", title: "Frontend-разработчик", focus: "Исследует HTML, CSS, JS, PWA, навигацию, адаптивность и клиентские ошибки." },
+  { id: "backend", name: "BACKEND ARCHITECT", title: "Backend-архитектор", focus: "Исследует Cloudflare Workers, API, авторизацию, связи сервисов и данные." },
+  { id: "security", name: "SECURITY REVIEWER", title: "Специалист безопасности", focus: "Проверяет границы доверия, сессии, CORS, SSRF, секреты и безопасную разработку." },
+  { id: "qa", name: "QA ENGINEER", title: "Инженер тестирования", focus: "Проверяет критические сценарии, регрессии, тестовое покрытие и отказоустойчивость." },
+  { id: "performance", name: "PERFORMANCE ENGINEER", title: "Инженер производительности", focus: "Ищет узкие места, блокирующие операции, лишние запросы и проблемы кэширования." },
+  { id: "ux", name: "UX & ACCESSIBILITY", title: "UX и доступность", focus: "Оценивает интерфейс, мобильные сценарии, семантику, клавиатуру и доступность." },
+  { id: "product", name: "PRODUCT STRATEGIST", title: "Продуктовый стратег", focus: "Предлагает новые функции и самостоятельные сервисы LEDERG, приоритизирует идеи." },
+  { id: "researcher", name: "WEB RESEARCHER", title: "Интернет-исследователь", focus: "Изучает публичный интернет, документацию и современные технологии с источниками." },
+  { id: "devops", name: "DEVOPS & CI ENGINEER", title: "DevOps-инженер", focus: "Анализирует GitHub Actions, сборку, публикацию, откаты и наблюдаемость." },
+  { id: "infra", name: "DATA & INFRA ENGINEER", title: "Инженер инфраструктуры", focus: "Проверяет Cloudflare, хранилища, надёжность, лимиты и распределение нагрузки." },
+  { id: "developer", name: "SOFTWARE DEVELOPER", title: "Разработчик", focus: "Подготавливает проверяемые предложения изменений исходников в отдельной ветке Git." },
+  { id: "lead", name: "TEAM LEADER", title: "Руководитель команды", focus: "Объединяет результаты специалистов, выявляет противоречия и формирует roadmap." }
+];
+const AGENT_WAVES = [
+  ["frontend", "backend", "security"],
+  ["qa", "performance", "ux"],
+  ["product", "researcher", "devops"],
+  ["infra", "developer"],
+  ["lead"]
 ];
 
 function json(data, status = 200, headers = {}) {
