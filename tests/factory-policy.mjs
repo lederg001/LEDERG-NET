@@ -121,7 +121,7 @@ test('Git write policy allows ordinary source changes and blocks privileged repo
   for (const path of ['app.js','index.html','styles.css','workers/lederg-core.js','tests/smoke.mjs','README.md']) {
     assert.equal(isFactoryWritableGitPath(path), true, path);
   }
-  for (const path of ['../app.js','/app.js','workers\\core.js','.env','secrets.json','.github/workflows/deploy.yml','LEDERG-NET-AGENT.ps1','setup.bat','CNAME','assets/logo.png']) {
+  for (const path of ['../app.js','/app.js','workers\\core.js','.env','secrets.json','.github/workflows/deploy.yml','LEDERG-NET-AGENT.ps1','setup.bat','CNAME','assets/logo.png','__live_site__.html','__live_accessibility__.txt']) {
     assert.equal(isFactoryWritableGitPath(path), false, path);
   }
 });
