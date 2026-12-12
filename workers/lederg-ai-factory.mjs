@@ -164,11 +164,13 @@ async function callModel(env, model, system, user) {
   let lastError = "Workers AI unavailable";
   for (const candidate of models) {
     try {
-      const result = await env.AI.run(candidate, {
+      const options = {
         messages: [{ role: "system", content: system }, { role: "user", content: user }],
         max_tokens: 1800,
         temperature: 0.25
-      });
+      };
+      if (candidate === DEFAULT_MODEL) options.chat_template_kwargs = { enable_thinking: false };
+      const result = await env.AI.run(candidate, options);
       const text = modelText(result);
       if (text.trim()) return { text, model: candidate };
       lastError = "Модель вернула пустой ответ: " + candidate;
