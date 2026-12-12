@@ -117,6 +117,12 @@
             <small class="panzer-footnote">Страна, формат, валидность и тип линии по актуальным метаданным нумерации. Для российских номеров — исходный операторский диапазон. Не определяет владельца, адрес или наличие Telegram.</small>
           </article>
           <article class="panzer-card panzer-card-wide">
+            <div class="panzer-card-head"><span class="panzer-icon">@</span><div><small>PUBLIC SOCIAL DISCOVERY</small><h2>ПОИСК ПУБЛИЧНЫХ АККАУНТОВ</h2><p>Поиск одинакового username в открытых профилях и поисковых индексах.</p></div></div>
+            <form id="panzer-social-form" class="panzer-form panzer-domain-form"><label for="panzer-social-input">ПУБЛИЧНЫЙ USERNAME</label><input id="panzer-social-input" type="text" inputmode="text" autocomplete="off" maxlength="32" placeholder="@username" required><button type="submit">ИСКАТЬ В СОЦСЕТЯХ</button></form>
+            <div id="panzer-social-results" class="panzer-result" role="status" aria-live="polite">VK · Telegram · Instagram · TikTok · GitHub · YouTube · X · Reddit.</div>
+            <small class="panzer-footnote">Используются публичные поисковые ссылки, без входа в аккаунты и без API. Результаты могут быть неполными; одинаковый ник не подтверждает, что профили принадлежат одному человеку. Поиск по телефонным номерам не выполняется.</small>
+          </article>
+          <article class="panzer-card panzer-card-wide">
             <div class="panzer-card-head"><span class="panzer-icon">⌘</span><div><small>DOMAIN / DNS / RDAP</small><h2>ПРОВЕРКА ДОМЕНА</h2><p>DNS A/AAAA/MX/NS/TXT/CAA и публичная регистрационная запись.</p></div></div>
             <form id="panzer-domain-form" class="panzer-form panzer-domain-form"><label for="panzer-domain-input">ДОМЕН</label><input id="panzer-domain-input" type="text" inputmode="url" autocomplete="off" placeholder="example.com" required><button type="submit">АНАЛИЗИРОВАТЬ</button></form>
             <div id="panzer-domain-result" class="panzer-result panzer-domain-result" role="status" aria-live="polite">Ожидает домен.</div>
