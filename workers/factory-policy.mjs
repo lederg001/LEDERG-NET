@@ -115,10 +115,13 @@ export function extractVerificationCodes(email = {}) {
   const body = String(email.body || email.preview || '').slice(0, 12000);
   const marker = /(verification|verify|confirmation|confirm|security|one[-\s]?time|pass\s*code|passcode|otp|activation|activate|login|sign[-\s]?in|authentication|authorization|код(?:а)?|подтвержден\w*|авторизац\w*|одноразов\w*|входа)/i;
   const subjectIsVerification = marker.test(subject);
+  const lines = body.split(/\r?\n/).slice(0, 160);
   const output = [];
-  for (const line of body.split(/\r?\n/).slice(0, 160)) {
-    if (!subjectIsVerification && !marker.test(line)) continue;
-    const candidates = line.match(/\b(?:\d{4,8}|[A-Z0-9]{5,10})\b/gi) || [];
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    if (!marker.test(line)) continue;
+    const context = line + ((/[:=]\s*$/.test(line.trim()) && lines[index + 1]) ? " " + lines[index + 1] : "");
+    const candidates = context.match(/\b(?:\d{4,8}|[A-Z0-9]{5,10})\b/gi) || [];
     for (const candidate of candidates) {
       const code = candidate.toUpperCase();
       if (!/\d/.test(code) || /^\d{9,}$/.test(code) || output.includes(code)) continue;
