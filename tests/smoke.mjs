@@ -105,7 +105,9 @@ test('Cloudflare API is encrypted, account-scoped, and stages preview Workers fo
   assert.match(factoryWorker, /CLOUDFLARE_PATH_NOT_ALLOWED/);
   assert.match(factoryWorker, /ledgerg-preview-/);
   assert.match(factoryWorker, /deployed_isolated/);
-  assert.match(factoryWorker, /workers_dev: false/);
+  assert.match(factoryWorker, /scriptPath \+ "\/subdomain"/);
+  assert.match(factoryWorker, /enabled: false, previews_enabled: false/);
+  assert.match(factoryWorker, /publicRouteDisabled/);
   assert.match(html, /factory-cloudflare-token/);
   assert.match(app, /cloudflare\/connect/);
 });
