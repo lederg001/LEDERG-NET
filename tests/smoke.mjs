@@ -72,6 +72,13 @@ test('Autonomous service development runs checkpointed cycles until its deadline
   assert.match(factoryWorker, /setAlarm\(Date\.now\(\) \+ 350\)/);
 });
 
+test('Autonomous cycles are spaced across the requested runtime, not executed back-to-back', () => {
+  assert.match(factoryWorker, /cycleIntervalMs = Math\.max\(30000, Math\.floor\(durationMs \/ Math\.max\(1, Number\(task\.maxCycles/);
+  assert.match(factoryWorker, /nextCycleAt = startedAtMs \+ \(cycleIndex \+ 1\) \* cycleIntervalMs/);
+  assert.match(factoryWorker, /setAlarm\(Date\.now\(\) \+ nextDelayMs\)/);
+  assert.match(factoryWorker, /development_cycle_scheduled/);
+});
+
 test('AI agents have persistent LEDERG NET architecture and security instructions', () => {
   assert.match(agentsGuide, /Read it before planning or editing/);
   assert.match(agentsGuide, /LEDERG NET, MAIL and MUSIC share the LEDERG identity/);
