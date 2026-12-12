@@ -563,7 +563,7 @@ export class FactoryControl extends DurableObject {
     if (!this.env.FACTORY_VAULT_KEY) return fail("MAIL_VAULT_NOT_CONFIGURED", "Не настроен защищённый сейф интеграций.", 503);
     const current = await this.ctx.storage.get("mail:config");
     if (current) return json({ ok: true, mail: await this.mailStatus(), alreadyConnected: true });
-    const headers = { "Authorization": "Bearer " + sessionToken, "Accept": "application/json", "Content-Type": "application/json" };
+    const headers = { "Authorization": "Bearer " + sessionToken, "Accept": "application/json", "Content-Type": "application/json", "Origin": MAIL_ORIGIN, "Referer": MAIL_ORIGIN + "/" };
     const listResponse = await fetch(MAIL_ORIGIN + "/api/mailboxes", { headers });
     const listData = await listResponse.json().catch(() => ({}));
     if (!listResponse.ok) return fail("MAIL_SESSION_INVALID", "Не удалось получить доступ к LEDERG MAIL: " + String(listData.error?.message || listResponse.status), 502);
