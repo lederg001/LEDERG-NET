@@ -855,11 +855,11 @@ export class FactoryControl extends DurableObject {
       if (role !== "owner") return fail("OWNER_REQUIRED", "Просматривать предложения Cloudflare может только владелец.", 403);
       return json({ ok: true, actions: await this.listCloudflareActions() });
     }
-    const cloudflareDecision = path.match(/^cloudflare\\/actions\\/([a-f0-9-]+)\\/decision$/i);
-    if (cloudflareDecision && request.method === "POST") {
+    const cloudflareParts = path.split("/");
+    if (cloudflareParts.length === 4 && cloudflareParts[0] === "cloudflare" && cloudflareParts[1] === "actions" && /^[a-f0-9-]{36}$/i.test(cloudflareParts[2]) && cloudflareParts[3] === "decision" && request.method === "POST") {
       if (role !== "owner") return fail("OWNER_REQUIRED", "Публиковать Preview Workers может только владелец.", 403);
       const body = await readJson(request);
-      return this.decideCloudflareAction(cloudflareDecision[1], String(body.decision || ""), actor);
+      return this.decideCloudflareAction(cloudflareParts[2], String(body.decision || ""), actor);
     }
     if (path === "git/status" && request.method === "GET") return json({ ok: true, git: await this.gitStatus() });
     if (path === "git/connect" && request.method === "POST") {
@@ -962,9 +962,9 @@ export class FactoryControl extends DurableObject {
     const durationMinutes = Math.max(5, Math.min(720, Number(body.durationMinutes || 60)));
     const maxCycles = Math.max(1, Math.min(24, Number(body.maxCycles || 12)));
     const projectName = String(body.projectName || "").trim().slice(0, 100);
-    const projectPath = String(body.projectPath || "").trim().replace(/\\/g, "/").replace(/^\\/+|\\/+$/g, "");
+    const projectPath = String(body.projectPath || "").trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
     if (projectPath && !isPathWithinProject(projectPath + "/README.md", projectPath)) return fail("INVALID_PROJECT_PATH", "Путь проекта содержит недопустимые сегменты.", 422);
-    if (mode === "autonomous_build" && !/^services\\/[a-z0-9][a-z0-9._-]{1,48}$/i.test(projectPath)) {
+    if (mode === "autonomous_build" && !/^services\/[a-z0-9][a-z0-9._-]{1,48}$/i.test(projectPath)) {
       return fail("PROJECT_FOLDER_REQUIRED", "Для нового сервиса укажи отдельную папку services/название-сервиса.", 422);
     }
     if (mode === "autonomous_maintenance" && !projectPath) return fail("PROJECT_FOLDER_REQUIRED", "Для длительной доработки укажи папку существующего сервиса.", 422);
@@ -1616,11 +1616,11 @@ export class FactoryControl extends DurableObject {
     const modules = [];
     if (boundary) {
       for (const part of contentResponse.raw.split("--" + boundary)) {
-        const disposition = part.match(/Content-Disposition:\\s*form-data;\\s*name="([^"]+)"(?:;\\s*filename="([^"]+)")?/i);
+        const disposition = part.match(/Content-Disposition:\s*form-data;\s*name="([^"]+)"(?:;\s*filename="([^"]+)")?/i);
         if (!disposition || !disposition[2] || disposition[2] === "metadata") continue;
-        const split = part.indexOf("\\r\\n\\r\\n");
+        const split = part.indexOf("\r\n\r\n");
         if (split < 0) continue;
-        const code = part.slice(split + 4).replace(/\\r\\n--?\\s*$/, "").replace(/\\r\\n$/, "");
+        const code = part.slice(split + 4).replace(/\r\n--?\s*$/, "").replace(/\r\n$/, "");
         modules.push({ filename: disposition[2], chars: code.length, code: code.slice(0, 18000) });
       }
     }
