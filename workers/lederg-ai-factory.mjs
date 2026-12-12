@@ -308,9 +308,10 @@ export class FactoryControl extends DurableObject {
       const task = await this.ctx.storage.get("task:" + cancelMatch[1]);
       if (!task) return fail("TASK_NOT_FOUND", "Задача не найдена.", 404);
       if (["completed", "failed", "cancelled"].includes(task.status)) return fail("TASK_FINISHED", "Задача уже завершена.", 409);
-      task.status = "cancelled";
+      task.cancelRequested = true;
       task.updatedAt = now();
-      task.events.push({ at: now(), agent: "system", message: "Задача отменена администратором." });
+      task.events.push({ at: now(), agent: "system", message: task.status === "running" ? "Запрошена остановка. Текущий этап завершится безопасно." : "Задача отменена администратором." });
+      if (task.status === "queued") task.status = "cancelled";
       await this.ctx.storage.put("task:" + task.id, task);
       return json({ ok: true, task });
     }
@@ -471,6 +472,14 @@ export class FactoryControl extends DurableObject {
         task.results.push({ agent: stage.agent, label: stage.label, model: generated.model, output, at: now() });
         await this.saveIdeas(task, stage.agent, output);
       }
+      const latestTask = await this.ctx.storage.get("task:" + task.id);
+      if (latestTask?.cancelRequested) {
+        latestTask.status = "cancelled";
+        latestTask.updatedAt = now();
+        latestTask.events.push({ at: now(), agent: "system", message: "Задача остановлена по запросу администратора." });
+        await this.ctx.storage.put("task:" + task.id, latestTask);
+        return;
+      }
       task.stageIndex += 1;
       task.stageAttempts = 0;
       task.error = null;
@@ -487,6 +496,14 @@ export class FactoryControl extends DurableObject {
       await this.ctx.storage.put("task:" + task.id, task);
       if (task.status === "running") await this.ctx.storage.setAlarm(Date.now() + 900);
     } catch (error) {
+      const latestTask = await this.ctx.storage.get("task:" + task.id);
+      if (latestTask?.cancelRequested) {
+        latestTask.status = "cancelled";
+        latestTask.updatedAt = now();
+        latestTask.events.push({ at: now(), agent: "system", message: "Задача остановлена по запросу администратора." });
+        await this.ctx.storage.put("task:" + task.id, latestTask);
+        return;
+      }
       task.stageAttempts = Number(task.stageAttempts || 0) + 1;
       task.error = String(error?.message || error).slice(0, 300);
       task.updatedAt = now();
