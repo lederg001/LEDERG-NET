@@ -946,7 +946,7 @@ function normalizeRussianPhone(value) {
   let digits = String(value || "").replace(/[^0-9]/g, "");
   if (digits.length === 10) digits = "7" + digits;
   else if (digits.length === 11 && digits[0] === "8") digits = "7" + digits.slice(1);
-  return /^79\d{9}$/.test(digits) ? digits : "";
+  return /^7[3-9]\d{9}$/.test(digits) ? digits : "";
 }
 async function panzerJson(url, accept) {
   const response = await fetch(url, { headers: { "Accept": accept || "application/json" }, redirect: "follow" });
