@@ -194,7 +194,7 @@ export function selectRepositoryFiles(entries, options = {}) {
 
 export function isFactoryWritableGitPath(path) {
   const value = String(path || '').trim();
-  if (!value || value.length > 240 || value.startsWith('/') || value.includes('\\') || value.includes('\0')) return false;
+  if (!value || value.length > 240 || value.startsWith('/') || value.includes('\\') || value.includes('\0') || value.startsWith('__live_')) return false;
   const parts = value.split('/');
   if (parts.some(part => !part || part === '.' || part === '..')) return false;
   if (parts[0] === '.github' || parts[0] === '.git' || parts[0] === 'node_modules') return false;
