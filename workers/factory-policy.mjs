@@ -255,7 +255,7 @@ export function selectRepositoryFiles(entries, options = {}) {
 
 export function isPathWithinProject(path, projectPath = '') {
   const value = String(path || '').replace(/\\/g, '/');
-  const scope = String(projectPath || '').replace(/\\/g, '/').replace(/^\\/+|\\/+$/g, '');
+  const scope = String(projectPath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
   if (!scope) return true;
   if (!value || value.startsWith('/') || value.split('/').some(part => !part || part === '.' || part === '..')) return false;
   if (scope.split('/').some(part => !part || part === '.' || part === '..')) return false;
