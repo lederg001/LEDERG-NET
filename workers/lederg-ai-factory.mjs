@@ -1057,6 +1057,23 @@ async function callAgentModel(control, model, messages, tools, preferredProvider
   if (preferredProvider !== "workers_ai" && hasFallback) {
     return callExternalLlmPool(control, fallbackConfigs, messages, tools, preferredProvider);
   }
+
+  // Distribute independent agent calls across Workers AI and the verified free model pool.
+  // A bounded 1:1 route gives several providers real inference traffic without overwhelming
+  // anonymous rate limits; failures immediately fall back to Workers AI below.
+  let freeRouteError = null;
+  if (hasFallback && !quotaBlocked) {
+    const routeIndex = Number(control.autoModelRouteSequence || 0);
+    control.autoModelRouteSequence = routeIndex + 1;
+    if (routeIndex % 2 === 0) {
+      try {
+        return await callExternalLlmPool(control, fallbackConfigs, messages, tools, preferredProvider);
+      } catch (error) {
+        freeRouteError = redactTeamSecrets(String(error?.message || error)).slice(0, 220);
+      }
+    }
+  }
+
   if (quotaBlocked) {
     if (hasFallback) {
       return callExternalLlmPool(control, fallbackConfigs, messages, tools, preferredProvider);
@@ -1071,7 +1088,7 @@ async function callAgentModel(control, model, messages, tools, preferredProvider
   }
 
   const candidates = [model || DEFAULT_MODEL, FALLBACK_MODEL].filter((value, index, list) => list.indexOf(value) === index);
-  let lastError = "Workers AI unavailable";
+  let lastError = freeRouteError ? "Verified free-model pool unavailable: " + freeRouteError : "Workers AI unavailable";
   let quotaFailure = false;
   let retryableFailure = false;
   for (const candidate of candidates) {
