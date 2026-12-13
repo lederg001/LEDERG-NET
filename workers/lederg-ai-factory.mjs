@@ -2016,7 +2016,7 @@ export class FactoryControl extends DurableObject {
       }, 201);
     } catch (error) {
       const message = String(error?.message || error).slice(0, 360);
-      const status = Number(error?.status || 0);
+      const status = Number(error?.status || (/GITHUB_API_(\\d{3})\\b/.exec(message)?.[1]) || 0);
       if (status === 401 || /GITHUB_APP_TOKEN_HTTP_401/.test(message)) {
         return fail("GITHUB_APP_AUTH_FAILED", "GitHub отклонил App JWT. Проверь App ID и RSA private key.", 401);
       }
