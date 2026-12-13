@@ -52,6 +52,12 @@ const PROVIDER_IDS = Object.freeze({
 
 const AGENT_MODALITIES = new Set(["chat", "code", "reasoning", "text"]);
 
+export function isZeroCostModel(value) {
+  const raw = String(value || "").trim();
+  const match = raw.match(/^\$?\s*(\d+(?:\.\d+)?)(?=\s|\(|$)/);
+  return Boolean(match && Number(match[1]) === 0);
+}
+
 function finiteDate(value) {
   const parsed = Date.parse(String(value || ""));
   return Number.isFinite(parsed) ? parsed : null;
