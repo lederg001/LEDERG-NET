@@ -473,7 +473,8 @@
     $('track-list').innerHTML = filtered.map(({track,index}) => {
       const id = encodeURIComponent(String(track.id));
       const cover = track.coverUrl ? CORE+track.coverUrl : './music-cover.svg';
-      const canDelete = isAdmin || (track.storage === 'github-pool' && track.uploadedBy && authUser && track.uploadedBy === authUser.login);\n      const removeButton = canDelete ? '<button type="button" data-delete="'+escapeHtml(id)+'" aria-label="Удалить трек">×</button>' : '';
+      const canDelete = isAdmin || (track.storage === 'github-pool' && track.uploadedBy && authUser && track.uploadedBy === authUser.login);
+      const removeButton = canDelete ? '<button type="button" data-delete="'+escapeHtml(id)+'" aria-label="Удалить трек">×</button>' : '';
       const active = String(track.id) === String($('audio-player').dataset.trackId) ? ' playing' : '';
       return '<article class="track-row'+active+'" data-track-id="'+escapeHtml(String(track.id))+'"><span class="track-number">'+String(index+1).padStart(2,'0')+'</span><img class="track-art" crossorigin="use-credentials" src="'+escapeHtml(cover)+'" alt="" loading="lazy"><span class="track-info"><b>'+escapeHtml(track.name||track.title||'Unknown track')+'</b><small>'+escapeHtml(track.artist||'Unknown artist')+(track.album?' · '+escapeHtml(track.album):'')+'</small></span><span class="track-controls"><button type="button" data-play="'+escapeHtml(id)+'" aria-label="Воспроизвести">▶</button>'+removeButton+'</span></article>';
     }).join('');
