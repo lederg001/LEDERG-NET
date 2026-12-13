@@ -21,6 +21,7 @@
       <button class="nav-button active" type="button" data-view="search"><span class="nav-icon">⌕</span><span><b>LEDERG SEARCH</b><small>Поиск и DNS</small></span><i></i></button>
       <button class="nav-button" type="button" data-view="mail"><span class="nav-icon">✉</span><span><b>LEDERG MAIL</b><small>Почта и отправка</small></span><i></i></button>
       <button class="nav-button" type="button" data-view="music"><span class="nav-icon">♫</span><span><b>LEDERG MUSIC</b><small>Музыкальная библиотека</small></span><i></i></button>
+      <button class="nav-button" type="button" data-view="tube"><span class="nav-icon">▶</span><span><b>LEDERGTUBE</b><small>Видео и медиатека</small></span><i></i></button>
       <button class="nav-button" type="button" data-view="panzer"><span class="nav-icon">⌖</span><span><b>LEDERG PANZER</b><small>Сетевая разведка</small></span><i></i></button>
     </nav>
     <div class="sidebar-bottom">
@@ -95,6 +96,10 @@
             <p>Название, исполнитель, альбом и встроенная обложка считываются из ID3-тегов MP3. Каждый вошедший пользователь может предложить трек; удалять опубликованные треки могут администраторы.</p>
           </div>
         </details>
+      </section>
+
+      <section class="view tube-view" id="view-tube" hidden>
+        <iframe id="tube-frame" class="tube-frame" title="LEDERGTUBE" loading="lazy" referrerpolicy="same-origin" allow="autoplay; fullscreen; picture-in-picture"></iframe>
       </section>
 
       <section class="view panzer-view" id="view-panzer" hidden>
