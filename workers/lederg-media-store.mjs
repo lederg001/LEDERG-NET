@@ -318,7 +318,7 @@ async function deleteNode(env, id) {
   const node = await dbFirst(env, "SELECT * FROM storage_nodes WHERE id=?", id);
   if (!node) return fail("NODE_NOT_FOUND", "Узел не найден.", 404);
   const unique = await dbFirst(env,
-    "SELECT COUNT(*) AS total FROM (SELECT file_id FROM media_chunks WHERE node_id=? GROUP BY file_id HAVING COUNT(DISTINCT node_id)=1)", id);
+    "SELECT COUNT(*) AS total FROM (SELECT file_id FROM media_chunks WHERE node_id=? GROUP BY file_id) mine WHERE (SELECT COUNT(DISTINCT node_id) FROM media_chunks other WHERE other.file_id=mine.file_id)<=1", id);
   if (Number(unique && unique.total || 0) > 0) return fail("NODE_HAS_UNIQUE_DATA", "На этом узле есть единственные копии файлов. Сначала добавь второй узел и выполни репликацию; удаление заблокировано.", 409);
   await env.MEDIA_DB.prepare("DELETE FROM storage_nodes WHERE id=?").bind(id).run();
   await env.MEDIA_DB.prepare("DELETE FROM media_chunks WHERE node_id=?").bind(id).run();
