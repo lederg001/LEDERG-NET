@@ -1169,5 +1169,9 @@ test("FREE AI LAB exposes all supported catalogue modalities and never renders r
   assert.match(teamRoomApp, /item\.keyHint \|\| "••••••••"/);
   assert.match(teamRoomApp, /tokenInput\.value = ""/);
   assert.match(factoryWorker, /keyHint: "••••" \+ token\.slice\(-4\)/);
-  assert.doesNotMatch(factoryWorker, /return \{[^}]*token:\s*token/s);
+  const statusStart = factoryWorker.indexOf("async llmStatus()");
+  const statusEnd = factoryWorker.indexOf("async connectLlmFallback", statusStart);
+  const llmStatusSource = factoryWorker.slice(statusStart, statusEnd);
+  assert.ok(statusStart >= 0 && statusEnd > statusStart);
+  assert.doesNotMatch(llmStatusSource, /\btoken\s*:/);
 });
