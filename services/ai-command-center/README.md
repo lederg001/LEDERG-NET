@@ -11,6 +11,19 @@ The AI Control Room is a same-origin administration view for the existing LEDERG
 - Tasks still run through the existing scanner, bounded Durable Object alarms, checkpoints and agent waves.
 - The panel polls the API; it does not require the page to remain open for task execution.
 
+## Automatic free-provider discovery
+
+AI Factory checks the GitHub-hosted machine catalog at `surendranb/free-inference/data/providers.json`, rejects data older than 14 days, and filters to active $0 chat/code/reasoning models.
+
+Two fixed anonymous adapters are live-probed without an API key:
+
+- Kilo AI Gateway: public `GET /api/v1/models`; only models listed as zero-price/free are tested. Anonymous free models are subject to Kilo's IP rate limits.
+- OVHcloud AI Endpoints: documented anonymous mode, tested against the official tool-calling route and throttled to no more than one request per model every 30 seconds.
+
+For already configured Groq, OpenRouter, Gemini, Cerebras and Mistral keys, the discovery flow selects a $0 model from the catalog and verifies that it can return a function call. Only verified models are added as free fallback candidates.
+
+Workers AI remains primary. Free providers are used as fallback sources when Workers AI is unavailable or its quota is exhausted. Model/API availability is rechecked periodically, and no paid model is automatically selected. Do not scrape exposed secrets from public GitHub repositories.
+
 ## AI provider access
 
 Workers AI remains the default provider and does not require each agent to have a separate user API key. Its quota is controlled by Cloudflare. Optional external providers must be connected by the owner through the AI Factory vault; keys are encrypted server-side and are never placed in this static service.
