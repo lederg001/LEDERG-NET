@@ -1179,10 +1179,10 @@ test("FREE AI LAB exposes all supported catalogue modalities and never renders r
 
 
 test('GitHub App authentication is repository-scoped and rotates one-hour installation tokens', () => {
-  assert.match(teamRoomHtml, /id="factory-git-app-id"/);
-  assert.match(teamRoomHtml, /id="factory-git-installation-id"/);
-  assert.match(teamRoomHtml, /id="factory-git-app-private-key"/);
-  assert.match(teamRoomHtml, /id="factory-git-app-connect"/);
+  assert.match(html, /id="factory-git-app-id"/);
+  assert.match(html, /id="factory-git-installation-id"/);
+  assert.match(html, /id="factory-git-app-private-key"/);
+  assert.match(html, /id="factory-git-app-connect"/);
   assert.match(app, /factoryApi\('git\/app\/connect'/);
   assert.match(app, /factory-git-app-private-key'\)\.value=''/);
   assert.match(factoryWorker, /async connectGitApp\(/);
