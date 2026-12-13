@@ -961,8 +961,9 @@ async function callExternalLlmPool(control, configs, messages, tools, preferredP
       const result = await callExternalLlm(control, config, messages, tools);
       if (config.anonymous === true) {
         await control.recordAutoFreeAiResult(config.provider, true, config.model, null);
+      } else if (config.autoFree === true) {
+        await control.recordKeyedFreeAiResult(config.provider, true, config.model, null);
       } else {
-        if (config.autoFree === true) await control.recordKeyedFreeAiResult(config.provider, true, config.model, null);
         const stored = await getStoredLlmProviderConfigs(storage);
         const refreshed = stored.map(item => item.provider === config.provider ? config : item);
         if (!refreshed.some(item => item.provider === config.provider)) refreshed.unshift(config);
@@ -1013,8 +1014,11 @@ async function callAgentModel(control, model, messages, tools, preferredProvider
   await control.ensureFreeAiDiscovery().catch(() => null);
   const storedConfigs = await getStoredLlmProviderConfigs(storage);
   const automaticFreeConfigs = await control.getAutoFreeAiProviderConfigs();
+  const explicitlyPreferred = preferredProvider && preferredProvider !== "workers_ai"
+    ? storedConfigs.filter(config => config.provider === preferredProvider)
+    : [];
   const fallbackConfigs = orderLlmProviderConfigs(
-    [...automaticFreeConfigs, ...storedConfigs],
+    [...automaticFreeConfigs, ...explicitlyPreferred],
     preferredProvider
   );
   const hasFallback = fallbackConfigs.length > 0;
