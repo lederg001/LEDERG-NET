@@ -252,6 +252,13 @@ test('upstream retry policy retries only transient statuses and network timeouts
 });
 
  
+test('provider ordering accepts fixed no-key providers but rejects arbitrary anonymous adapters', () => {
+  const anonymous = { provider: 'kilo_anonymous', model: 'scaledown/toolcall:free', anonymous: true };
+  const unknown = { provider: 'unknown_anonymous', model: 'model-free', anonymous: true };
+  const keyed = { provider: 'groq', model: 'openai/gpt-oss-20b', encrypted: { iv: 'a', cipher: 'b' } };
+  assert.deepEqual(orderLlmProviderConfigs([anonymous, unknown, keyed]).map(item => item.provider), ['kilo_anonymous', 'groq']);
+});
+
 test('team task router assigns specialists by task subject and always includes the lead', () => {
   const coding = inferTeamAgents('Разработай API и безопасную авторизацию, затем проверь регрессию.');
   for (const id of ['backend', 'security', 'qa', 'developer', 'lead']) {
