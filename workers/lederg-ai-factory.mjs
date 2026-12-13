@@ -19,6 +19,7 @@ import {
   inferTeamAgents,
   redactTeamSecrets
 } from "./factory-policy.mjs";
+import { parseGitHubAppCredentials, requestGitHubInstallationToken } from "./github-app-auth.mjs";
 import {
   FREE_AI_CATALOG_SOURCE,
   FREE_AI_ANONYMOUS_ADAPTERS,
@@ -1555,9 +1556,15 @@ export class FactoryControl extends DurableObject {
       if (role !== "owner") return fail("OWNER_REQUIRED", "Подключить Git может только владелец.", 403);
       return this.connectGit(request, actor);
     }
+    if (path === "git/app/connect" && request.method === "POST") {
+      if (role !== "owner") return fail("OWNER_REQUIRED", "Подключить GitHub App может только владелец.", 403);
+      return this.connectGitApp(request, actor);
+    }
     if (path === "git/disconnect" && request.method === "POST") {
       if (role !== "owner") return fail("OWNER_REQUIRED", "Отключить Git может только владелец.", 403);
       await this.ctx.storage.delete("git:config");
+      await this.ctx.storage.delete("git:app:config");
+      await this.ctx.storage.delete("git:app:token");
       await this.addAudit({ actor, action: "git_disconnected", target: "lederg001/LEDERG-NET" });
       return json({ ok: true, git: await this.gitStatus() });
     }
@@ -1917,20 +1924,110 @@ export class FactoryControl extends DurableObject {
   }
 
   async gitStatus() {
+    const appConfig = await this.ctx.storage.get("git:app:config");
+    if (appConfig) {
+      const tokenCache = await this.ctx.storage.get("git:app:token");
+      return {
+        connected: true,
+        authMethod: "github_app",
+        repo: "lederg001/LEDERG-NET",
+        appId: appConfig.appId,
+        installationId: appConfig.installationId,
+        connectedAt: appConfig.connectedAt,
+        permissions: ["contents:write", "pull_requests:write", "metadata:read"],
+        tokenStoredEncrypted: true,
+        tokenExpiresAt: tokenCache?.expiresAt || null,
+        tokenManagedAutomatically: true
+      };
+    }
     const config = await this.ctx.storage.get("git:config");
     return config ? {
       connected: true,
+      authMethod: "personal_access_token",
       repo: "lederg001/LEDERG-NET",
       login: config.login,
       connectedAt: config.connectedAt,
       permissions: ["contents:write", "pull_requests:write"],
-      tokenStoredEncrypted: true
+      tokenStoredEncrypted: true,
+      tokenManagedAutomatically: false
     } : {
       connected: false,
+      authMethod: null,
       repo: "lederg001/LEDERG-NET",
+      recommendedAuthMethod: "github_app",
+      requiredAppPermissions: ["Contents: Read and write", "Pull requests: Read and write", "Metadata: Read-only"],
       requiredTokenType: "GitHub Fine-grained PAT",
       requiredPermissions: ["Contents: Read and write", "Pull requests: Read and write", "Metadata: Read-only"]
     };
+  }
+
+  async connectGitApp(request, actor) {
+    const body = await readJson(request);
+    let credentials;
+    try {
+      credentials = parseGitHubAppCredentials({
+        appId: body.appId,
+        installationId: body.installationId,
+        privateKeyPem: body.privateKeyPem
+      });
+    } catch (error) {
+      return fail("GITHUB_APP_CREDENTIALS_INVALID", "Проверь App ID, Installation ID и PEM private key GitHub App.", 422);
+    }
+    if (!this.env.FACTORY_VAULT_KEY) {
+      return fail("GIT_VAULT_NOT_CONFIGURED", "Не настроено шифрование интеграций FACTORY_VAULT_KEY. Private key не сохранён.", 503);
+    }
+    try {
+      const issued = await requestGitHubInstallationToken({
+        ...credentials,
+        repository: "LEDERG-NET"
+      });
+      const repository = await this.gitRequest(issued.token, "/repos/lederg001/LEDERG-NET");
+      if (repository.full_name?.toLowerCase() !== "lederg001/lederg-net") {
+        return fail("GITHUB_APP_REPOSITORY_NOT_FOUND", "GitHub App не получила доступ к точному репозиторию lederg001/LEDERG-NET.", 403);
+      }
+      const encryptedPrivateKey = await encryptValue(this.env.FACTORY_VAULT_KEY, credentials.privateKeyPem);
+      const encryptedToken = await encryptValue(this.env.FACTORY_VAULT_KEY, issued.token);
+      await this.ctx.storage.put("git:app:config", {
+        appId: credentials.appId,
+        installationId: credentials.installationId,
+        encryptedPrivateKey,
+        repoId: String(repository.id || ""),
+        connectedAt: now(),
+        connectedBy: actor,
+        repository: "LEDERG-NET"
+      });
+      await this.ctx.storage.put("git:app:token", {
+        encrypted: encryptedToken,
+        expiresAt: issued.expiresAt,
+        permissions: issued.permissions,
+        updatedAt: now()
+      });
+      await this.addAudit({
+        actor,
+        action: "github_app_connected",
+        target: "lederg001/LEDERG-NET",
+        details: { appId: credentials.appId, installationId: credentials.installationId, permissions: issued.permissions }
+      });
+      await this.ctx.storage.delete("git:config");
+      return json({
+        ok: true,
+        git: await this.gitStatus(),
+        message: "GitHub App подключено к LEDERG-NET. Private key зашифрован; installation token обновляется автоматически каждый час."
+      }, 201);
+    } catch (error) {
+      const message = String(error?.message || error).slice(0, 360);
+      const status = Number(error?.status || 0);
+      if (status === 401 || /GITHUB_APP_TOKEN_HTTP_401/.test(message)) {
+        return fail("GITHUB_APP_AUTH_FAILED", "GitHub отклонил App JWT. Проверь App ID и RSA private key.", 401);
+      }
+      if (status === 404 || /GITHUB_APP_TOKEN_HTTP_404/.test(message)) {
+        return fail("GITHUB_APP_INSTALLATION_NOT_FOUND", "Installation ID не найден. Установи GitHub App на репозиторий LEDERG-NET и проверь Installation ID.", 404);
+      }
+      if (/GITHUB_APP_PERMISSION_SCOPE_INVALID/.test(message)) {
+        return fail("GITHUB_APP_PERMISSION_SCOPE_INVALID", "У GitHub App должны быть только нужные права Contents: Read and write и Pull requests: Read and write.", 422);
+      }
+      return fail("GITHUB_APP_CONNECTION_FAILED", redactTeamSecrets(message).slice(0, 350), status >= 400 && status < 500 ? status : 502);
+    }
   }
 
   async connectGit(request, actor) {
@@ -1974,9 +2071,37 @@ export class FactoryControl extends DurableObject {
     }
   }
 
+  async getGitAppInstallationToken(config) {
+    if (!config?.encryptedPrivateKey || !config?.appId || !config?.installationId || !this.env.FACTORY_VAULT_KEY) {
+      throw new Error("GITHUB_APP_NOT_CONFIGURED");
+    }
+    const cached = await this.ctx.storage.get("git:app:token");
+    if (cached?.encrypted && Date.parse(cached.expiresAt || "") > Date.now() + 60 * 1000) {
+      return decryptValue(this.env.FACTORY_VAULT_KEY, cached.encrypted);
+    }
+    const privateKeyPem = await decryptValue(this.env.FACTORY_VAULT_KEY, config.encryptedPrivateKey);
+    const issued = await requestGitHubInstallationToken({
+      appId: config.appId,
+      installationId: config.installationId,
+      privateKeyPem,
+      repository: "LEDERG-NET"
+    });
+    const encrypted = await encryptValue(this.env.FACTORY_VAULT_KEY, issued.token);
+    await this.ctx.storage.put("git:app:token", {
+      encrypted,
+      expiresAt: issued.expiresAt,
+      permissions: issued.permissions,
+      updatedAt: now()
+    });
+    return issued.token;
+  }
+
   async getGitToken() {
+    if (!this.env.FACTORY_VAULT_KEY) throw new Error("GITHUB_NOT_CONNECTED");
+    const appConfig = await this.ctx.storage.get("git:app:config");
+    if (appConfig) return this.getGitAppInstallationToken(appConfig);
     const config = await this.ctx.storage.get("git:config");
-    if (!config?.encrypted || !this.env.FACTORY_VAULT_KEY) throw new Error("GITHUB_NOT_CONNECTED");
+    if (!config?.encrypted) throw new Error("GITHUB_NOT_CONNECTED");
     return decryptValue(this.env.FACTORY_VAULT_KEY, config.encrypted);
   }
 
