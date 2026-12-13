@@ -424,7 +424,7 @@
     musicCurrentIndex = index;
     audio.pause();
     audio.dataset.trackId = String(track.id);
-    audio.src = CORE+'/api/music/play/'+encodeURIComponent(track.id);
+    audio.src = track.playUrl || (CORE+'/api/music/play/'+encodeURIComponent(track.id));
     $('now-playing-title').textContent = track.name || track.title || 'Unknown track';
     $('music-now-artist').textContent = track.artist || 'Исполнитель не указан';
     $('music-now-album').textContent = track.album || '';

@@ -26,7 +26,8 @@ export function normalizeMediaUpload(input = {}) {
   if (kind !== "video" && kind !== "audio") throw new Error("MEDIA_KIND_INVALID");
   if (type.kind !== kind) throw new Error("MEDIA_KIND_MISMATCH");
 
-  const contentType = String(input.contentType || "").split(";")[0].trim().toLowerCase();
+  const rawContentType = String(input.contentType || "").split(";")[0].trim().toLowerCase();
+  const contentType = rawContentType === "audio/x-wav" ? "audio/wav" : rawContentType === "audio/x-flac" ? "audio/flac" : rawContentType;
   if (contentType !== type.mime) throw new Error("MEDIA_MIME_MISMATCH");
 
   const size = Number(input.size);
@@ -98,7 +99,12 @@ export function sanitizeMediaItem(item = {}) {
     repository: String(item.repository || ""),
     repositoryUrl: String(item.repositoryUrl || ""),
     createdAt: item.createdAt || null,
-    uploadedBy: String(item.uploadedBy || "LEDERG user").slice(0, 100)
+    uploadedBy: String(item.uploadedBy || "LEDERG user").slice(0, 100),
+    artist: boundedText(item.artist, 100),
+    album: boundedText(item.album, 100),
+    duration: Math.max(0, Number(item.duration || 0)),
+    coverUrl: String(item.coverUrl || ""),
+    playUrl: String(item.downloadUrl || "")
   };
 }
 
