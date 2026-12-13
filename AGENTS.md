@@ -42,6 +42,17 @@ Browser -> `https://lederg-core.lederg.workers.dev` -> scoped service Worker API
 - Workers AI remains the no-user-key default when the `AI` binding is configured. Its quota is finite. Optional provider keys are entered by the owner and encrypted with `FACTORY_VAULT_KEY`.
 - Public GitHub provider catalogs are references to official signup/documentation pages, not permission to harvest or reuse credentials accidentally exposed in public commits. Never store discovered keys in model context, chat or source files.
 
+## GitHub App repository access
+
+- AI Factory may use a private GitHub App for repository access. It must be installed only on `lederg001/LEDERG-NET` and request only repository Contents: Read and write and Pull requests: Read and write; Metadata is read-only.
+- The owner provides the App ID, installation ID and RSA PEM private key through the protected admin panel. Encrypt the PEM with `FACTORY_VAULT_KEY` at rest. Never return it from a status endpoint, send it to an agent, add it to chat/audit logs, or commit it.
+- Generate installation JWTs just-in-time; request installation access tokens restricted to `LEDERG-NET` and those two write permissions. Cache installation tokens encrypted and refresh when within 60 seconds of expiry. Installation tokens last about one hour.
+- Do not request Administration, Actions, Workflows, Secrets, Organization permissions or access to all repositories. Do not automate mass GitHub account creation, verification-code collection or long-lived all-scope tokens.
+- AI Factory Git publishing uses the GitHub App token for repository content commits and Pull Requests. Human owner approval remains required before creating a PR; merging and production deployment are separate approval steps.
+- The separate LEDERG CORE upload path still uses the existing `GITHUB_TOKEN` Worker secret until a dedicated migration is reviewed and tested. Never revoke that secret merely because the AI Factory GitHub App was connected.
+
+Setup instructions: `services/ai-command-center/GITHUB-APP-SETUP.md`.
+
 ## Authentication and LEDERG MAIL
 
 - LEDERG NET, MAIL and MUSIC share the LEDERG identity. Registration and login happen in LEDERG NET.
