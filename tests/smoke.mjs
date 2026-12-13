@@ -371,7 +371,7 @@ test('AI Factory contains durable recovery for previously failed Workers AI quot
   assert.match(factoryWorker, /WORKERS_AI_QUOTA_EXHAUSTED/);
 });
 test('AI Factory validates and rotates across independent external AI API providers', () => {
-  for (const provider of ['openai', 'groq', 'openrouter', 'deepseek', 'mistral', 'gemini']) {
+  for (const provider of ['openai', 'groq', 'openrouter', 'deepseek', 'mistral', 'gemini', 'together']) {
     assert.match(factoryWorker, new RegExp('^  ' + provider + ':', 'm'));
     assert.ok(html.includes('value="' + provider + '"'), 'missing UI option for ' + provider);
   }
