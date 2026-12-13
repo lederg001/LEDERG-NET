@@ -949,7 +949,7 @@
     deepseek:'DeepSeek',mistral:'Mistral',gemini:'Google Gemini'
   };
   const factoryLLMModelPresets = {
-    openai:'gpt-6.2-astra',
+    openai:'gpt-6.3-astra',
     groq:'openai/gpt-oss-20b',
     openrouter:'',
     deepseek:'deepseek-flash',
