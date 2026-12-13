@@ -243,6 +243,15 @@ function parseModelObject(value) {
   if (start < 0 || end <= start) return { text: text.slice(0, 16000) };
   try { return JSON.parse(text.slice(start, end + 1)); } catch { return { text: text.slice(0, 16000) }; }
 }
+function redactTeamSecrets(value) {
+  return String(value || "")
+    .replace(/\\bgithub_pat_[A-Za-z0-9_]{20,}\\b/gi, "[REDACTED GITHUB TOKEN]")
+    .replace(/\\bgh[pousr]_[A-Za-z0-9]{20,}\\b/gi, "[REDACTED GITHUB TOKEN]")
+    .replace(/\\bsk-(?:or-v1-)?[A-Za-z0-9_-]{20,}\\b/gi, "[REDACTED AI API KEY]")
+    .replace(/\\bBearer\\s+[A-Za-z0-9._~+/-]{24,}/gi, "Bearer [REDACTED TOKEN]")
+    .replace(/\\b(?:api[_-]?key|access[_-]?token|secret|password)\\s*[:=]\\s*["']?[^\\s"'\x60,;]{12,}/gi, "[REDACTED CREDENTIAL FIELD]");
+}
+
 function modelText(result) {
   if (typeof result === "string") return result;
   const content = result?.choices?.[0]?.message?.content ??
@@ -1060,7 +1069,10 @@ async function callAgentTool(control, task, agentId, toolName, args) {
     };
   }
   if (toolName === "team_read_chat") {
-    return { messages: await control.listTeamMessages(Number(args.limit || 60)) };
+    return { messages: (await control.listTeamMessages(Number(args.limit || 60))).map(item => ({
+      ...item,
+      content: wrapUntrustedContent("SHARED TEAM CHAT MESSAGE", item.content)
+    })) };
   }
   if (toolName === "team_post_message") {
     return await control.addTeamMessage({
@@ -1213,7 +1225,10 @@ async function runAgent(control, task, settings, agentId) {
       deadlineAt: task.deadlineAt || null,
       loadedFiles: manifest,
       previousFindings: previous.map(item => ({ agent: item.agent, output: item.output })),
-      teamChat: (await control.listTeamMessages(80)).map(item => ({ at: item.at, author: item.author, agent: item.agent, taskId: item.taskId, kind: item.kind, content: item.content })),
+      teamChat: (await control.listTeamMessages(80)).map(item => ({
+        at: item.at, author: item.author, agent: item.agent, taskId: item.taskId, kind: item.kind,
+        content: wrapUntrustedContent("SHARED TEAM CHAT MESSAGE", item.content)
+      })),
       rules: "Цитируй точные пути и номера строк из repo_read_file. Сначала repo_list_files, затем обязательно прочитай AGENTS.md; для выбранного сервиса прочитай его README. В autonomous_maintenance сначала проверь все файлы projectPath и последние изменения предыдущего цикла. Все новые файлы и правки проверяй повторным repo_read_file после сохранения в workspace. Используй web_search только при необходимости."
     };
     const messages = [
@@ -1622,7 +1637,7 @@ export class FactoryControl extends DurableObject {
   }
 
   async addTeamMessage(message) {
-    const content = String(message?.content || "").trim().slice(0, 3000);
+    const content = redactTeamSecrets(String(message?.content || "")).trim().slice(0, 3000);
     if (!content) throw new Error("TEAM_MESSAGE_EMPTY");
     const item = {
       id: id(),
