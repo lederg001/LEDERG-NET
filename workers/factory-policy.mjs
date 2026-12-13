@@ -338,12 +338,18 @@ export function isRetryableFetchError(error) {
 
 export function orderLlmProviderConfigs(configs, preferredProvider = "") {
   const unique = new Map();
+  const anonymousProviders = new Set(["kilo_anonymous", "ovh_anonymous"]);
   for (const config of Array.isArray(configs) ? configs : []) {
     if (!config || typeof config !== "object") continue;
     const provider = String(config.provider || "").trim().toLowerCase();
     const model = String(config.model || "").trim();
-    if (!provider || !model || config.disabledAt || !config.encrypted || typeof config.encrypted !== "object") continue;
-    if (typeof config.encrypted.iv !== "string" || typeof config.encrypted.cipher !== "string") continue;
+    if (!provider || !model || config.disabledAt) continue;
+    if (config.anonymous === true) {
+      if (!anonymousProviders.has(provider)) continue;
+    } else {
+      if (!config.encrypted || typeof config.encrypted !== "object") continue;
+      if (typeof config.encrypted.iv !== "string" || typeof config.encrypted.cipher !== "string") continue;
+    }
     if (!unique.has(provider)) unique.set(provider, config);
   }
   const ordered = Array.from(unique.values());
