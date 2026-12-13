@@ -2044,8 +2044,7 @@ export class FactoryControl extends DurableObject {
         headers: { "Authorization": "Bearer " + token, "Accept": "application/vnd.github+json", "Content-Type": media.contentType, "User-Agent": "LEDERG-NET-LEDERGTUBE" },
         body: fixedLength.readable, redirect: "manual", signal: AbortSignal.timeout(120000)
       });
-      await streamPipeline;
-      const uploadResponse = await uploadPromise;
+      const [, uploadResponse] = await Promise.all([streamPipeline, uploadPromise]);
       const uploadText = await limitedText(uploadResponse, 12000);
       let asset = {};
       try { asset = uploadText ? JSON.parse(uploadText) : {}; } catch {}

@@ -1221,8 +1221,8 @@ test('GitHub App private credentials are never included in the public Git status
 test('LEDERGTUBE is wired to the public NET route and shared release-based media pool', () => {
   assert.match(worker, /async function ledertubeRoute\(/);
   assert.match(worker, /\/api\/ledergtube\/upload/);
-  assert.match(worker, /factoryMediaFetch\(env, \"\/upload\"/);
-  assert.match(worker, /loadFactoryMedia\(env, \"audio\"\)/);
+  assert.match(worker, /factoryMediaFetch\(env, "\/upload"/);
+  assert.match(worker, /loadFactoryMedia\(env, "audio"\)/);
   assert.match(app, /track\.playUrl \|\|/);
   assert.match(factoryWorker, /media-storage\/tokens/);
   assert.match(factoryWorker, /Repository creation/);
@@ -1231,8 +1231,9 @@ test('LEDERGTUBE is wired to the public NET route and shared release-based media
   assert.match(factoryWorker, /new FixedLengthStream\(declaredSize\)/);
   assert.match(factoryWorker, /body: fixedLength\.readable/);
   assert.match(factoryWorker, /pipeTo\(fixedLength\.writable\)/);
+  assert.match(factoryWorker, /Promise\.all\(\[streamPipeline, uploadPromise\]\)/);
   assert.match(factoryWorker, /uploadCount/);
-  assert.match(tubeHtml, /id=\"media-upload-form\"/);
+  assert.match(tubeHtml, /id="media-upload-form"/);
   assert.match(tubeApp, /\/api\/ledergtube\/upload/);
   assert.match(tubeApp, /withCredentials = true/);
   assert.match(html, /\/services\/ledergtube\//);

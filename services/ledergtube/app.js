@@ -63,7 +63,7 @@
     else{input.accept=".mp3,.m4a,.aac,.ogg,.opus,.wav,.flac,audio/*";$("file-rules").textContent="MP3, M4A, AAC, OGG, OPUS, WAV, FLAC · до 90 MiB";}
   }
   $("media-kind").addEventListener("change",setUploadKind);
-  $("media-file").addEventListener("change",()=>{const file=$("media-file").files[0];$("selected-file").textContent=file?file.name+" · "+sizeText(file.size):"Файл не выбран";$("upload-submit").disabled=!file||state.busy;});
+  $("media-file").addEventListener("change",()=>{const file=$("media-file").files[0];$("selected-file").textContent=file?file.name+" · "+sizeText(file.size):"Файл не выбран";if(file&&!$("media-title").value.trim())$("media-title").value=file.name.replace(/\\.[^.]+$/,"");$("upload-submit").disabled=!file||state.busy;});
   $("media-upload-form").addEventListener("submit",event=>{
     event.preventDefault();const file=$("media-file").files[0];if(!file||state.busy)return;
     if(file.size<1||file.size>maxBytes){$("upload-status").textContent="Размер файла должен быть от 1 байта до 90 MiB.";return;}
