@@ -23,6 +23,7 @@ const DEFAULT_MODEL = "@cf/zai-org/glm-4.7-flash";
 const FALLBACK_MODEL = "@cf/openai/gpt-oss-20b";
 const WORKERS_AI_QUOTA_KEY = "workers-ai:quota";
 const WORKERS_AI_QUOTA_ERROR = "WORKERS_AI_QUOTA_EXHAUSTED";
+const AI_PROVIDER_RETRY_ERROR = "AI_PROVIDER_TEMPORARILY_UNAVAILABLE";
 const LLM_FALLBACK_PROVIDERS = Object.freeze({
   groq: {
     label: "Groq",
@@ -560,6 +561,16 @@ function makeWorkersAiQuotaError(retryAt, attempts = 1) {
   return error;
 }
 
+function makeAiProviderRetryError(retryAt, cause = "AI provider temporarily unavailable") {
+  const error = new Error(
+    "AI-провайдер временно перегружен или недоступен. Состояние задачи сохранено; следующая попытка: " +
+    new Date(retryAt).toISOString() + ". Причина: " + String(cause).slice(0, 220)
+  );
+  error.code = AI_PROVIDER_RETRY_ERROR;
+  error.retryAt = retryAt;
+  return error;
+}
+
 async function registerWorkersAiQuota(storage) {
   const previous = await storage.get(WORKERS_AI_QUOTA_KEY);
   const recentFailure = previous?.exhausted &&
@@ -606,17 +617,34 @@ async function callExternalLlm(control, config, messages, tools) {
     headers["HTTP-Referer"] = SITE_URL;
     headers["X-Title"] = "LEDERG AI FACTORY";
   }
-  const response = await fetchWithRetry(provider.chatUrl, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(body),
-    redirect: "error"
-  }, { attempts: 2, timeoutMs: 45000 });
+  let response;
+  try {
+    response = await fetchWithRetry(provider.chatUrl, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      redirect: "error"
+    }, { attempts: 2, timeoutMs: 45000 });
+  } catch (error) {
+    throw makeAiProviderRetryError(Date.now() + 3 * 60 * 1000, String(error?.message || error));
+  }
   const raw = await limitedText(response, 2 * 1024 * 1024);
   let data = {};
   try { data = raw ? JSON.parse(raw) : {}; } catch {}
   if (!response.ok) {
     const upstreamMessage = String(data?.error?.message || data?.message || "provider request rejected").slice(0, 260);
+    const retryable = [408, 425, 429, 500, 502, 503, 504].includes(response.status);
+    if (retryable) {
+      const header = String(response.headers.get("Retry-After") || "").trim();
+      const seconds = Number(header);
+      const headerDate = Date.parse(header);
+      const delayMs = Number.isFinite(seconds) && seconds > 0
+        ? Math.min(60 * 60 * 1000, Math.max(30000, seconds * 1000))
+        : Number.isFinite(headerDate) && headerDate > Date.now()
+          ? Math.min(60 * 60 * 1000, headerDate - Date.now())
+          : 3 * 60 * 1000;
+      throw makeAiProviderRetryError(Date.now() + delayMs, provider.label + " HTTP " + response.status + ": " + upstreamMessage);
+    }
     const error = new Error(provider.label + " API HTTP " + response.status + ": " + upstreamMessage);
     error.code = "LLM_FALLBACK_UPSTREAM";
     error.status = response.status;
@@ -683,6 +711,7 @@ async function callAgentModel(control, model, messages, tools, preferredProvider
   const candidates = [model || DEFAULT_MODEL, FALLBACK_MODEL].filter((value, index, list) => list.indexOf(value) === index);
   let lastError = "Workers AI unavailable";
   let quotaFailure = false;
+  let retryableFailure = false;
   for (const candidate of candidates) {
     const startedAt = Date.now();
     try {
@@ -724,6 +753,7 @@ async function callAgentModel(control, model, messages, tools, preferredProvider
         quotaFailure = true;
         break;
       }
+      if (failureType === "capacity" || failureType === "transient") retryableFailure = true;
     }
   }
 
@@ -737,6 +767,7 @@ async function callAgentModel(control, model, messages, tools, preferredProvider
   if (fallbackConfig?.encrypted) {
     return callExternalLlm(control, fallbackConfig, normalizedMessages, tools);
   }
+  if (retryableFailure) throw makeAiProviderRetryError(Date.now() + 5 * 60 * 1000, lastError);
   throw new Error("Workers AI не смог выполнить запрос: " + lastError);
 }
 async function callAgentTool(control, task, agentId, toolName, args) {
@@ -968,10 +999,12 @@ async function runAgent(control, task, settings, agentId) {
     await control.addTaskEvent(task.id, { agent: agentId, type: "agent_completed", message: "Специалист завершил работу." });
     return result;
   } catch (error) {
-    if (error?.code === WORKERS_AI_QUOTA_ERROR) {
+    if ([WORKERS_AI_QUOTA_ERROR, AI_PROVIDER_RETRY_ERROR].includes(error?.code)) {
       state = { ...state, status: "waiting_for_ai", progress: Math.max(5, Number(state.progress || 0)), currentAction: "Ожидаю восстановления AI-провайдера", updatedAt: now(), error: String(error?.message || error).slice(0, 500), retryAt: Number(error.retryAt) || null };
       await storage.put(stateKey, state);
-      await control.addTaskEvent(task.id, { agent: agentId, type: "agent_waiting_for_ai", message: "Дневная квота Workers AI исчерпана. Состояние этапа сохранено; задача будет возобновлена автоматически." });
+      await control.addTaskEvent(task.id, { agent: agentId, type: "agent_waiting_for_ai", message: error.code === WORKERS_AI_QUOTA_ERROR
+        ? "Дневная квота Workers AI исчерпана. Состояние этапа сохранено; задача будет возобновлена автоматически."
+        : "AI-провайдер временно недоступен. Состояние этапа сохранено; задача будет повторена автоматически." });
       throw error;
     }
     state = { ...state, status: "failed", progress: 100, currentAction: "Ошибка", updatedAt: now(), error: String(error?.message || error).slice(0, 500) };
@@ -1729,19 +1762,23 @@ export class FactoryControl extends DurableObject {
       throw new Error("UNKNOWN_TASK_PHASE: " + String(task.phase));
     } catch (error) {
       const latest = await this.ctx.storage.get("task:" + task.id) || task;
-      if (error?.code === WORKERS_AI_QUOTA_ERROR) {
+      if ([WORKERS_AI_QUOTA_ERROR, AI_PROVIDER_RETRY_ERROR].includes(error?.code)) {
         const retryAt = Math.max(Date.now() + 60000, Number(error.retryAt) || Date.now() + 60 * 60 * 1000);
         latest.status = "waiting_for_ai";
         latest.aiWaitUntil = new Date(retryAt).toISOString();
         latest.alarmAttempts = 0;
         latest.error = String(error?.message || error).slice(0, 400);
-        latest.progressLabel = "Workers AI: квота исчерпана · сохранённые этапы ждут резервный провайдер или повторную проверку";
+        latest.progressLabel = error.code === WORKERS_AI_QUOTA_ERROR
+          ? "Workers AI: дневная квота исчерпана · сохранённые этапы ждут резервный провайдер или повторную проверку"
+          : "AI-провайдер временно недоступен · сохранённые этапы ждут повторную попытку";
         latest.updatedAt = now();
         await this.ctx.storage.put("task:" + task.id, latest);
         await this.addTaskEvent(task.id, {
           agent: "system",
-          type: "ai_quota_wait",
-          message: "Дневная квота Workers AI исчерпана. Задача приостановлена без потери результатов; повторная проверка: " + latest.aiWaitUntil + ". Резервный API позволит продолжить сразу."
+          type: error.code === WORKERS_AI_QUOTA_ERROR ? "ai_quota_wait" : "ai_provider_wait",
+          message: (error.code === WORKERS_AI_QUOTA_ERROR
+            ? "Дневная квота Workers AI исчерпана."
+            : "AI-провайдер временно недоступен.") + " Задача приостановлена без потери результатов; повторная попытка: " + latest.aiWaitUntil + ". Подключение независимого API позволит продолжить сразу."
         });
         const otherRunnable = (await this.listTasks(50)).some(item =>
           item.id !== latest.id && ["queued", "running"].includes(item.status)
