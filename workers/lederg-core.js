@@ -29,7 +29,7 @@ let NEIRO_NEXT_NODE = 0;
 function corsHeaders(origin) {
   return {
     "Access-Control-Allow-Origin": origin === PORTAL_ORIGIN ? PORTAL_ORIGIN : "null",
-    "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, HEAD, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Accept, Range, Authorization",
     "Access-Control-Allow-Credentials": "true",
     "Access-Control-Expose-Headers": "Accept-Ranges, Content-Length, Content-Range, Content-Type",
@@ -757,6 +757,42 @@ async function mailProxyRoute(request, url) {
   return new Response(responseBody, { status: upstream.status, headers: responseHeaders });
 }
 
+const MEDIA_ORIGIN = "https://lederg-media-store.lederg.workers.dev";
+async function mediaRoute(request, env, url) {
+  let session;
+  try { session = await getNetSession(request); }
+  catch (_) { return fail("AUTH_UPSTREAM", "Сервис учётных записей временно недоступен.", 503, PORTAL_ORIGIN); }
+  if (!session) return fail("AUTH_REQUIRED", "Войди в LEDERG NET, чтобы использовать медиахранилище.", 401, PORTAL_ORIGIN);
+  if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "Media API доступен только из LEDERG NET.", 403, PORTAL_ORIGIN);
+  if (!["GET", "POST", "PUT", "DELETE", "HEAD"].includes(request.method)) return fail("METHOD_NOT_ALLOWED", "Метод не поддерживается.", 405, PORTAL_ORIGIN);
+  if (!env.MEDIA_GATEWAY_SECRET) return fail("MEDIA_GATEWAY_NOT_CONFIGURED", "Не настроен внутренний ключ медиахранилища.", 503, PORTAL_ORIGIN);
+  const role = String(session.user?.role || "user").toLowerCase();
+  const actor = String(session.user?.login || session.user?.id || "user").slice(0, 100);
+  const path = url.pathname.slice("/api/media".length) || "/";
+  const headers = new Headers({
+    "X-LEDERG-MEDIA-GATEWAY": env.MEDIA_GATEWAY_SECRET,
+    "X-LEDERG-ACTOR": actor,
+    "X-LEDERG-ROLE": role,
+    "Accept": request.headers.get("Accept") || "application/json"
+  });
+  for (const name of ["Content-Type", "Content-Length", "Range", "If-Range"]) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  const init = { method: request.method, headers: headers, redirect: "manual" };
+  if (["POST", "PUT"].includes(request.method)) init.body = request.body;
+  const upstream = await fetch(MEDIA_ORIGIN + "/internal" + path + url.search, init);
+  const responseHeaders = new Headers(corsHeaders(PORTAL_ORIGIN));
+  for (const name of ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Content-Disposition", "ETag", "Last-Modified", "X-LEDERG-Replicas"]) {
+    const value = upstream.headers.get(name);
+    if (value) responseHeaders.set(name, value);
+  }
+  responseHeaders.set("Cache-Control", "no-store");
+  responseHeaders.set("X-Content-Type-Options", "nosniff");
+  const responseBody = request.method === "HEAD" || upstream.status === 204 || upstream.status === 304 ? null : upstream.body;
+  return new Response(responseBody, { status: upstream.status, headers: responseHeaders });
+}
+
 async function adminRoute(request, url) {
   const session = await getNetSession(request);
   if (!session) return fail("AUTH_REQUIRED", "Войди в LEDERG NET.", 401, PORTAL_ORIGIN);
@@ -1306,7 +1342,7 @@ export default {
       try { return await panzerRoute(request, env, url); }
       catch (_) { return fail("PANZER_UPSTREAM", "Сервис сетевой диагностики временно недоступен.", 503, PORTAL_ORIGIN); }
     }
-    if (url.pathname.startsWith("/api/music/")) {
+    if (url.pathname === "/api/media" || url.pathname.startsWith("/api/media/")) {\n      try { return await mediaRoute(request, env, url); }\n      catch (error) { return fail("MEDIA_UPSTREAM", "Медиахранилище временно недоступно.", 503, PORTAL_ORIGIN); }\n    }\n    if (url.pathname.startsWith("/api/music/")) {
       if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "Music API доступен только из LEDERG NET.", 403, origin);
       return await musicRoute(request, env, url);
     }
