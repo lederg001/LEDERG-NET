@@ -630,9 +630,9 @@ async function callExternalLlm(control, config, messages, tools) {
   const apiKey = await decryptValue(control.env.FACTORY_VAULT_KEY, config.encrypted);
   const body = {
     model: config.model,
-    messages: normalizeWorkersAiMessages(messages),
-    temperature: 0.2
+    messages: normalizeWorkersAiMessages(messages)
   };
+  if (config.provider === "deepseek") body.thinking = { type: "disabled" };
   body[provider.maxTokensField || "max_tokens"] = 2600;
   if (Array.isArray(tools) && tools.length) {
     body.tools = tools;
@@ -2115,6 +2115,7 @@ export class FactoryControl extends DurableObject {
         }],
         tool_choice: "auto"
       };
+      if (providerId === "deepseek") probeBody.thinking = { type: "disabled" };
       probeBody[provider.maxTokensField || "max_tokens"] = 96;
       const probeResponse = await fetchWithRetry(provider.chatUrl, {
         method: "POST",
