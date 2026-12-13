@@ -589,9 +589,10 @@ async function callExternalLlm(control, config, messages, tools) {
   const body = {
     model: config.model,
     messages: normalizeWorkersAiMessages(messages),
-    max_completion_tokens: 2600,
     temperature: 0.2
   };
+  if (config.provider === "groq") body.max_completion_tokens = 2600;
+  else body.max_tokens = 2600;
   if (Array.isArray(tools) && tools.length) {
     body.tools = tools;
     body.tool_choice = "auto";
@@ -608,7 +609,8 @@ async function callExternalLlm(control, config, messages, tools) {
   const response = await fetchWithRetry(provider.chatUrl, {
     method: "POST",
     headers,
-    body: JSON.stringify(body)
+    body: JSON.stringify(body),
+    redirect: "error"
   }, { attempts: 2, timeoutMs: 45000 });
   const raw = await limitedText(response, 2 * 1024 * 1024);
   let data = {};
@@ -1008,6 +1010,7 @@ export class FactoryControl extends DurableObject {
       return json({ ok: true, settings });
     }
     if (path === "llm/status" && request.method === "GET") {
+      if (!["owner", "admin"].includes(role)) return fail("ADMIN_REQUIRED", "Статус AI-провайдера доступен только владельцу и администраторам.", 403);
       return json({ ok: true, llm: await this.llmStatus() });
     }
     if (path === "llm/connect" && request.method === "POST") {
@@ -1740,7 +1743,10 @@ export class FactoryControl extends DurableObject {
           type: "ai_quota_wait",
           message: "Дневная квота Workers AI исчерпана. Задача приостановлена без потери результатов; повторная проверка: " + latest.aiWaitUntil + ". Резервный API позволит продолжить сразу."
         });
-        await this.ctx.storage.setAlarm(retryAt);
+        const otherRunnable = (await this.listTasks(50)).some(item =>
+          item.id !== latest.id && ["queued", "running"].includes(item.status)
+        );
+        await this.ctx.storage.setAlarm(otherRunnable ? Date.now() + 100 : retryAt);
         return;
       }
       latest.alarmAttempts = Number(latest.alarmAttempts || 0) + 1;
@@ -1851,7 +1857,7 @@ export class FactoryControl extends DurableObject {
         return fail("LLM_PROVIDER_AUTH_FAILED", provider.label + " не подтвердил API-ключ (HTTP " + status + "). Проверь ключ и состояние аккаунта.", status === 401 ? 401 : 502);
       }
       const selected = data.data.find(item => String(item?.id || "").toLowerCase() === model.toLowerCase());
-      if (!selected && !(providerId === "openrouter" && model === "openrouter/free")) {
+      if (!selected) {
         return fail("LLM_MODEL_NOT_FOUND", "Модель " + model + " не найдена в актуальном каталоге " + provider.label + ". Скопируй точный model ID из каталога провайдера.", 422);
       }
       if (providerId === "openrouter" && Array.isArray(selected?.supported_parameters) &&
