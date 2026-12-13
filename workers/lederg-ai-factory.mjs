@@ -1396,6 +1396,16 @@ export class FactoryControl extends DurableObject {
       if (!settings.paused) await this.ctx.storage.setAlarm(Date.now() + 100);
       return json({ ok: true, settings });
     }
+    if (path === "providers/status" && request.method === "GET") {
+      if (!["owner", "admin"].includes(role)) return fail("ADMIN_REQUIRED", "Статус автоматического поиска AI доступен только владельцу и администраторам.", 403);
+      return json({ ok: true, discovery: await this.ctx.storage.get("free-ai:discovery") || null });
+    }
+    if (path === "providers/discover" && request.method === "POST") {
+      if (!["owner", "admin"].includes(role)) return fail("ADMIN_REQUIRED", "Запуск автоматического поиска AI доступен только владельцу и администраторам.", 403);
+      const body = await readJson(request);
+      const discovery = await this.ensureFreeAiDiscovery(Boolean(body.force));
+      return json({ ok: true, discovery });
+    }
     if (path === "llm/status" && request.method === "GET") {
       if (!["owner", "admin"].includes(role)) return fail("ADMIN_REQUIRED", "Статус AI-провайдера доступен только владельцу и администраторам.", 403);
       return json({ ok: true, llm: await this.llmStatus() });
@@ -2603,6 +2613,11 @@ export class FactoryControl extends DurableObject {
 
   async llmStatus() {
     const recoveredTasks = await this.recoverQuotaFailedTasks();
+    const freeAiDiscovery = await this.ensureFreeAiDiscovery(false).catch(async error => ({
+      ...(await this.ctx.storage.get("free-ai:discovery") || {}),
+      status: "discovery_error",
+      lastError: redactTeamSecrets(String(error?.message || error).slice(0, 220))
+    }));
     const configs = await getStoredLlmProviderConfigs(this.ctx.storage);
     const activeConfigs = orderLlmProviderConfigs(configs);
     const quota = await this.ctx.storage.get(WORKERS_AI_QUOTA_KEY);
@@ -2630,6 +2645,37 @@ export class FactoryControl extends DurableObject {
         tokenStoredEncrypted: false
       },
       fallbacks: configs.map(describe),
+      freeAiDiscovery: {
+        status: freeAiDiscovery?.status || "not_checked",
+        checkedAt: freeAiDiscovery?.checkedAt || null,
+        completedAt: freeAiDiscovery?.completedAt || null,
+        source: freeAiDiscovery?.source || FREE_AI_CATALOG_SOURCE.repository,
+        catalogVerified: freeAiDiscovery?.catalogVerified || null,
+        catalogProviderCount: Number(freeAiDiscovery?.catalogProviderCount || 0),
+        catalogModelCount: Number(freeAiDiscovery?.catalogModelCount || 0),
+        probeCount: Number(freeAiDiscovery?.probeCount || 0),
+        anonymousProviders: (freeAiDiscovery?.anonymousProviders || []).map(item => ({
+          provider: item.provider,
+          providerLabel: item.providerLabel,
+          model: item.model,
+          anonymous: true,
+          toolCalling: Boolean(item.toolCalling),
+          verifiedAt: item.verifiedAt,
+          lastSuccessAt: item.lastSuccessAt || null,
+          lastError: item.lastError || null,
+          nextRetryAt: item.nextRetryAt || null
+        })),
+        keyedFreeModels: (freeAiDiscovery?.keyedFreeModels || []).map(item => ({
+          provider: item.provider,
+          model: item.model,
+          free: true,
+          toolCalling: Boolean(item.toolCalling),
+          verifiedAt: item.verifiedAt,
+          lastError: item.lastError || null,
+          nextRetryAt: item.nextRetryAt || null
+        })),
+        errors: (freeAiDiscovery?.errors || []).slice(0, 16)
+      },
       workersAiQuota: quota ? {
         blocked: Boolean(quota.exhausted && Number(quota.retryAt) > Date.now()),
         retryAt: quota.retryAt || null,
