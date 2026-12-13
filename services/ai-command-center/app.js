@@ -1,4 +1,5 @@
 (() => {
+  const CORE = "https://lederg-core.lederg.workers.dev";
   const $ = id => document.getElementById(id);
   const state = { messages: [], tasks: [], agents: [], providers: [], busy: false, lastError: "" };
 
@@ -9,7 +10,7 @@
   }
 
   async function api(path, options = {}) {
-    const response = await fetch("/api/factory/" + path, {
+    const response = await fetch(CORE + "/api/factory/" + path, {
       method: options.method || "GET",
       credentials: "include",
       cache: "no-store",
