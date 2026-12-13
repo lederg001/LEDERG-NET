@@ -2051,6 +2051,8 @@ export class FactoryControl extends DurableObject {
         connectedAt: now(),
         connectedBy: actor
       });
+      await this.ctx.storage.delete("git:app:config");
+      await this.ctx.storage.delete("git:app:token");
       await this.addAudit({ actor, action: "git_connected", target: "lederg001/LEDERG-NET" });
       return json({ ok: true, git: await this.gitStatus(), message: "GitHub подключён. Новый токен проверен и сохранён в зашифрованном виде; прежний заменён." }, 201);
     } catch (error) {
