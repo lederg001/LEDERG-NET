@@ -384,7 +384,7 @@ test('AI Factory validates and rotates across independent external AI API provid
   assert.match(factoryWorker, /disabledReason/);
   assert.match(app, /factory-llm-connections/);
   assert.match(app, /JSON\.stringify\(\{provider\}\)/);
-  assert.match(html, /реальным вызовом инструмента/);
+  assert.match(html, /реальный тест function calling/);
 });
 test('PWA shell cache is refreshed and no external apps are cached', () => {
   assert.equal(manifest.name, 'LEDERG NET');
