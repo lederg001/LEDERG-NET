@@ -96,10 +96,10 @@ test("creates a safe public media repository name and explicit repository settin
 
 test("selects the least-used active GitHub storage shard deterministically", () => {
   const selected = chooseMediaStorage([
-    { id: "busy", status: "active", uploadCount: 20, lastUsedAt: "2026-12-13T10:00:00Z" },
+    { id: "busy", status: "active", encryptedToken: { iv: "iv", cipher: "cipher" }, uploadCount: 20, lastUsedAt: "2026-12-13T10:00:00Z" },
     { id: "paused", status: "paused", uploadCount: 0, lastUsedAt: null },
-    { id: "idle", status: "active", uploadCount: 2, lastUsedAt: "2026-12-13T09:00:00Z" },
-    { id: "fresh", status: "active", uploadCount: 2, lastUsedAt: null }
+    { id: "idle", status: "active", encryptedToken: { iv: "iv", cipher: "cipher" }, uploadCount: 2, lastUsedAt: "2026-12-13T09:00:00Z" },
+    { id: "fresh", status: "active", encryptedToken: { iv: "iv", cipher: "cipher" }, uploadCount: 2, lastUsedAt: null }
   ]);
   assert.equal(selected.id, "fresh");
   assert.equal(chooseMediaStorage([{ id: "paused", status: "paused" }]), null);

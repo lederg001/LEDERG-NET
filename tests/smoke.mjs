@@ -1235,7 +1235,7 @@ test('LEDERGTUBE is wired to the public NET route and shared release-based media
   assert.match(factoryWorker, /uploadCount/);
   assert.match(tubeHtml, /id="media-upload-form"/);
   assert.match(tubeApp, /\/api\/ledergtube\/upload/);
-  assert.match(tubeApp, /withCredentials = true/);
+  assert.match(tubeApp, /withCredentials=true/);
   assert.match(html, /\/services\/ledergtube\//);
   assert.match(app, /loadMediaStoragePool/);
   assert.match(html, /media-storage-owner-only/);
