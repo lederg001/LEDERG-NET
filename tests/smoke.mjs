@@ -1172,6 +1172,6 @@ test('LEDERG MUSIC now uploads new tracks to the shared media pool and keeps leg
   assert.match(app, /uploadMediaToPool/);
   assert.match(app, /\/api\/media\/files\?category=audio/);
   assert.match(app, /track\.storage === 'github-pool'/);
-  assert.match(mediaStore, /artist TEXT NOT NULL DEFAULT/);
-  assert.match(mediaStore, /album TEXT NOT NULL DEFAULT/);
+  assert.match(mediaStore, /upload\.artist/);
+  assert.match(mediaStore, /upload\.album/);
 });
