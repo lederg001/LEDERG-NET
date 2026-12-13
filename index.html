@@ -395,24 +395,31 @@
 
           <article class="admin-card factory-llm-card">
             <div class="admin-card-head"><div><small>INFERENCE FAILOVER · INDEPENDENT PROVIDER</small><h3>РЕЗЕРВНЫЙ AI-ПРОВАЙДЕР</h3></div><span id="factory-llm-state" class="admin-role-pill">NOT CONNECTED</span></div>
-            <p id="factory-llm-description" class="admin-muted">Workers AI остаётся основным провайдером. При исчерпании квоты 4006 или временной недоступности запросы переключаются на отдельный API, не связанный с лимитом Workers AI.</p>
+            <p id="factory-llm-description" class="admin-muted">Workers AI остаётся основным. При исчерпании квоты или временной ошибке AI Factory автоматически переключится на следующий проверенный внешний API. Можно подключить до шести независимых источников.</p>
             <div class="admin-two-col factory-run-options">
-              <label class="admin-field">ПРОВАЙДЕР
+              <label class="admin-field">AI-ПРОВАЙДЕР
                 <select id="factory-llm-provider">
-                  <option value="groq">Groq · OpenAI-compatible</option>
-                  <option value="openrouter">OpenRouter · multi-provider</option>
+                  <option value="openai">OpenAI API</option>
+                  <option value="groq">Groq</option>
+                  <option value="openrouter">OpenRouter</option>
+                  <option value="deepseek">DeepSeek</option>
+                  <option value="mistral">Mistral</option>
+                  <option value="gemini">Google Gemini API</option>
+                  <option value="together">Together AI</option>
                 </select>
               </label>
-              <label class="admin-field">MODEL ID · С ПОДДЕРЖКОЙ TOOLS
-                <input id="factory-llm-model" type="text" maxlength="160" value="openai/gpt-oss-20b" placeholder="Groq: openai/gpt-oss-20b · OpenRouter: точный model ID с tools" spellcheck="false" autocomplete="off">
+              <label class="admin-field">MODEL ID · С FUNCTION CALLING
+                <input id="factory-llm-model" type="text" maxlength="160" value="gpt-6.3-astra" placeholder="Точный ID модели из каталога выбранного провайдера" spellcheck="false" autocomplete="off">
               </label>
             </div>
-            <label id="factory-llm-token-row" class="admin-field">API KEY РЕЗЕРВНОГО ПРОВАЙДЕРА
-              <input id="factory-llm-token" type="password" minlength="20" maxlength="4096" autocomplete="new-password" spellcheck="false" placeholder="Вставь API key Groq или OpenRouter">
+            <label id="factory-llm-token-row" class="admin-field">API KEY ВЫБРАННОГО ПРОВАЙДЕРА
+              <input id="factory-llm-token" type="password" minlength="20" maxlength="4096" autocomplete="new-password" spellcheck="false" placeholder="Вставь личный API key выбранного провайдера">
             </label>
-            <div class="factory-control-actions"><button id="factory-llm-connect" class="admin-primary-button" type="button">＋ ПРОВЕРИТЬ И ПОДКЛЮЧИТЬ</button><button id="factory-llm-disconnect" class="danger" type="button" disabled>ОТКЛЮЧИТЬ РЕЗЕРВ</button></div>
+            <div class="factory-control-actions"><button id="factory-llm-connect" class="admin-primary-button" type="button">＋ ПРОВЕРИТЬ И ДОБАВИТЬ В ПУЛ</button><button id="factory-llm-disconnect" class="danger" type="button" disabled>ОТКЛЮЧИТЬ ВЫБРАННЫЙ ИСТОЧНИК</button></div>
             <div id="factory-llm-status" class="admin-form-status" role="status"></div>
-            <p class="admin-muted">Ключ проверяется запросом к каталогу моделей и хранится только в зашифрованном виде. При переключении резервный провайдер получит контекст задачи и прочитанные агентом фрагменты исходников. Используй только API-аккаунт, которому доверяешь, и модель с function/tool calling. Лимиты и возможная стоимость резервного провайдера определяются его тарифом.</p>
+            <div id="factory-llm-connections" class="admin-muted" aria-live="polite">Пока нет подключённых внешних AI-источников.</div>
+            <p class="admin-muted">Официальные страницы ключей: <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI</a> · <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Groq</a> · <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">OpenRouter</a> · <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer">DeepSeek</a> · <a href="https://console.mistral.ai/api-keys" target="_blank" rel="noopener noreferrer">Mistral</a> · <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Gemini</a>.</p>
+            <p class="admin-muted">Перед сохранением система проверяет ключ, доступность выбранной модели и выполняет реальный тест function calling. Ключи шифруются на сервере. При ошибке одного источника запрос отправляется следующему. Условия тарифов и стоимость токенов устанавливает сам провайдер. Во время failover ему передаются запрос и нужный контекст репозитория.</p>
           </article>
 
           <article class="admin-card">

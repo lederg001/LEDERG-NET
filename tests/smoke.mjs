@@ -174,7 +174,7 @@ test('GitHub credential is encrypted server-side and only owner can connect or p
 test('AI FACTORY supports replacing a GitHub PAT and accepts fine-grained or classic tokens', () => {
   assert.match(html, /maxlength="4096"/);
   assert.match(html, /github_pat_… или ghp_…/);
-  assert.match(sw, /lederg-net-shell-v21/);
+  assert.match(sw, /lederg-net-shell-v22/);
   assert.match(app, /factoryGitConnected/);
   assert.ok(!app.includes("$('factory-git-token-row').hidden=connected"));
   assert.match(app, /ЗАМЕНИТЬ GITHUB ТОКЕН/);
@@ -370,10 +370,36 @@ test('AI Factory contains durable recovery for previously failed Workers AI quot
   assert.match(factoryWorker, /legacy_ai_quota_recovered/);
   assert.match(factoryWorker, /WORKERS_AI_QUOTA_EXHAUSTED/);
 });
+test('AI Factory validates and rotates across independent external AI API providers', () => {
+  for (const provider of ['openai', 'groq', 'openrouter', 'deepseek', 'mistral', 'gemini', 'together']) {
+    assert.match(factoryWorker, new RegExp('^  ' + provider + ':', 'm'));
+    assert.ok(html.includes('value="' + provider + '"'), 'missing UI option for ' + provider);
+  }
+  assert.match(factoryWorker, /llm:providers/);
+  assert.match(factoryWorker, /callExternalLlmPool/);
+  assert.match(factoryWorker, /lastVerifiedAt/);
+  assert.ok(factoryWorker.includes('if (config.provider === "deepseek") body.thinking = { type: "disabled" };'));
+  assert.match(factoryWorker, /tool_choice: "auto"/);
+  assert.match(factoryWorker, /responsesUrl: "https:\/\/api\.openai\.com\/v1\/responses"/);
+  assert.match(factoryWorker, /apiMode: "responses"/);
+  assert.match(factoryWorker, /function toOpenAiResponsesInput/);
+  assert.match(factoryWorker, /type: "function_call_output"/);
+  assert.match(factoryWorker, /openai_reasoning_items/);
+  assert.match(factoryWorker, /callExternalLlmPool\(control, fallbackConfigs, messages, tools/);
+  assert.match(factoryWorker, /data\?\.status && data\.status !== "completed"/);
+  assert.match(factoryWorker, /max_output_tokens: 512/);
+  assert.match(factoryWorker, /tool_choice: "required"/);
+  assert.match(factoryWorker, /store: false/);
+  assert.match(factoryWorker, /LLM_MODEL_TOOLS_UNSUPPORTED/);
+  assert.match(factoryWorker, /disabledReason/);
+  assert.match(app, /factory-llm-connections/);
+  assert.match(app, /JSON\.stringify\(\{provider\}\)/);
+  assert.match(html, /реальный тест function calling/);
+});
 test('PWA shell cache is refreshed and no external apps are cached', () => {
   assert.equal(manifest.name, 'LEDERG NET');
   assert.equal(manifest.start_url, './');
-  assert.match(sw, /lederg-net-shell-v21/);
+  assert.match(sw, /lederg-net-shell-v22/);
   assert.match(sw, /panzer-tools\.js/);
   assert.match(sw, /new URL\(request.url\)\.origin !== self.location.origin/);
 });
