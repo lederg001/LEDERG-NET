@@ -2483,10 +2483,9 @@ export class FactoryControl extends DurableObject {
           accessMethod: provider.accessMethod,
           keyRequired: Boolean(provider.keyRequired),
           freeType: provider.freeType,
-          notes: String(provider.notes || "").slice(0, 280),
+          notes: String(provider.notes || "").slice(0, 160),
           url: provider.url,
           docsUrl: provider.docsUrl,
-          baseUrl: provider.baseUrl,
           cardRequired: Boolean(provider.cardRequired),
           status: provider.status,
           verifiedMethod: provider.verifiedMethod,
@@ -2494,14 +2493,7 @@ export class FactoryControl extends DurableObject {
         })).slice(0, 100);
         state.catalogModels = (catalog.providers || []).flatMap(provider =>
           (provider.models || []).map(model => ({
-            provider: provider.name,
-            providerId: provider.providerId,
             providerCatalogId: provider.catalogId,
-            accessMethod: provider.accessMethod,
-            keyRequired: Boolean(provider.keyRequired),
-            cardRequired: Boolean(provider.cardRequired),
-            providerStatus: provider.status,
-            freeType: provider.freeType,
             id: model.id,
             cost: model.cost,
             modality: model.modality,
@@ -2509,10 +2501,7 @@ export class FactoryControl extends DurableObject {
             context: model.context,
             contextTokens: model.contextTokens,
             rpm: model.rpm,
-            tpm: model.tpm,
-            rpd: model.rpd,
-            tpd: model.tpd,
-            agentCompatible: Boolean(model.agentCompatible)
+            rpd: model.rpd
           }))
         ).slice(0, 600);
         break;
@@ -2822,15 +2811,23 @@ export class FactoryControl extends DurableObject {
           cardRequired: Boolean(item.cardRequired), status: item.status,
           verifiedMethod: item.verifiedMethod, verified: item.verified
         })),
-        catalogModels: (freeAiDiscovery?.catalogModels || []).slice(0, 600).map(item => ({
-          provider: item.provider, providerId: item.providerId, providerCatalogId: item.providerCatalogId,
-          accessMethod: item.accessMethod, keyRequired: Boolean(item.keyRequired),
-          cardRequired: Boolean(item.cardRequired), providerStatus: item.providerStatus,
-          freeType: item.freeType, id: item.id, cost: item.cost, modality: item.modality,
-          verified: item.verified, context: item.context, contextTokens: item.contextTokens,
-          rpm: item.rpm, tpm: item.tpm, rpd: item.rpd, tpd: item.tpd,
-          agentCompatible: Boolean(item.agentCompatible)
-        })),
+        catalogModels: (freeAiDiscovery?.catalogModels || []).slice(0, 600).map(item => {
+          const provider = (freeAiDiscovery?.catalogProviders || []).find(entry => entry.catalogId === item.providerCatalogId) || {};
+          return {
+            provider: provider.name || item.providerCatalogId,
+            providerId: provider.providerId || null,
+            providerCatalogId: item.providerCatalogId,
+            accessMethod: provider.accessMethod || "unknown",
+            keyRequired: Boolean(provider.keyRequired),
+            cardRequired: Boolean(provider.cardRequired),
+            providerStatus: provider.status || "unknown",
+            freeType: provider.freeType || "Unknown",
+            id: item.id, cost: item.cost, modality: item.modality,
+            verified: item.verified, context: item.context, contextTokens: item.contextTokens,
+            rpm: item.rpm, rpd: item.rpd,
+            agentCompatible: ["chat", "code", "reasoning", "text"].includes(String(item.modality || "").toLowerCase())
+          };
+        }),
         probeCount: Number(freeAiDiscovery?.probeCount || 0),
         anonymousProviders: (freeAiDiscovery?.anonymousProviders || []).map(item => ({
           provider: item.provider,
