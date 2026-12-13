@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import core from '../workers/lederg-core.js';
 import neiroEdgeHandler from '../workers/lederg-neiro-edge.mjs';
+import { parseByteRange, chooseReplicaCount, safeMediaName } from '../workers/lederg-media-store.mjs';
 import { readFile } from 'node:fs/promises';
 
 const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
@@ -12,6 +13,10 @@ const css = await readFile(new URL('../styles.css', import.meta.url), 'utf8');
 const cssV3 = await readFile(new URL('../styles-v3.css', import.meta.url), 'utf8');
 const sw = await readFile(new URL('../sw.js', import.meta.url), 'utf8');
 const worker = await readFile(new URL('../workers/lederg-core.js', import.meta.url), 'utf8');
+const mediaStore = await readFile(new URL('../workers/lederg-media-store.mjs', import.meta.url), 'utf8');
+const tubeHtml = await readFile(new URL('../services/ledergtube/index.html', import.meta.url), 'utf8');
+const tubeApp = await readFile(new URL('../services/ledergtube/app.js', import.meta.url), 'utf8');
+const tubeCss = await readFile(new URL('../services/ledergtube/styles.css', import.meta.url), 'utf8');
 const factoryWorker = await readFile(new URL('../workers/lederg-ai-factory.mjs', import.meta.url), 'utf8');
 const factoryPolicy = await readFile(new URL('../workers/factory-policy.mjs', import.meta.url), 'utf8');
 const freeAiDiscovery = await readFile(new URL('../workers/free-ai-discovery.mjs', import.meta.url), 'utf8');
@@ -1107,4 +1112,66 @@ test('AI Control Room reuses the LEDERG session and its service files are publis
   assert.match(freeAiDiscovery, /export function parseFreeAiCatalog/);
   assert.match(freeAiDiscovery, /export async function probeFreeChatEndpoint/);
   assert.ok(pagesWorkflow.includes('if [ -d services ]; then cp -R services public/; fi'));
+});
+
+
+test('LEDERGTUBE is mounted as a protected LEDERG NET tab', () => {
+  assert.match(html, /data-view="tube"/);
+  assert.match(html, /id="view-tube"/);
+  assert.match(app, /name === 'tube'/);
+  assert.match(app, /loadTube\(\)/);
+  assert.match(tubeHtml, /id="tube-node-form"/);
+  assert.match(tubeApp, /\/api\/media\/uploads/);
+  assert.match(tubeCss, /\.video-grid/);
+});
+
+test('GitHub media credentials are encrypted and never returned to the frontend', () => {
+  assert.match(worker, /MEDIA_GATEWAY_SECRET/);
+  assert.match(worker, /X-LEDERG-MEDIA-GATEWAY/);
+  assert.match(mediaStore, /MEDIA_ENCRYPTION_KEY/);
+  assert.match(mediaStore, /crypto\.subtle\.encrypt/);
+  assert.match(mediaStore, /crypto\.subtle\.decrypt/);
+  assert.match(mediaStore, /encrypted_token/);
+  assert.doesNotMatch(tubeApp, /GITHUB_TOKEN\s*[:=]/);
+});
+
+test('Media nodes require private repositories and verified GitHub release write access', () => {
+  assert.match(mediaStore, /repo\.private !== true/);
+  assert.match(mediaStore, /permissions\.push !== true/);
+  assert.match(mediaStore, /createOrGetRelease/);
+  assert.match(mediaStore, /uploads\.github\.com/);
+});
+
+test('Media uploads replicate across separate token nodes and refuse deletion of the only copy', () => {
+  assert.match(mediaStore, /replication_factor/);
+  assert.match(mediaStore, /chooseReplicaCount/);
+  assert.match(mediaStore, /upload_targets/);
+  assert.match(mediaStore, /media_chunks/);
+  assert.match(mediaStore, /NODE_HAS_UNIQUE_DATA/);
+});
+
+test('Media byte ranges support seeking in streamed video and audio', () => {
+  assert.deepEqual(parseByteRange('bytes=10-19', 100), { start: 10, end: 19, length: 10, partial: true });
+  assert.deepEqual(parseByteRange('bytes=90-', 100), { start: 90, end: 99, length: 10, partial: true });
+  assert.deepEqual(parseByteRange('bytes=-10', 100), { start: 90, end: 99, length: 10, partial: true });
+  assert.equal(parseByteRange('bytes=100-101', 100), null);
+  assert.equal(parseByteRange('bytes=8-2', 100), null);
+});
+
+test('Media replica count is bounded and upload names cannot escape their storage path', () => {
+  assert.equal(chooseReplicaCount(2, 0), 0);
+  assert.equal(chooseReplicaCount(2, 1), 1);
+  assert.equal(chooseReplicaCount(2, 4), 2);
+  assert.equal(chooseReplicaCount(3, 5), 3);
+  assert.equal(safeMediaName('../../my video.mp4'), 'my_video.mp4');
+  assert.equal(safeMediaName(''), 'media.bin');
+  assert.ok(safeMediaName('x'.repeat(500)+'.mp4').length <= 120);
+});
+
+test('LEDERG MUSIC now uploads new tracks to the shared media pool and keeps legacy playback', () => {
+  assert.match(app, /uploadMediaToPool/);
+  assert.match(app, /\/api\/media\/files\?category=audio/);
+  assert.match(app, /track\.storage === 'github-pool'/);
+  assert.match(mediaStore, /artist TEXT NOT NULL DEFAULT/);
+  assert.match(mediaStore, /album TEXT NOT NULL DEFAULT/);
 });
