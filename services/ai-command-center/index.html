@@ -169,11 +169,19 @@
             <option value="deprecated">Устаревшие</option>
           </select>
         </label>
+        <label>ГОТОВНОСТЬ К АГЕНТАМ
+          <select id="provider-filter-agent">
+            <option value="all">Все модели</option>
+            <option value="agent">Чат / код / reasoning</option>
+            <option value="verified">Live tool test ✓</option>
+          </select>
+        </label>
       </div>
       <div class="lab-result-line">
         <span id="catalog-result-count">Провайдеры не загружены</span>
         <span id="catalog-verified-at">ИСТОЧНИК: GITHUB FREE INFERENCE</span>
       </div>
+      <div id="discovery-errors" class="discovery-errors" hidden></div>
       <div id="catalog-list" class="catalog-list">
         <p class="empty-state">Войди в LEDERG NET, затем запусти сканирование каталога.</p>
       </div>
@@ -183,6 +191,8 @@
           <div class="panel-subhead"><p class="eyebrow">CREDENTIAL VAULT</p><h3>МОИ ПОДКЛЮЧЁННЫЕ КЛЮЧИ</h3></div>
           <p class="lab-help">Отображается только маска. Значение API-ключа остаётся на сервере в зашифрованном виде.</p>
           <div id="connected-keys-list" class="connected-keys-list"><p class="empty-state">Загружаем состояние ключей…</p></div>
+          <div class="panel-subhead"><p class="eyebrow">ANONYMOUS VERIFIED ROUTES</p><h3>РАБОТАЮТ БЕЗ МОЕГО КЛЮЧА</h3></div>
+          <div id="anonymous-routes-list" class="connected-keys-list"><p class="empty-state">Ожидаем результаты сканирования…</p></div>
         </section>
 
         <section class="lab-subpanel">
