@@ -15,6 +15,7 @@ import {
   normalizeWorkersAiMessages,
   classifyWorkersAiError,
   orderLlmProviderConfigs,
+  rotateLlmProviderConfigs,
   inferTeamAgents,
   redactTeamSecrets
 } from "./factory-policy.mjs";
@@ -52,6 +53,27 @@ const LLM_FALLBACK_PROVIDERS = Object.freeze({
     chatUrl: "https://api.groq.com/openai/v1/chat/completions",
     defaultModel: "openai/gpt-oss-20b",
     maxTokensField: "max_completion_tokens"
+  },
+  synap: {
+    label: "Synap by Linkrra",
+    modelsUrl: "https://synap402.com/v1/models",
+    chatUrl: "https://synap402.com/v1/chat/completions",
+    defaultModel: "qwen3-coder-30b",
+    maxTokensField: "max_tokens"
+  },
+  sambanova: {
+    label: "SambaNova Cloud",
+    modelsUrl: "https://api.sambanova.ai/v1/models",
+    chatUrl: "https://api.sambanova.ai/v1/chat/completions",
+    defaultModel: "",
+    maxTokensField: "max_tokens"
+  },
+  zai: {
+    label: "Z.AI (Zhipu)",
+    modelsUrl: "https://api.z.ai/api/paas/v4/models",
+    chatUrl: "https://api.z.ai/api/paas/v4/chat/completions",
+    defaultModel: "",
+    maxTokensField: "max_tokens"
   },
   openrouter: {
     label: "OpenRouter",
@@ -948,10 +970,13 @@ async function saveLlmProviderConfigs(storage, configs, preferredProvider = "") 
 
 async function callExternalLlmPool(control, configs, messages, tools, preferredProvider = "") {
   const storage = control.ctx.storage;
-  const ordered = orderLlmProviderConfigs(configs, preferredProvider);
+  const cursorKey = "llm:pool:cursor";
+  const cursor = Number(await storage.get(cursorKey) || 0);
+  const ordered = rotateLlmProviderConfigs(configs, cursor, preferredProvider);
   let lastError = null;
   let retryableError = null;
-  for (const config of ordered) {
+  for (let index = 0; index < ordered.length; index += 1) {
+    const config = ordered[index];
     try {
       if (config.anonymous === true) {
         const claim = await control.claimAutoFreeAiProvider(config.provider, config.model);
@@ -971,6 +996,7 @@ async function callExternalLlmPool(control, configs, messages, tools, preferredP
         if (!refreshed.some(item => item.provider === config.provider)) refreshed.unshift(config);
         await saveLlmProviderConfigs(storage, refreshed, config.provider);
       }
+      if (ordered.length > 1) await storage.put(cursorKey, (cursor + index + 1) % ordered.length);
       return result;
     } catch (error) {
       lastError = error;
@@ -1629,7 +1655,7 @@ export class FactoryControl extends DurableObject {
     if (mode === "autonomous_build" && !/^services\/[a-z0-9][a-z0-9._-]{1,48}$/i.test(projectPath)) {
       return fail("PROJECT_FOLDER_REQUIRED", "Для нового сервиса укажи отдельную папку services/название-сервиса.", 422);
     }
-    if (mode === "autonomous_maintenance" && !projectPath) return fail("PROJECT_FOLDER_REQUIRED", "Для длительной доработки укажи папку существующего сервиса.", 422);
+
     const all = await this.ctx.storage.list({ prefix: "task:" });
     const tasks = Array.from(all.values());
     const active = tasks.filter(task => ["queued", "running"].includes(task.status));
@@ -1742,14 +1768,21 @@ export class FactoryControl extends DurableObject {
     const body = await readJson(request);
     const content = String(body.message || body.content || "").trim();
     if (!content || content.length > 3000) return fail("TEAM_MESSAGE_INVALID", "Сообщение должно содержать от 1 до 3000 символов.", 422);
+    const allowedModes = new Set(["build_feature", "autonomous_maintenance", "site_audit", "idea_scan", "custom"]);
+    const requestedMode = String(body.mode || "").trim();
     const buildRequest = /\b(?:implement|implementation|develop|code|coding|build|create|fix|refactor|write)\b|разработ|реализ|напиш|исправ|созда\w*|добав\w*|внедр|сдела\w*|собер\w*|почин\w*|пофикс\w*|обнов\w*|улучш\w*|перепиш\w*|измен\w*|передел\w*|настрой\w*/i.test(content);
-    const mode = buildRequest ? "build_feature" : "custom";
-    const assignedAgents = inferTeamAgents(content);
-    if (mode === "build_feature" && !assignedAgents.includes("developer")) assignedAgents.push("developer");
+    const mode = allowedModes.has(requestedMode) ? requestedMode : (buildRequest ? "build_feature" : "custom");
+    const assignedAgents = mode === "autonomous_maintenance" || mode === "site_audit" || mode === "idea_scan"
+      ? AGENT_WAVES.flat()
+      : inferTeamAgents(content);
+    if (["build_feature", "autonomous_maintenance"].includes(mode) && !assignedAgents.includes("developer")) assignedAgents.push("developer");
+    const durationMinutes = Math.max(5, Math.min(720, Number(body.durationMinutes || 60)));
+    const maxCycles = Math.max(1, Math.min(24, Number(body.maxCycles || 12)));
+    const projectPath = String(body.projectPath || "").trim().slice(0, 160);
     const taskRequest = new Request("https://factory.internal/tasks", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode, prompt: content, assignedAgents })
+      body: JSON.stringify({ mode, prompt: content, assignedAgents, durationMinutes, maxCycles, projectPath })
     });
     const taskResponse = await this.createTask(taskRequest, actor);
     const taskData = await taskResponse.json();
@@ -1760,13 +1793,14 @@ export class FactoryControl extends DurableObject {
     });
     await this.addTeamMessage({
       role: "system", author: "AUTO DISPATCHER", taskId: task.id, kind: "assignment",
-      content: "Задача принята. Автоматически назначены: " + assignedAgents.join(", ") + ". Сначала сканер подготовит снимок репозитория, затем специалисты начнут работу."
+      content: "Задача принята. Автоматически назначены: " + assignedAgents.join(", ") + ". Режим: " + mode + ". " +
+        (isDevelopmentMode(mode) ? "Циклы разработки выполняются через Durable Object; Git-изменения останутся на проверке владельца." : "Сначала сканер подготовит снимок репозитория, затем специалисты начнут работу.")
     });
-    await this.addAudit({ actor, action: "team_chat_task_created", target: task.id, details: { assignedAgents, mode } });
+    await this.addAudit({ actor, action: "team_chat_task_created", target: task.id, details: { assignedAgents, mode, durationMinutes, maxCycles, projectPath: task.projectPath } });
     return json({
       ok: true,
       message: ownerMessage,
-      task: { id: task.id, mode: task.mode, status: task.status, assignedAgents: task.assignedAgents }
+      task: { id: task.id, mode: task.mode, status: task.status, assignedAgents: task.assignedAgents, maxCycles: task.maxCycles, deadlineAt: task.deadlineAt }
     }, 202);
   }
 
@@ -2416,6 +2450,8 @@ export class FactoryControl extends DurableObject {
       catalogVerified: null,
       catalogProviderCount: 0,
       catalogModelCount: 0,
+      catalogProviders: [],
+      catalogModels: [],
       anonymousProviders: [],
       keyedFreeModels: [],
       errors: [],
@@ -2440,6 +2476,45 @@ export class FactoryControl extends DurableObject {
         state.catalogVerified = catalog.verified;
         state.catalogProviderCount = catalog.providerCount;
         state.catalogModelCount = catalog.modelCount;
+        state.catalogProviders = (catalog.providers || []).map(provider => ({
+          name: provider.name,
+          catalogId: provider.catalogId,
+          providerId: provider.providerId,
+          accessMethod: provider.accessMethod,
+          keyRequired: Boolean(provider.keyRequired),
+          freeType: provider.freeType,
+          notes: String(provider.notes || "").slice(0, 280),
+          url: provider.url,
+          docsUrl: provider.docsUrl,
+          baseUrl: provider.baseUrl,
+          cardRequired: Boolean(provider.cardRequired),
+          status: provider.status,
+          verifiedMethod: provider.verifiedMethod,
+          verified: provider.verified
+        })).slice(0, 100);
+        state.catalogModels = (catalog.providers || []).flatMap(provider =>
+          (provider.models || []).map(model => ({
+            provider: provider.name,
+            providerId: provider.providerId,
+            providerCatalogId: provider.catalogId,
+            accessMethod: provider.accessMethod,
+            keyRequired: Boolean(provider.keyRequired),
+            cardRequired: Boolean(provider.cardRequired),
+            providerStatus: provider.status,
+            freeType: provider.freeType,
+            id: model.id,
+            cost: model.cost,
+            modality: model.modality,
+            verified: model.verified,
+            context: model.context,
+            contextTokens: model.contextTokens,
+            rpm: model.rpm,
+            tpm: model.tpm,
+            rpd: model.rpd,
+            tpd: model.tpd,
+            agentCompatible: Boolean(model.agentCompatible)
+          }))
+        ).slice(0, 600);
         break;
       } catch (error) {
         catalogError = redactTeamSecrets(String(error?.message || error)).slice(0, 220);
@@ -2458,9 +2533,9 @@ export class FactoryControl extends DurableObject {
       if (!response.ok) throw new Error("KILO_MODELS_HTTP_" + response.status);
       const raw = await limitedText(response, 2 * 1024 * 1024);
       const modelData = JSON.parse(raw || "{}");
-      const models = selectKiloFreeModels(modelData, { limit: 3 });
-      let verified = false;
-      for (const model of models.slice(0, 2)) {
+      const models = selectKiloFreeModels(modelData, { limit: 24 });
+      for (const model of models.slice(0, 8)) {
+        if (anonymousResults.filter(item => item.provider === "kilo_anonymous").length >= 4) break;
         state.probeCount += 1;
         const probe = await probeFreeChatEndpoint({
           url: kiloAdapter.chatUrl,
@@ -2483,18 +2558,18 @@ export class FactoryControl extends DurableObject {
           nextRetryAt: null,
           lastError: null
         });
-        verified = true;
-        break;
       }
-      if (!verified) state.errors.push({ source: "Kilo AI Gateway", error: models.length ? "NO_TOOL_CAPABLE_FREE_MODEL" : "NO_ZERO_COST_TOOL_MODELS_IN_LIVE_CATALOG" });
+      if (!anonymousResults.some(item => item.provider === "kilo_anonymous")) {
+        state.errors.push({ source: "Kilo AI Gateway", error: models.length ? "NO_TOOL_CAPABLE_FREE_MODEL" : "NO_ZERO_COST_TOOL_MODELS_IN_LIVE_CATALOG" });
+      }
     } catch (error) {
       state.errors.push({ source: "Kilo AI Gateway", error: redactTeamSecrets(String(error?.message || error)).slice(0, 220) });
     }
 
     const ovhAdapter = LLM_FALLBACK_PROVIDERS.ovh_anonymous;
     const ovhCandidates = ["Qwen3.5-397B-A17B", "gpt-oss-120b"];
-    let ovhVerified = false;
     for (const model of ovhCandidates) {
+      if (anonymousResults.filter(item => item.provider === "ovh_anonymous").length >= 2) break;
       try {
         state.probeCount += 1;
         const probe = await probeFreeChatEndpoint({
@@ -2517,20 +2592,20 @@ export class FactoryControl extends DurableObject {
           nextRetryAt: null,
           lastError: null
         });
-        ovhVerified = true;
-        break;
       } catch (error) {
         state.errors.push({ source: "OVHcloud · " + model, error: redactTeamSecrets(String(error?.message || error)).slice(0, 220) });
       }
     }
-    if (!ovhVerified) state.errors.push({ source: "OVHcloud AI Endpoints", error: "NO_ANONYMOUS_TOOL_CAPABLE_MODEL_VERIFIED" });
+    if (!anonymousResults.some(item => item.provider === "ovh_anonymous")) {
+      state.errors.push({ source: "OVHcloud AI Endpoints", error: "NO_ANONYMOUS_TOOL_CAPABLE_MODEL_VERIFIED" });
+    }
 
     const keyedResults = [];
     if (catalog) {
       const configured = await getStoredLlmProviderConfigs(this.ctx.storage);
-      const proposed = selectFreeModelsForConfiguredProviders(catalog, configured);
+      const proposed = selectFreeModelsForConfiguredProviders(catalog, configured, { perProvider: 4, limit: 16 });
       const probe = buildFreeAiToolProbe("catalog-free-model");
-      for (const candidate of proposed.slice(0, 6)) {
+      for (const candidate of proposed) {
         const config = configured.find(item => item.provider === candidate.provider);
         if (!config || !config.encrypted) continue;
         try {
@@ -2569,8 +2644,15 @@ export class FactoryControl extends DurableObject {
 
     state.anonymousProviders = anonymousResults.length ? anonymousResults : (previousState.anonymousProviders || []);
     state.keyedFreeModels = keyedResults.length ? keyedResults : (previousState.keyedFreeModels || []);
+    if (!catalog) {
+      state.catalogProviders = previousState.catalogProviders || [];
+      state.catalogModels = previousState.catalogModels || [];
+      state.catalogVerified = previousState.catalogVerified || null;
+      state.catalogProviderCount = Number(previousState.catalogProviderCount || 0);
+      state.catalogModelCount = Number(previousState.catalogModelCount || 0);
+    }
     state.completedAt = now();
-    state.status = anonymousResults.length || keyedResults.length ? "verified" : "no_verified_provider";
+    state.status = anonymousResults.length || keyedResults.length ? "verified" : catalog ? "catalog_loaded_no_verified_models" : "no_verified_provider";
     state.previousVerifiedAt = previousState.catalogVerified || null;
     await this.ctx.storage.put("free-ai:discovery", state);
     await this.addAudit({
@@ -2732,6 +2814,23 @@ export class FactoryControl extends DurableObject {
         catalogVerified: freeAiDiscovery?.catalogVerified || null,
         catalogProviderCount: Number(freeAiDiscovery?.catalogProviderCount || 0),
         catalogModelCount: Number(freeAiDiscovery?.catalogModelCount || 0),
+        catalogProviders: (freeAiDiscovery?.catalogProviders || []).slice(0, 100).map(item => ({
+          name: item.name, catalogId: item.catalogId, providerId: item.providerId,
+          accessMethod: item.accessMethod, keyRequired: Boolean(item.keyRequired),
+          freeType: item.freeType, notes: String(item.notes || "").slice(0, 280),
+          url: item.url, docsUrl: item.docsUrl, baseUrl: item.baseUrl,
+          cardRequired: Boolean(item.cardRequired), status: item.status,
+          verifiedMethod: item.verifiedMethod, verified: item.verified
+        })),
+        catalogModels: (freeAiDiscovery?.catalogModels || []).slice(0, 600).map(item => ({
+          provider: item.provider, providerId: item.providerId, providerCatalogId: item.providerCatalogId,
+          accessMethod: item.accessMethod, keyRequired: Boolean(item.keyRequired),
+          cardRequired: Boolean(item.cardRequired), providerStatus: item.providerStatus,
+          freeType: item.freeType, id: item.id, cost: item.cost, modality: item.modality,
+          verified: item.verified, context: item.context, contextTokens: item.contextTokens,
+          rpm: item.rpm, tpm: item.tpm, rpd: item.rpd, tpd: item.tpd,
+          agentCompatible: Boolean(item.agentCompatible)
+        })),
         probeCount: Number(freeAiDiscovery?.probeCount || 0),
         anonymousProviders: (freeAiDiscovery?.anonymousProviders || []).map(item => ({
           provider: item.provider,
