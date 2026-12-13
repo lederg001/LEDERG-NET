@@ -975,7 +975,7 @@
   $('factory-llm-provider').addEventListener('change',()=>{
     const field=$('factory-llm-model');
     if($('factory-llm-provider').value==='groq' && (!field.value || field.value==='openrouter/free')) field.value='openai/gpt-oss-20b';
-    if($('factory-llm-provider').value==='openrouter' && (!field.value || field.value==='openai/gpt-oss-20b')) field.value='openrouter/free';
+    if($('factory-llm-provider').value==='openrouter' && (!field.value || field.value==='openai/gpt-oss-20b')) { field.value=''; field.placeholder='точный model ID с параметром tools'; }
   });
   function renderFactoryCloudflareActions(actions) {
     const pending=actions.filter(item=>item.status==='pending').length;
