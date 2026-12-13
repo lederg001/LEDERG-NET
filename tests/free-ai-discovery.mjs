@@ -115,7 +115,7 @@ test("anonymous API probe sends no Authorization header and accepts only tool-ca
     fetcher: async (url, init) => {
       request = { url, init };
       return new Response(JSON.stringify({
-        choices: [{ message: { tool_calls: [{ function: { name: "test_probe", arguments: "{\\"ok\\":true}" } }] } }]
+        choices: [{ message: { tool_calls: [{ function: { name: "test_probe", arguments: '{"ok":true}' } }] } }]
       }), { status: 200, headers: { "Content-Type": "application/json" } });
     }
   });
