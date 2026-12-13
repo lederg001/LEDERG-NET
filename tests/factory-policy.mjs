@@ -14,8 +14,24 @@ import {
   isRetryableFetchError,
   isPathWithinProject,
   normalizeWorkersAiContent,
-  normalizeWorkersAiMessages
+  normalizeWorkersAiMessages,
+  classifyWorkersAiError
 } from '../workers/factory-policy.mjs';
+
+
+test('Workers AI daily neuron exhaustion is classified as a quota lock, not a model-schema failure', () => {
+  assert.equal(classifyWorkersAiError(new Error('4006: you have used up your daily free allocation of 10,000 neurons, please upgrade to Cloudflare\'s Workers Paid plan if you would like to continue usage.')), 'quota_exhausted');
+  assert.equal(classifyWorkersAiError({ code: 3036, message: 'Daily free allocation exhausted' }), 'quota_exhausted');
+});
+
+test('Workers AI capacity pressure is distinct from daily quota exhaustion', () => {
+  assert.equal(classifyWorkersAiError(new Error('3040: Capacity temporarily exceeded')), 'capacity');
+  assert.equal(classifyWorkersAiError({ status: 429, message: 'Too many requests' }), 'capacity');
+});
+
+test('Workers AI malformed requests are not mislabeled as quota exhaustion', () => {
+  assert.equal(classifyWorkersAiError(new Error('400: Invalid request schema')), 'fatal');
+});
 
 test('Workers AI content parts are normalized into plain strings', () => {
   assert.equal(normalizeWorkersAiContent('plain text'), 'plain text');
