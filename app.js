@@ -943,40 +943,89 @@
     $('factory-cloudflare-connect').disabled=!owner;
     $('factory-cloudflare-disconnect').disabled=!factoryCloudflareConnected||!owner;
   }
+  let factoryLLMState = { fallbacks: [] };
+  const factoryLLMProviderLabels = {
+    openai:'OpenAI',groq:'Groq',openrouter:'OpenRouter',
+    deepseek:'DeepSeek',mistral:'Mistral',gemini:'Google Gemini'
+  };
+  const factoryLLMModelPresets = {
+    openai:'gpt-6.2-astra',
+    groq:'openai/gpt-oss-20b',
+    openrouter:'',
+    deepseek:'deepseek-flash',
+    mistral:'mistral-small-latest',
+    gemini:'gemini-4-hydrogen'
+  };
   function renderFactoryLLM(llm) {
-    const fallback=llm.fallback||{};
-    const quota=llm.workersAiQuota||{};
+    factoryLLMState=llm||{fallbacks:[]};
+    const fallback=factoryLLMState.fallback||{};
+    const fallbacks=Array.isArray(factoryLLMState.fallbacks)?factoryLLMState.fallbacks:(fallback.connected?[fallback]:[]);
+    const active=fallbacks.find(item=>item.connected)||fallback;
+    const connected=fallbacks.filter(item=>item.connected);
+    const disabled=fallbacks.filter(item=>!item.connected);
     const owner=String(authUser.role||'').toLowerCase()==='owner';
-    const connected=!!fallback.connected;
-    $('factory-llm-state').textContent=connected?String(fallback.providerLabel||fallback.provider||'AI').toUpperCase()+' CONNECTED':'NOT CONNECTED';
-    $('factory-llm-state').classList.toggle('owner',connected);
-    $('factory-llm-description').textContent=connected
-      ? 'Резервный маршрут активен: '+String(fallback.providerLabel||fallback.provider)+' / '+String(fallback.model||'')+'. Workers AI остаётся основным, резерв используется при исчерпании квоты или недоступности основной модели.'
-      : 'Workers AI остаётся основным провайдером. Без резервного API задача не потеряется при лимите 4006, но будет ожидать повторной проверки.';
-    if(connected){
-      $('factory-llm-provider').value=fallback.provider;
-      $('factory-llm-model').value=fallback.model||'';
-      $('factory-llm-token').placeholder='Подключён · '+(fallback.keyHint||'ключ зашифрован')+' · вставь новый ключ для замены';
-    }else{
-      $('factory-llm-token').placeholder='Вставь API key Groq или OpenRouter';
+    $('factory-llm-state').textContent=connected.length
+      ? String(active.providerLabel||active.provider||'AI').toUpperCase()+' ACTIVE · '+connected.length+' SOURCES'
+      : (disabled.length?'ALL SOURCES OFFLINE':'NOT CONNECTED');
+    $('factory-llm-state').classList.toggle('owner',connected.length>0);
+    $('factory-llm-description').textContent=connected.length
+      ? 'Пул активен: '+connected.map(item=>String(item.providerLabel||item.provider)).join(' → ')+'. Workers AI остаётся основным; внешние источники включаются при квоте или временной ошибке.'
+      : 'Workers AI остаётся основным. Подключи один или несколько независимых API — AI Factory проверит каждый реальным вызовом инструмента и переключится между рабочими источниками.';
+    if(active.provider && connected.length){
+      $('factory-llm-provider').value=active.provider;
+      $('factory-llm-model').value=active.model||'';
     }
-    $('factory-llm-connect').textContent=connected?'ЗАМЕНИТЬ РЕЗЕРВНЫЙ API KEY':'＋ ПРОВЕРИТЬ И ПОДКЛЮЧИТЬ';
+    const selectedProvider=$('factory-llm-provider').value;
+    const selected=fallbacks.find(item=>item.provider===selectedProvider);
+    $('factory-llm-token').placeholder=selected
+      ? (selected.connected?'Подключён · '+(selected.keyHint||'ключ зашифрован')+' · вставь новый ключ для замены':'Источник отключён · вставь новый ключ для повторной проверки')
+      : 'Вставь личный API key выбранного провайдера';
+    $('factory-llm-connect').textContent=selected&&selected.connected
+      ? 'ПЕРЕПРОВЕРИТЬ / ЗАМЕНИТЬ КЛЮЧ'
+      : '＋ ПРОВЕРИТЬ И ДОБАВИТЬ В ПУЛ';
     $('factory-llm-connect').disabled=!owner;
-    $('factory-llm-disconnect').disabled=!connected||!owner;
-    if(quota.blocked){
+    $('factory-llm-disconnect').disabled=!selected||!owner;
+    if(quotaBlockedStatus(factoryLLMState)){
+      const quota=factoryLLMState.workersAiQuota||{};
       const retryAt=quota.retryAt?new Date(quota.retryAt).toLocaleString('ru-RU'):'позже';
-      $('factory-llm-status').textContent='Workers AI временно заблокирован дневной квотой. Следующая проверка: '+retryAt+'. Ошибка не будет повторяться на каждом шаге.';
-    }else if(connected){
-      $('factory-llm-status').textContent='Резерв готов · ключ зашифрован · '+String(fallback.providerLabel||fallback.provider)+' / '+String(fallback.model||'');
+      $('factory-llm-status').textContent='Workers AI временно заблокирован дневной квотой. Следующая проверка: '+retryAt+'. При наличии активного резервного API задача продолжится на нём.';
+    }else if(connected.length){
+      $('factory-llm-status').textContent='Рабочих внешних источников: '+connected.length+' · активный: '+String(active.providerLabel||active.provider)+' / '+String(active.model||'')+'. Ключи зашифрованы.';
     }else{
-      $('factory-llm-status').textContent='Резерв не подключён. При ошибке квоты задача будет сохранена и автоматически перепроверена позже.';
+      $('factory-llm-status').textContent=disabled.length
+        ? 'Сохранённые источники сейчас отключены. Обнови ключ выбранного провайдера, чтобы вернуть его в пул.'
+        : 'Внешний пул пуст. Задачи сохраняются при ошибке Workers AI и ждут подключения резервного источника.';
     }
+    $('factory-llm-connections').innerHTML=fallbacks.length
+      ? fallbacks.map((item,index)=>{
+          const label=escapeHtml(String(item.providerLabel||item.provider||'AI'));
+          const model=escapeHtml(String(item.model||''));
+          const state=item.connected?(index===0?'ACTIVE · ПЕРВЫЙ РЕЗЕРВ':'READY · РЕЗЕРВ'):'DISABLED · НУЖЕН НОВЫЙ КЛЮЧ';
+          const hint=item.keyHint?' · '+escapeHtml(String(item.keyHint)):'';
+          const reason=item.disabledReason?'<small>'+escapeHtml(String(item.disabledReason))+'</small>':'';
+          return '<div class="factory-llm-connection"><b>'+label+'</b><span>'+model+'</span><small>'+state+hint+'</small>'+reason+'</div>';
+        }).join('')
+      : 'Пока нет подключённых внешних AI-источников.';
+  }
+  function quotaBlockedStatus(llm) {
+    return !!llm?.workersAiQuota?.blocked;
   }
   $('factory-llm-provider').addEventListener('change',()=>{
+    const provider=$('factory-llm-provider').value;
+    const config=(factoryLLMState.fallbacks||[]).find(item=>item.provider===provider);
     const field=$('factory-llm-model');
-    if($('factory-llm-provider').value==='groq' && (!field.value || field.value==='openrouter/free')) field.value='openai/gpt-oss-20b';
-    if($('factory-llm-provider').value==='openrouter' && (!field.value || field.value==='openai/gpt-oss-20b')) { field.value=''; field.placeholder='точный model ID с параметром tools'; }
+    field.value=config?.model||factoryLLMModelPresets[provider]||'';
+    field.placeholder=provider==='openrouter'
+      ? 'Точный model ID из OpenRouter с поддержкой tools'
+      : (factoryLLMModelPresets[provider]||'Точный model ID из каталога');
+    $('factory-llm-token').placeholder=config
+      ? (config.connected?'Подключён · '+(config.keyHint||'ключ зашифрован')+' · вставь новый ключ для замены':'Источник отключён · вставь новый ключ для повторной проверки')
+      : 'Вставь личный API key выбранного провайдера';
+    const owner=String(authUser.role||'').toLowerCase()==='owner';
+    $('factory-llm-connect').textContent=config&&config.connected?'ПЕРЕПРОВЕРИТЬ / ЗАМЕНИТЬ КЛЮЧ':'＋ ПРОВЕРИТЬ И ДОБАВИТЬ В ПУЛ';
+    $('factory-llm-disconnect').disabled=!config||!owner;
   });
+  
   function renderFactoryCloudflareActions(actions) {
     const pending=actions.filter(item=>item.status==='pending').length;
     $('factory-cloudflare-action-count').textContent=String(pending)+' ОЖИДАЕТ';
@@ -1063,29 +1112,31 @@
     const provider=$('factory-llm-provider').value;
     const model=$('factory-llm-model').value.trim();
     const token=$('factory-llm-token').value.trim();
-    if(!token){adminSetStatus('factory-llm-status','Вставь API key. Текущий резерв останется подключённым.','error');return;}
-    if(!model){adminSetStatus('factory-llm-status','Укажи model ID с поддержкой tools/function calling.','error');return;}
-    const providerLabel=provider==='groq'?'Groq':'OpenRouter';
-    if(!window.confirm('Проверить и подключить '+providerLabel+' как резерв? При переключении этому провайдеру будут передаваться запросы и контекст исходников LEDERG NET. Ключ будет храниться зашифрованным.'))return;
+    if(!token){adminSetStatus('factory-llm-status','Вставь API key выбранного провайдера. Остальные подключения останутся активными.','error');return;}
+    if(!model){adminSetStatus('factory-llm-status','Укажи точный model ID с поддержкой function calling.','error');return;}
+    const providerLabel=factoryLLMProviderLabels[provider]||provider;
+    if(!window.confirm('Проверить '+providerLabel+' реальным запросом function calling и добавить источник в AI-пул? При failover провайдеру будут передаваться запросы и нужный контекст репозитория LEDERG NET. Ключ сохранится зашифрованным.'))return;
     const button=$('factory-llm-connect');button.disabled=true;
-    adminSetStatus('factory-llm-status','Проверяем API key и наличие модели в каталоге '+providerLabel+'…');
+    adminSetStatus('factory-llm-status','Проверяем API key, модель и реальный вызов инструмента у '+providerLabel+'…');
     try{
       const data=await factoryApi('llm/connect',{method:'POST',body:JSON.stringify({provider,model,token})});
       $('factory-llm-token').value='';
       renderFactoryLLM(data.llm||{});
-      adminSetStatus('factory-llm-status',data.message||'Резервный AI-провайдер подключён.','ok');
+      adminSetStatus('factory-llm-status',data.message||'Источник проверен и добавлен в пул.','ok');
       await loadFactoryTasksOnly();
-    }catch(error){adminSetStatus('factory-llm-status',error.message||'Не удалось подключить резервный AI-провайдер.','error');}
+    }catch(error){adminSetStatus('factory-llm-status',error.message||'Не удалось подключить AI-провайдера.','error');}
     finally{button.disabled=false;}
   });
   $('factory-llm-disconnect').addEventListener('click',async()=>{
-    if(!window.confirm('Отключить резервный AI API? Workers AI останется основным. Задачи, ожидающие подключения, сохранятся.'))return;
+    const provider=$('factory-llm-provider').value;
+    const providerLabel=factoryLLMProviderLabels[provider]||provider;
+    if(!window.confirm('Отключить '+providerLabel+' из внешнего пула? Остальные источники продолжат работать, Workers AI останется основным.'))return;
     const button=$('factory-llm-disconnect');button.disabled=true;
     try{
-      const data=await factoryApi('llm/disconnect',{method:'POST',body:'{}'});
+      const data=await factoryApi('llm/disconnect',{method:'POST',body:JSON.stringify({provider})});
       renderFactoryLLM(data.llm||{});
-      adminSetStatus('factory-llm-status','Резервный AI-провайдер отключён.','ok');
-    }catch(error){adminSetStatus('factory-llm-status',error.message||'Не удалось отключить резерв.','error');}
+      adminSetStatus('factory-llm-status',data.message||'Источник отключён.','ok');
+    }catch(error){adminSetStatus('factory-llm-status',error.message||'Не удалось отключить источник.','error');}
     finally{button.disabled=false;}
   });
   $('factory-cloudflare-connect').addEventListener('click',async()=>{
