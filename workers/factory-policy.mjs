@@ -96,6 +96,32 @@ export function normalizeWorkersAiMessages(messages) {
   return normalized;
 }
 
+export function classifyWorkersAiError(error) {
+  const code = Number(error?.code ?? error?.error?.code ?? error?.data?.error?.code);
+  const status = Number(error?.status ?? error?.statusCode ?? error?.response?.status);
+  const message = [
+    error?.message,
+    error?.error?.message,
+    error?.data?.error?.message,
+    typeof error === 'string' ? error : ''
+  ].filter(Boolean).join(' ').slice(0, 2000);
+
+  if ([4006, 3036].includes(code) ||
+      /\\b(?:4006|3036)\\b/.test(message) ||
+      /(?:used up|exhausted).*daily free allocation|daily free allocation.*10,?000.*neurons/i.test(message)) {
+    return 'quota_exhausted';
+  }
+  if (code === 3040 || /\\b3040\\b|capacity temporarily exceeded|model capacity temporarily/i.test(message) ||
+      (status === 429 && !/daily free allocation|10,?000.*neurons/i.test(message))) {
+    return 'capacity';
+  }
+  if ([408, 425, 500, 502, 503, 504].includes(status) ||
+      /timeout|timed out|network error|fetch failed|temporarily unavailable/i.test(message)) {
+    return 'transient';
+  }
+  return 'fatal';
+}
+
 export function isAllowedPublicUrl(value) {
   let url;
   try { url = new URL(String(value)); } catch { return false; }
