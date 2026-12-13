@@ -385,6 +385,9 @@ test('AI Factory validates and rotates across independent external AI API provid
   assert.match(factoryWorker, /function toOpenAiResponsesInput/);
   assert.match(factoryWorker, /type: "function_call_output"/);
   assert.match(factoryWorker, /openai_reasoning_items/);
+  assert.match(factoryWorker, /callExternalLlmPool\(control, fallbackConfigs, messages, tools/);
+  assert.match(factoryWorker, /data\?\.status && data\.status !== "completed"/);
+  assert.match(factoryWorker, /max_output_tokens: 512/);
   assert.match(factoryWorker, /tool_choice: "required"/);
   assert.match(factoryWorker, /store: false/);
   assert.match(factoryWorker, /LLM_MODEL_TOOLS_UNSUPPORTED/);
