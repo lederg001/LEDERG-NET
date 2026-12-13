@@ -1342,7 +1342,11 @@ export default {
       try { return await panzerRoute(request, env, url); }
       catch (_) { return fail("PANZER_UPSTREAM", "Сервис сетевой диагностики временно недоступен.", 503, PORTAL_ORIGIN); }
     }
-    if (url.pathname === "/api/media" || url.pathname.startsWith("/api/media/")) {\n      try { return await mediaRoute(request, env, url); }\n      catch (error) { return fail("MEDIA_UPSTREAM", "Медиахранилище временно недоступно.", 503, PORTAL_ORIGIN); }\n    }\n    if (url.pathname.startsWith("/api/music/")) {
+    if (url.pathname === "/api/media" || url.pathname.startsWith("/api/media/")) {
+      try { return await mediaRoute(request, env, url); }
+      catch (error) { return fail("MEDIA_UPSTREAM", "Медиахранилище временно недоступно.", 503, PORTAL_ORIGIN); }
+    }
+    if (url.pathname.startsWith("/api/music/")) {
       if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "Music API доступен только из LEDERG NET.", 403, origin);
       return await musicRoute(request, env, url);
     }
