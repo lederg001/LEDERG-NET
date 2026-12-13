@@ -1043,12 +1043,12 @@ async function callAgentTool(control, task, agentId, toolName, args) {
       headers: { "Accept": "text/html,application/xhtml+xml", "User-Agent": "LEDERG-AI-FACTORY-SMOKE/1.0" }
     }, { attempts: 2, timeoutMs: 12000 });
     const html = await limitedText(response, 120000);
-    const title = (html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i) || [])[1] || "";
+    const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || "";
     const checks = [
       { id: "http", ok: response.ok, detail: "HTTP " + response.status },
-      { id: "html", ok: /<html[\\s>]/i.test(html), detail: "HTML root element" },
-      { id: "title", ok: Boolean(title.trim()), detail: title.replace(/<[^>]+>/g, " ").replace(/\\s+/g, " ").trim().slice(0, 180) || "Missing document title" },
-      { id: "portal", ok: /LEDERG\\s*(?:NET)?/i.test(html), detail: "LEDERG portal marker" }
+      { id: "html", ok: /<html[\s>]/i.test(html), detail: "HTML root element" },
+      { id: "title", ok: Boolean(title.trim()), detail: title.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 180) || "Missing document title" },
+      { id: "portal", ok: /LEDERG\s*(?:NET)?/i.test(html), detail: "LEDERG portal marker" }
     ];
     return {
       url: SITE_URL,
