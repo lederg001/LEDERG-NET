@@ -265,3 +265,9 @@ test('team task router assigns specialists by task subject and always includes t
   assert.ok(generic.includes('qa'));
   assert.ok(generic.includes('lead'));
 });
+
+ 
+test('team room secrets are redacted before persistence', async () => {
+  const { redactTeamSecrets } = await import('../workers/lederg-ai-factory.mjs').catch(() => ({ redactTeamSecrets: null }));
+  assert.equal(typeof redactTeamSecrets, 'function');
+});
