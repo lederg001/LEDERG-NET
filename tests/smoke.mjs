@@ -15,6 +15,7 @@ const worker = await readFile(new URL('../workers/lederg-core.js', import.meta.u
 const factoryWorker = await readFile(new URL('../workers/lederg-ai-factory.mjs', import.meta.url), 'utf8');
 const factoryPolicy = await readFile(new URL('../workers/factory-policy.mjs', import.meta.url), 'utf8');
 const freeAiDiscovery = await readFile(new URL('../workers/free-ai-discovery.mjs', import.meta.url), 'utf8');
+const githubAppAuth = await readFile(new URL('../workers/github-app-auth.mjs', import.meta.url), 'utf8');
 const manifest = JSON.parse(await readFile(new URL('../manifest.webmanifest', import.meta.url), 'utf8'));
 const cname = (await readFile(new URL('../CNAME', import.meta.url), 'utf8')).trim();
 const agentsGuide = await readFile(new URL('../AGENTS.md', import.meta.url), 'utf8');
@@ -1174,4 +1175,39 @@ test("FREE AI LAB exposes all supported catalogue modalities and never renders r
   const llmStatusSource = factoryWorker.slice(statusStart, statusEnd);
   assert.ok(statusStart >= 0 && statusEnd > statusStart);
   assert.doesNotMatch(llmStatusSource, /\btoken\s*:/);
+});
+
+
+test('GitHub App authentication is repository-scoped and rotates one-hour installation tokens', () => {
+  assert.match(teamRoomHtml, /id="factory-git-app-id"/);
+  assert.match(teamRoomHtml, /id="factory-git-installation-id"/);
+  assert.match(teamRoomHtml, /id="factory-git-app-private-key"/);
+  assert.match(teamRoomHtml, /id="factory-git-app-connect"/);
+  assert.match(app, /factoryApi\('git\/app\/connect'/);
+  assert.match(app, /factory-git-app-private-key'\)\.value=''/);
+  assert.match(factoryWorker, /async connectGitApp\(/);
+  assert.match(factoryWorker, /requestGitHubInstallationToken\(/);
+  assert.match(factoryWorker, /git:app:config/);
+  assert.match(factoryWorker, /git:app:token/);
+  assert.match(factoryWorker, /Date\.parse\(cached\.expiresAt \|\| ""\) > Date\.now\(\) \+ 60 \* 1000/);
+  assert.match(factoryWorker, /encryptValue\(this\.env\.FACTORY_VAULT_KEY, credentials\.privateKeyPem\)/);
+  assert.match(factoryWorker, /encryptValue\(this\.env\.FACTORY_VAULT_KEY, issued\.token\)/);
+  assert.match(factoryWorker, /await this\.ctx\.storage\.delete\("git:config"\)/);
+  assert.match(githubAppAuth, /exp: Math\.floor\(nowSeconds\) \+ 540/);
+  assert.match(githubAppAuth, /repositories: \[repository\]/);
+  assert.match(githubAppAuth, /contents: "write"/);
+  assert.match(githubAppAuth, /pull_requests: "write"/);
+  assert.match(githubAppAuth, /GITHUB_APP_PERMISSION_SCOPE_INVALID/);
+});
+
+test('GitHub App private credentials are never included in the public Git status response', () => {
+  const statusStart = factoryWorker.indexOf("async gitStatus()");
+  const statusEnd = factoryWorker.indexOf("async connectGitApp", statusStart);
+  const statusSource = factoryWorker.slice(statusStart, statusEnd);
+  assert.ok(statusStart >= 0 && statusEnd > statusStart);
+  assert.match(statusSource, /authMethod: "github_app"/);
+  assert.match(statusSource, /tokenExpiresAt/);
+  assert.doesNotMatch(statusSource, /privateKeyPem|encryptedPrivateKey|encrypted:/);
+  assert.match(factoryWorker, /role !== "owner".*Подключить GitHub App/s);
+  assert.match(factoryWorker, /await this\.ctx\.storage\.delete\("git:app:token"\)/);
 });
