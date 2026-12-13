@@ -607,3 +607,8 @@ body.panzer-mode .panzer-pagespeed-scores>div{background:linear-gradient(145deg,
 .factory-llm-connection b{color:#f7f3f6;font-size:12px;letter-spacing:.06em}
 .factory-llm-connection span{overflow-wrap:anywhere;color:#f0a3b6;font-size:11px}
 .factory-llm-connection small{color:#93848d;font-size:10px;line-height:1.45}
+
+/* LEDERGTUBE embedded service frame */
+.tube-view{min-height:calc(100vh - 170px);overflow:visible}
+.tube-frame{display:block;width:100%;height:calc(100vh - 175px);min-height:880px;border:0;border-radius:19px;background:#09090d;box-shadow:0 20px 60px #0008}
+@media(max-width:760px){.tube-view{min-height:1000px}.tube-frame{height:1000px;min-height:1000px;border-radius:13px}}
