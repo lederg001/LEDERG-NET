@@ -2,7 +2,7 @@
   'use strict';
   const CORE = 'https://lederg-core.lederg.workers.dev';
   const $ = (id) => document.getElementById(id);
-  let mailLoaded = false, mailBridgeNonce = '', tracks = [], chosenFile = null, chosenMetadata = {}, chosenCoverUrl = '', musicShuffle = false, musicRepeat = false, authUser = null, pendingModule = null, authMode = 'login';
+  let mailLoaded = false, tubeLoaded = false, mailBridgeNonce = '', tracks = [], chosenFile = null, chosenMetadata = {}, chosenCoverUrl = '', musicShuffle = false, musicRepeat = false, authUser = null, pendingModule = null, authMode = 'login';
   let musicCurrentIndex = -1;
   let adminNav = null, adminConversation = [], adminLoaded = false;
   const languages = {
@@ -18,13 +18,16 @@
 
   async function api(path, options={}) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20000);
+    const requestOptions = Object.assign({}, options);
+    const timeoutMs = Number(requestOptions.timeoutMs) > 0 ? Math.min(Number(requestOptions.timeoutMs), 180000) : 20000;
+    delete requestOptions.timeoutMs;
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     let response;
     try {
       response = await fetch(CORE + path, {
         cache: 'no-store',
         credentials: 'include',
-        ...options,
+        ...requestOptions,
         signal: controller.signal
       });
     } catch (error) {
@@ -177,8 +180,14 @@
     }
   });
 
+  function loadTube() {
+    if (tubeLoaded) return;
+    $('tube-frame').src = './services/ledergtube/';
+    tubeLoaded = true;
+  }
+
   function selectView(name) {
-    if ((name === 'mail' || name === 'music' || name === 'panzer') && !authUser) {
+    if ((name === 'mail' || name === 'music' || name === 'panzer' || name === 'tube') && !authUser) {
       pendingModule = name;
       openAuth('login');
       return;
@@ -197,6 +206,7 @@
     setNeiroMode(name === 'panzer' ? 'panzer' : 'neiro');
     if (name === 'mail') loadMail();
     if (name === 'music') loadMusic();
+    if (name === 'tube') loadTube();
     if (name === 'admin') loadAdminWorkspace();
     if (name === 'search') $('search-input').focus({preventScroll:true});
   }
@@ -424,7 +434,7 @@
     musicCurrentIndex = index;
     audio.pause();
     audio.dataset.trackId = String(track.id);
-    audio.src = CORE+'/api/music/play/'+encodeURIComponent(track.id);
+    audio.src = track.storage === 'github-pool' ? CORE+'/api/media/files/'+encodeURIComponent(track.id)+'/stream' : CORE+'/api/music/play/'+encodeURIComponent(track.id);
     $('now-playing-title').textContent = track.name || track.title || 'Unknown track';
     $('music-now-artist').textContent = track.artist || 'Исполнитель не указан';
     $('music-now-album').textContent = track.album || '';
@@ -463,23 +473,36 @@
     $('track-list').innerHTML = filtered.map(({track,index}) => {
       const id = encodeURIComponent(String(track.id));
       const cover = track.coverUrl ? CORE+track.coverUrl : './music-cover.svg';
-      const removeButton = isAdmin ? '<button type="button" data-delete="'+escapeHtml(id)+'" aria-label="Удалить трек">×</button>' : '';
+      const canDelete = isAdmin || (track.storage === 'github-pool' && track.uploadedBy && authUser && track.uploadedBy === authUser.login);\n      const removeButton = canDelete ? '<button type="button" data-delete="'+escapeHtml(id)+'" aria-label="Удалить трек">×</button>' : '';
       const active = String(track.id) === String($('audio-player').dataset.trackId) ? ' playing' : '';
       return '<article class="track-row'+active+'" data-track-id="'+escapeHtml(String(track.id))+'"><span class="track-number">'+String(index+1).padStart(2,'0')+'</span><img class="track-art" crossorigin="use-credentials" src="'+escapeHtml(cover)+'" alt="" loading="lazy"><span class="track-info"><b>'+escapeHtml(track.name||track.title||'Unknown track')+'</b><small>'+escapeHtml(track.artist||'Unknown artist')+(track.album?' · '+escapeHtml(track.album):'')+'</small></span><span class="track-controls"><button type="button" data-play="'+escapeHtml(id)+'" aria-label="Воспроизвести">▶</button>'+removeButton+'</span></article>';
     }).join('');
   }
   async function loadMusic() {
     showMusic(t('musicLoading'));
-    try {
-      const data = await api('/api/music/tracks', {headers:{Accept:'application/json'}});
-      tracks = Array.isArray(data.tracks) ? data.tracks : [];
-      showMusic('');
-      renderTracks();
-    } catch (error) {
-      tracks = [];
-      renderTracks();
-      const detail = String(error.message||'');
-      showMusic((detail.includes('GITHUB_TOKEN') || detail.includes('GITHUB_REPO')) ? t('musicNotReady') : t('musicError')+' '+detail, true);
+    const [legacyResult, poolResult] = await Promise.allSettled([
+      api('/api/music/tracks', {headers:{Accept:'application/json'}}),
+      api('/api/media/files?category=audio&limit=100', {headers:{Accept:'application/json'}})
+    ]);
+    const legacy = legacyResult.status === 'fulfilled' && Array.isArray(legacyResult.value.tracks)
+      ? legacyResult.value.tracks.map(track => Object.assign({}, track, {storage:'legacy'})) : [];
+    const pooled = poolResult.status === 'fulfilled' && Array.isArray(poolResult.value.files)
+      ? poolResult.value.files.map(file => ({
+          id:file.id, name:file.title || file.fileName, title:file.title || file.fileName,
+          artist:file.artist || '', album:file.album || '', size:file.sizeBytes || 0,
+          storage:'github-pool', uploadedBy:file.uploadedBy || '', replicaCount:file.replicaCount || 1
+        })) : [];
+    tracks = pooled.concat(legacy);
+    tracks.sort((a,b) => String(a.name || a.title || '').localeCompare(String(b.name || b.title || '')));
+    renderTracks();
+    if (legacyResult.status === 'rejected' && poolResult.status === 'rejected') {
+      showMusic(t('musicError')+' '+String(legacyResult.reason?.message || poolResult.reason?.message || ''),true);
+    } else if (poolResult.status === 'rejected') {
+      showMusic('Пул GitHub временно недоступен. Отображается прежняя библиотека.',true);
+    } else if (legacyResult.status === 'rejected') {
+      showMusic('Старая библиотека временно недоступна. Новые треки из пула загружены.',true);
+    } else {
+      showMusic(tracks.length ? '' : t('libraryEmpty'));
     }
   }
   $('music-file').addEventListener('change', async event => {
@@ -505,18 +528,39 @@
     }
     showMusic(chosenMetadata.title ? 'Метаданные подготовлены к загрузке.' : '');
   });
+  async function uploadMediaToPool(file, category, metadata, onProgress) {
+    const started = await api('/api/media/uploads', {
+      method:'POST', headers:{'Content-Type':'application/json','Accept':'application/json'},
+      body:JSON.stringify({
+        fileName:file.name, title:metadata.title || file.name.replace(/\.[^.]+$/,''),
+        artist:metadata.artist || '', album:metadata.album || '',
+        mimeType:file.type || 'application/octet-stream', sizeBytes:file.size, category:category
+      })
+    });
+    const chunkSize = Number(started.chunkSize) || (8 * 1024 * 1024);
+    for (let index=0; index<Number(started.chunkCount); index+=1) {
+      const begin = index * chunkSize;
+      const chunk = file.slice(begin,Math.min(file.size,begin+chunkSize));
+      await api('/api/media/uploads/'+encodeURIComponent(started.uploadId)+'/chunks/'+index,{
+        method:'PUT', headers:{'Content-Type':'application/octet-stream'},
+        body:chunk, timeoutMs:120000
+      });
+      if (onProgress) onProgress(Math.min(file.size,begin+chunk.size),file.size,index+1,Number(started.chunkCount));
+    }
+    return api('/api/media/uploads/'+encodeURIComponent(started.uploadId)+'/complete',{
+      method:'POST', headers:{'Accept':'application/json'}, body:'{}'
+    });
+  }
   $('music-upload-form').addEventListener('submit', async event => {
     event.preventDefault();
     if (!chosenFile) { showMusic(t('chooseFile'),true); return; }
-    const body = new FormData();
-    body.append('file',chosenFile,chosenFile.name);
-    body.append('title',chosenMetadata.title || chosenFile.name.replace(/\.[^.]+$/,''));
-    body.append('artist',chosenMetadata.artist || '');
-    body.append('album',chosenMetadata.album || '');
-    if (chosenMetadata.cover) body.append('cover',chosenMetadata.cover,'cover.'+(chosenMetadata.cover.type==='image/png'?'png':chosenMetadata.cover.type==='image/webp'?'webp':'jpg'));
-    showMusic(t('uploading'));
+    if (chosenFile.size > 2 * 1024 * 1024 * 1024 - 1) { showMusic('Максимальный размер файла — до 2 GiB.',true); return; }
+    $('music-upload').disabled = true;
+    showMusic('Загружаем в GitHub-пул · создаём первую копию и резервную…');
     try {
-      await api('/api/music/upload',{method:'POST',body});
+      const result = await uploadMediaToPool(chosenFile,'audio',chosenMetadata,(sent,total,part,count) => {
+        showMusic('Загрузка · '+part+'/'+count+' частей · '+Math.round(sent/total*100)+'%');
+      });
       chosenFile = null;
       chosenMetadata = {};
       if (chosenCoverUrl) URL.revokeObjectURL(chosenCoverUrl);
@@ -525,9 +569,12 @@
       $('music-file').value = '';
       $('selected-file').textContent = t('fileNone');
       $('music-upload').disabled = true;
-      showMusic(t('uploaded'));
+      showMusic(result.warning || 'Трек сохранён в GitHub-пуле.');
       await loadMusic();
-    } catch (error) { showMusic(t('uploadError')+' '+error.message,true); }
+    } catch (error) {
+      $('music-upload').disabled = false;
+      showMusic(t('uploadError')+' '+error.message,true);
+    }
   });
   $('track-list').addEventListener('click', async event => {
     const play = event.target.closest('[data-play]');
@@ -547,7 +594,9 @@
       showMusic(t('deleting'));
       try {
         const removeId = decodeURIComponent(remove.dataset.delete);
-        await api('/api/music/tracks/'+encodeURIComponent(removeId),{method:'DELETE'});
+        const selectedTrack = tracks.find(track => String(track.id) === removeId);
+        if (selectedTrack?.storage === 'github-pool') await api('/api/media/files/'+encodeURIComponent(removeId),{method:'DELETE'});
+        else await api('/api/music/tracks/'+encodeURIComponent(removeId),{method:'DELETE'});
         const audio = $('audio-player');
         if (audio.dataset.trackId === removeId) { audio.pause(); audio.removeAttribute('src'); audio.load(); audio.dataset.trackId=''; $('now-playing-title').textContent=t('nothing'); }
         showMusic(t('deleted'));
