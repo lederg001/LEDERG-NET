@@ -1828,7 +1828,7 @@ export class FactoryControl extends DurableObject {
 
   async recoverQuotaFailedTasks() {
     const tasks = await this.ctx.storage.list({ prefix: "task:" });
-    const quotaPattern = /\\b(?:4006|3036)\\b|daily free allocation|10,?000\\s+neurons/i;
+    const quotaPattern = /\b(?:4006|3036)\b|daily free allocation|10,?000\s+neurons/i;
     const quota = await this.ctx.storage.get(WORKERS_AI_QUOTA_KEY);
     const fallback = await this.ctx.storage.get("llm:fallback");
     let recovered = 0;
