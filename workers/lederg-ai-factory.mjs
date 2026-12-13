@@ -967,12 +967,12 @@ async function callExternalLlmPool(control, configs, messages, tools, preferredP
       if (config.anonymous === true) {
         await control.recordAutoFreeAiResult(
           config.provider, false, config.model,
-          String(error?.message || error).slice(0, 220),
+          redactTeamSecrets(String(error?.message || error)).slice(0, 220),
           status
         );
       } else if ([401, 402, 403, 404].includes(status)) {
         const stored = await getStoredLlmProviderConfigs(storage);
-        const reason = String(error?.message || error).slice(0, 220);
+        const reason = redactTeamSecrets(String(error?.message || error)).slice(0, 220);
         const disabled = stored.map(item => item.provider === config.provider
           ? { ...item, disabledAt: now(), disabledReason: reason }
           : item);
@@ -2367,7 +2367,8 @@ export class FactoryControl extends DurableObject {
   async ensureFreeAiDiscovery(force = false) {
     const existing = await this.ctx.storage.get("free-ai:discovery");
     const checkedAt = Date.parse(existing?.checkedAt || "");
-    if (!force && Number.isFinite(checkedAt) && Date.now() - checkedAt < 12 * 60 * 60 * 1000) return existing;
+    const minInterval = force ? 10 * 60 * 1000 : 12 * 60 * 60 * 1000;
+    if (Number.isFinite(checkedAt) && Date.now() - checkedAt < minInterval) return existing;
     if (this.freeAiDiscoveryPromise) return await this.freeAiDiscoveryPromise;
     this.freeAiDiscoveryPromise = this.runFreeAiDiscovery(existing);
     try {
@@ -2413,7 +2414,7 @@ export class FactoryControl extends DurableObject {
         state.catalogModelCount = catalog.modelCount;
         break;
       } catch (error) {
-        catalogError = String(error?.message || error).slice(0, 220);
+        catalogError = redactTeamSecrets(String(error?.message || error)).slice(0, 220);
       }
     }
     if (!catalog) state.errors.push({ source: "GitHub free-inference catalog", error: catalogError || "CATALOG_UNAVAILABLE" });
@@ -2439,7 +2440,7 @@ export class FactoryControl extends DurableObject {
           timeoutMs: 14000
         });
         if (!probe.ok) {
-          state.errors.push({ source: "Kilo · " + model.id, status: probe.status || null, error: String(probe.error || "TOOL_PROBE_FAILED").slice(0, 200) });
+          state.errors.push({ source: "Kilo · " + model.id, status: probe.status || null, error: redactTeamSecrets(String(probe.error || "TOOL_PROBE_FAILED")).slice(0, 200) });
           continue;
         }
         anonymousResults.push({
@@ -2459,7 +2460,7 @@ export class FactoryControl extends DurableObject {
       }
       if (!verified) state.errors.push({ source: "Kilo AI Gateway", error: models.length ? "NO_TOOL_CAPABLE_FREE_MODEL" : "NO_ZERO_COST_TOOL_MODELS_IN_LIVE_CATALOG" });
     } catch (error) {
-      state.errors.push({ source: "Kilo AI Gateway", error: String(error?.message || error).slice(0, 220) });
+      state.errors.push({ source: "Kilo AI Gateway", error: redactTeamSecrets(String(error?.message || error)).slice(0, 220) });
     }
 
     const ovhAdapter = LLM_FALLBACK_PROVIDERS.ovh_anonymous;
@@ -2474,7 +2475,7 @@ export class FactoryControl extends DurableObject {
           timeoutMs: 14000
         });
         if (!probe.ok) {
-          state.errors.push({ source: "OVHcloud · " + model, status: probe.status || null, error: String(probe.error || "TOOL_PROBE_FAILED").slice(0, 200) });
+          state.errors.push({ source: "OVHcloud · " + model, status: probe.status || null, error: redactTeamSecrets(String(probe.error || "TOOL_PROBE_FAILED")).slice(0, 200) });
           continue;
         }
         anonymousResults.push({
@@ -2491,7 +2492,7 @@ export class FactoryControl extends DurableObject {
         ovhVerified = true;
         break;
       } catch (error) {
-        state.errors.push({ source: "OVHcloud · " + model, error: String(error?.message || error).slice(0, 220) });
+        state.errors.push({ source: "OVHcloud · " + model, error: redactTeamSecrets(String(error?.message || error)).slice(0, 220) });
       }
     }
     if (!ovhVerified) state.errors.push({ source: "OVHcloud AI Endpoints", error: "NO_ANONYMOUS_TOOL_CAPABLE_MODEL_VERIFIED" });
@@ -2532,14 +2533,14 @@ export class FactoryControl extends DurableObject {
           state.errors.push({
             source: candidate.provider + " · " + candidate.model,
             status: Number(error?.status || 0) || null,
-            error: String(error?.message || error).slice(0, 220)
+            error: redactTeamSecrets(String(error?.message || error)).slice(0, 220)
           });
         }
       }
     }
 
-    state.anonymousProviders = anonymousResults;
-    state.keyedFreeModels = keyedResults;
+    state.anonymousProviders = anonymousResults.length ? anonymousResults : (previousState.anonymousProviders || []);
+    state.keyedFreeModels = keyedResults.length ? keyedResults : (previousState.keyedFreeModels || []);
     state.completedAt = now();
     state.status = anonymousResults.length || keyedResults.length ? "verified" : "no_verified_provider";
     state.previousVerifiedAt = previousState.catalogVerified || null;
@@ -2616,7 +2617,7 @@ export class FactoryControl extends DurableObject {
     const freeAiDiscovery = await this.ensureFreeAiDiscovery(false).catch(async error => ({
       ...(await this.ctx.storage.get("free-ai:discovery") || {}),
       status: "discovery_error",
-      lastError: redactTeamSecrets(String(error?.message || error).slice(0, 220))
+      lastError: redactTeamSecrets(redactTeamSecrets(String(error?.message || error)).slice(0, 220))
     }));
     const configs = await getStoredLlmProviderConfigs(this.ctx.storage);
     const activeConfigs = orderLlmProviderConfigs(configs);
