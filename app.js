@@ -1342,7 +1342,7 @@
       panel.classList.toggle('active',active);
     });
     if (name === 'access') loadAdminAdmins();
-    if (name === 'integrations') loadAdminIntegrations();
+    if (name === 'integrations') { loadAdminIntegrations(); loadMediaStoragePool(); }
     if (name === 'neiro') loadAdminModels();
     if (name === 'nodes') loadAdminAgents();
     if (name === 'factory') loadFactoryDashboard();
@@ -1454,6 +1454,53 @@
       await Promise.all([loadAdminIntegrations(),loadAdminOverview(),loadAdminModels()]);
     } catch (error) { window.alert(error.message || 'Операция не выполнена.'); target.disabled = false; }
   });
+  async function loadMediaStoragePool() {
+    const section = $('media-storage-owner-only');
+    if (!section) return;
+    const isOwner = String(authUser?.role || '').toLowerCase() === 'owner';
+    section.hidden = !isOwner;
+    if (!isOwner) return;
+    try {
+      const data = await factoryApi('media-storage/tokens');
+      const items = data.storages || [];
+      $('media-storage-count').textContent = items.length+' / '+Number(data.maxTokens||8);
+      $('media-storage-list').innerHTML = items.length ? items.map(item => {
+        const active = item.status === 'active';
+        return '<div class="admin-integration-row"><div class="admin-integration-main"><b>'+escapeHtml(item.label)+' · GITHUB MEDIA</b><small>@'+escapeHtml(item.login)+' · '+escapeHtml(item.repo)+'</small><small>'+escapeHtml(active?'АКТИВНО':'ПРИОСТАНОВЛЕНО')+' · '+Number(item.uploadCount||0)+' загрузок · '+escapeHtml(item.lastUsedAt||'ещё не использовалось')+'</small><div class="admin-capability-tags"><span>PUBLIC REPOSITORY</span><span>RELEASE ASSETS</span><span>CONTENTS: WRITE</span></div></div><div class="admin-row-actions"><a href="'+escapeHtml(item.repoUrl)+'" target="_blank" rel="noopener noreferrer">ОТКРЫТЬ ↗</a><button type="button" data-media-storage-state="'+escapeHtml(item.id)+'" data-enabled="'+String(!active)+'">'+(active?'ПРИОСТАНОВИТЬ':'ВОЗОБНОВИТЬ')+'</button></div></div>';
+      }).join('') : '<p class="admin-muted">Нет подключённых GitHub media-хранилищ. Добавь первый токен выше.</p>';
+    } catch (error) {
+      $('media-storage-list').textContent = error.message || 'Не удалось загрузить пул хранилищ.';
+    }
+  }
+
+  $('media-storage-form').addEventListener('submit',async event => {
+    event.preventDefault();
+    const button=$('media-storage-submit');
+    const token=$('media-storage-token').value;
+    const label=$('media-storage-label').value.trim();
+    if(String(authUser?.role||'').toLowerCase()!=='owner'){adminSetStatus('media-storage-status','Добавлять токены может только владелец.','error');return;}
+    if(!window.confirm('GitHub создаст НОВЫЙ ПУБЛИЧНЫЙ репозиторий. Все размещённые в нём видео и аудио будут доступны всем. Продолжить?'))return;
+    button.disabled=true;
+    adminSetStatus('media-storage-status','Проверяем токен и создаём публичный репозиторий…');
+    try{
+      const data=await factoryApi('media-storage/tokens',{method:'POST',body:JSON.stringify({token,label})});
+      $('media-storage-label').value='';
+      adminSetStatus('media-storage-status',data.message||'GitHub media storage создан.','ok');
+      await loadMediaStoragePool();
+    }catch(error){adminSetStatus('media-storage-status',error.message||'Не удалось подключить GitHub media storage.','error');}
+    finally{$('media-storage-token').value='';button.disabled=false;}
+  });
+  $('media-storage-list').addEventListener('click',async event=>{
+    const button=event.target.closest('[data-media-storage-state]');
+    if(!button)return;
+    const enabled=button.dataset.enabled==='true';
+    button.disabled=true;
+    try{
+      await factoryApi('media-storage/tokens/'+encodeURIComponent(button.dataset.mediaStorageState)+'/state',{method:'POST',body:JSON.stringify({enabled})});
+      await loadMediaStoragePool();
+    }catch(error){window.alert(error.message||'Не удалось изменить состояние хранилища.');button.disabled=false;}
+  });
+
   async function loadAdminModels() {
     try {
       const data = await adminApi('ai/models');

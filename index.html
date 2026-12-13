@@ -21,6 +21,7 @@
       <button class="nav-button active" type="button" data-view="search"><span class="nav-icon">⌕</span><span><b>LEDERG SEARCH</b><small>Поиск и DNS</small></span><i></i></button>
       <button class="nav-button" type="button" data-view="mail"><span class="nav-icon">✉</span><span><b>LEDERG MAIL</b><small>Почта и отправка</small></span><i></i></button>
       <button class="nav-button" type="button" data-view="music"><span class="nav-icon">♫</span><span><b>LEDERG MUSIC</b><small>Музыкальная библиотека</small></span><i></i></button>
+      <a class="nav-button" href="/services/ledergtube/"><span class="nav-icon">▶</span><span><b>LEDERGTUBE</b><small>Видео и медиа</small></span><i></i></a>
       <button class="nav-button" type="button" data-view="panzer"><span class="nav-icon">⌖</span><span><b>LEDERG PANZER</b><small>Сетевая разведка</small></span><i></i></button>
     </nav>
     <div class="sidebar-bottom">
@@ -323,6 +324,19 @@
             </form>
           </article>
           <article class="admin-card"><div class="admin-card-head"><div><small>CONNECTED PROVIDERS</small><h3>МОИ ПОДКЛЮЧЕНИЯ</h3></div><span id="admin-integration-count" class="admin-muted">0</span></div><div id="admin-integrations-list" class="admin-integration-list"><p class="admin-muted">Загружаем подключения…</p></div></article>
+
+          <article id="media-storage-owner-only" class="admin-card media-storage-card">
+            <div class="admin-card-head"><div><small>LEDERGTUBE / MEDIA BACKEND</small><h3>ПУЛ GITHUB-ХРАНИЛИЩ МЕДИА</h3></div><span class="admin-role-pill owner">OWNER ONLY</span></div>
+            <div class="admin-warning"><b>ПУБЛИЧНЫЕ ФАЙЛЫ:</b> добавление токена автоматически создаёт новый публичный репозиторий LEDERGTUBE. Видео, музыка, названия и ссылки будут доступны всем. Не используй хранилища для приватных файлов. Секрет токена шифруется в серверном сейфе и не возвращается в браузер.</div>
+            <form id="media-storage-form" class="admin-form-grid">
+              <label>НАЗВАНИЕ РЕСУРСА<input id="media-storage-label" maxlength="60" placeholder="Например: GitHub Media 01"></label>
+              <label class="media-storage-wide">GITHUB PERSONAL ACCESS TOKEN<input id="media-storage-token" type="password" minlength="20" maxlength="4096" autocomplete="new-password" spellcheck="false" placeholder="Fine-grained PAT — будет проверен перед созданием репозитория" required></label>
+              <div class="media-storage-wide"><button id="media-storage-submit" type="submit" class="admin-primary-button">＋ СОЗДАТЬ GITHUB MEDIA STORAGE</button><span id="media-storage-status" class="admin-form-status" role="status"></span></div>
+            </form>
+            <p class="admin-muted">Fine-grained PAT: включи Repository creation — Read and write (или Administration — Read and write), Contents — Read and write; выбери All repositories, чтобы система могла обращаться к созданному репозиторию. Лимит пула — 8 хранилищ. При загрузке система выбирает наименее загруженный активный репозиторий.</p>
+            <div class="admin-card-head"><div><small>ACTIVE SHARDS</small><h3>ПОДКЛЮЧЁННЫЕ РЕПОЗИТОРИИ</h3></div><span id="media-storage-count" class="admin-muted">0 / 8</span></div>
+            <div id="media-storage-list" class="admin-integration-list"><p class="admin-muted">Загружаем пул GitHub-хранилищ…</p></div>
+          </article>
           <article class="admin-card"><div class="admin-card-head"><div><small>RESOURCE POLICY</small><h3>КАК ИСПОЛЬЗУЮТСЯ ТОКЕНЫ</h3></div></div><div class="admin-policy-grid"><div><b>CLOUDFLARE</b><p>Проверяем AI, Workers, D1 и зоны по доступным API. AI-запросы можно распределять между активными AI-аккаунтами. Основной LEDERG CORE остаётся на аккаунте dns.</p></div><div><b>GITHUB</b><p>Проверяем пользователя, видимые репозитории и фактические права pull/push. Токен используется только для API GitHub, не для выполнения произвольного кода.</p></div><div><b>GITHUB MODELS</b><p>Разрешение Models / models:read в PAT может отображаться в настройках токена, но GitHub отключил GitHub Models Inference API 30.07.2026. Этот флаг не включает генерацию. GitHub PAT используется для разрешённых GitHub API и репозиториев.</p></div></div></article>
         </section>
 
