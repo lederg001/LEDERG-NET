@@ -929,6 +929,7 @@
         ? 'GitHub подключён через PAT: '+(git.login||'')+' → '+(git.repo||'lederg001/LEDERG-NET')+'. Токен зашифрован на сервере. Рекомендуется переключиться на GitHub App.'
         : 'Установи GitHub App только на lederg001/LEDERG-NET. App получит только Contents Read/Write и Pull requests Read/Write; Metadata остаётся Read-only.';
     $('factory-git-token-row').hidden=appConnected;
+    $('factory-git-pat-fallback').hidden=appConnected;
     $('factory-git-token').placeholder=factoryGitConnected?'Вставь PAT для переключения на альтернативный способ':'github_pat_…';
     $('factory-git-connect').textContent=factoryGitConnected?'ЗАМЕНИТЬ / ПОДКЛЮЧИТЬ PAT':'＋ ПОДКЛЮЧИТЬ PAT';
     $('factory-git-connect').disabled=!owner;
