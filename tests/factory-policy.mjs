@@ -286,6 +286,5 @@ test('team room secrets are redacted before persistence', () => {
 test('team room credential fields and bearer tokens are redacted', () => {
   const redacted = redactTeamSecrets('api_key=abcdefghijklmno Cloudflare API Token: abcdefghijklmnop Bearer abcdefghijklmnopqrstuvwxyz123456');
   assert.match(redacted, /REDACTED CREDENTIAL FIELD/);
-  assert.match(redacted, /REDACTED CREDENTIAL FIELD/);
   assert.match(redacted, /Bearer \[REDACTED TOKEN\]/);
 });
