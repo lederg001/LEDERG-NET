@@ -2523,32 +2523,41 @@ export class FactoryControl extends DurableObject {
       const raw = await limitedText(response, 2 * 1024 * 1024);
       const modelData = JSON.parse(raw || "{}");
       const models = selectKiloFreeModels(modelData, { limit: 24 });
-      for (const model of models.slice(0, 8)) {
-        if (anonymousResults.filter(item => item.provider === "kilo_anonymous").length >= 4) break;
-        state.probeCount += 1;
-        const probe = await probeFreeChatEndpoint({
-          url: kiloAdapter.chatUrl,
-          model: model.id,
-          timeoutMs: 14000
-        });
-        if (!probe.ok) {
-          state.errors.push({ source: "Kilo · " + model.id, status: probe.status || null, error: redactTeamSecrets(String(probe.error || "TOOL_PROBE_FAILED")).slice(0, 200) });
+      const kiloCandidates = models.slice(0, 4);
+      state.probeCount += kiloCandidates.length;
+      const kiloChecks = await Promise.all(kiloCandidates.map(async model => {
+        try {
+          const probe = await probeFreeChatEndpoint({
+            url: kiloAdapter.chatUrl,
+            model: model.id,
+            timeoutMs: 14000
+          });
+          return probe.ok
+            ? { model, ok: true }
+            : { model, ok: false, status: probe.status || null, error: redactTeamSecrets(String(probe.error || "TOOL_PROBE_FAILED")).slice(0, 200) };
+        } catch (error) {
+          return { model, ok: false, error: redactTeamSecrets(String(error?.message || error)).slice(0, 200) };
+        }
+      }));
+      for (const check of kiloChecks) {
+        if (!check.ok) {
+          state.errors.push({ source: "Kilo · " + check.model.id, status: check.status || null, error: check.error });
           continue;
         }
         anonymousResults.push({
           provider: "kilo_anonymous",
           providerLabel: kiloAdapter.label,
-          model: model.id,
+          model: check.model.id,
           anonymous: true,
           toolCalling: true,
-          contextTokens: model.contextTokens,
+          contextTokens: check.model.contextTokens,
           verifiedAt: now(),
           disabledAt: null,
           nextRetryAt: null,
           lastError: null
         });
       }
-      if (!anonymousResults.some(item => item.provider === "kilo_anonymous")) {
+      if (!kiloChecks.some(item => item.ok)) {
         state.errors.push({ source: "Kilo AI Gateway", error: models.length ? "NO_TOOL_CAPABLE_FREE_MODEL" : "NO_ZERO_COST_TOOL_MODELS_IN_LIVE_CATALOG" });
       }
     } catch (error) {
@@ -2557,48 +2566,48 @@ export class FactoryControl extends DurableObject {
 
     const ovhAdapter = LLM_FALLBACK_PROVIDERS.ovh_anonymous;
     const ovhCandidates = ["Qwen3.5-397B-A17B", "gpt-oss-120b"];
-    for (const model of ovhCandidates) {
-      if (anonymousResults.filter(item => item.provider === "ovh_anonymous").length >= 2) break;
+    state.probeCount += ovhCandidates.length;
+    const ovhChecks = await Promise.all(ovhCandidates.map(async model => {
       try {
-        state.probeCount += 1;
-        const probe = await probeFreeChatEndpoint({
-          url: ovhAdapter.chatUrl,
-          model,
-          timeoutMs: 14000
-        });
-        if (!probe.ok) {
-          state.errors.push({ source: "OVHcloud · " + model, status: probe.status || null, error: redactTeamSecrets(String(probe.error || "TOOL_PROBE_FAILED")).slice(0, 200) });
-          continue;
-        }
-        anonymousResults.push({
-          provider: "ovh_anonymous",
-          providerLabel: ovhAdapter.label,
-          model,
-          anonymous: true,
-          toolCalling: true,
-          verifiedAt: now(),
-          disabledAt: null,
-          nextRetryAt: null,
-          lastError: null
-        });
+        const probe = await probeFreeChatEndpoint({ url: ovhAdapter.chatUrl, model, timeoutMs: 14000 });
+        return probe.ok ? { model, ok: true } : {
+          model, ok: false, status: probe.status || null,
+          error: redactTeamSecrets(String(probe.error || "TOOL_PROBE_FAILED")).slice(0, 200)
+        };
       } catch (error) {
-        state.errors.push({ source: "OVHcloud · " + model, error: redactTeamSecrets(String(error?.message || error)).slice(0, 220) });
+        return { model, ok: false, error: redactTeamSecrets(String(error?.message || error)).slice(0, 220) };
       }
+    }));
+    for (const check of ovhChecks) {
+      if (!check.ok) {
+        state.errors.push({ source: "OVHcloud · " + check.model, status: check.status || null, error: check.error });
+        continue;
+      }
+      anonymousResults.push({
+        provider: "ovh_anonymous",
+        providerLabel: ovhAdapter.label,
+        model: check.model,
+        anonymous: true,
+        toolCalling: true,
+        verifiedAt: now(),
+        disabledAt: null,
+        nextRetryAt: null,
+        lastError: null
+      });
     }
-    if (!anonymousResults.some(item => item.provider === "ovh_anonymous")) {
+    if (!ovhChecks.some(item => item.ok)) {
       state.errors.push({ source: "OVHcloud AI Endpoints", error: "NO_ANONYMOUS_TOOL_CAPABLE_MODEL_VERIFIED" });
     }
 
     const keyedResults = [];
     if (catalog) {
       const configured = await getStoredLlmProviderConfigs(this.ctx.storage);
-      const proposed = selectFreeModelsForConfiguredProviders(catalog, configured, { perProvider: 4, limit: 16 });
+      const proposed = selectFreeModelsForConfiguredProviders(catalog, configured, { perProvider: 4, limit: 16 }).slice(0, 6);
       const probe = buildFreeAiToolProbe("catalog-free-model");
-      for (const candidate of proposed) {
+      const keyedChecks = await Promise.all(proposed.map(async candidate => {
         const config = configured.find(item => item.provider === candidate.provider);
-        if (!config || !config.encrypted) continue;
+        if (!config || !config.encrypted) return { candidate, ok: false, error: "PROVIDER_KEY_NOT_CONNECTED" };
         try {
-          state.probeCount += 1;
           const result = await callExternalLlm(
             this,
             { ...config, model: candidate.model },
@@ -2606,28 +2615,33 @@ export class FactoryControl extends DurableObject {
             probe.tools
           );
           const calls = Array.isArray(result?.message?.tool_calls) ? result.message.tool_calls : [];
-          if (!calls.some(call => String(call?.function?.name || "") === "test_probe")) {
-            state.errors.push({ source: candidate.provider + " · " + candidate.model, error: "FUNCTION_CALLING_NOT_CONFIRMED" });
-            continue;
-          }
-          keyedResults.push({
-            provider: candidate.provider,
-            model: candidate.model,
-            free: true,
-            toolCalling: true,
-            source: catalog.source,
-            verifiedAt: now(),
-            disabledAt: null,
-            nextRetryAt: null,
-            lastError: null
-          });
+          return calls.some(call => String(call?.function?.name || "") === "test_probe")
+            ? { candidate, ok: true }
+            : { candidate, ok: false, error: "FUNCTION_CALLING_NOT_CONFIRMED" };
         } catch (error) {
-          state.errors.push({
-            source: candidate.provider + " · " + candidate.model,
-            status: Number(error?.status || 0) || null,
+          return {
+            candidate, ok: false, status: Number(error?.status || 0) || null,
             error: redactTeamSecrets(String(error?.message || error)).slice(0, 220)
-          });
+          };
         }
+      }));
+      state.probeCount += keyedChecks.length;
+      for (const check of keyedChecks) {
+        if (!check.ok) {
+          state.errors.push({ source: check.candidate.provider + " · " + check.candidate.model, status: check.status || null, error: check.error });
+          continue;
+        }
+        keyedResults.push({
+          provider: check.candidate.provider,
+          model: check.candidate.model,
+          free: true,
+          toolCalling: true,
+          source: catalog.source,
+          verifiedAt: now(),
+          disabledAt: null,
+          nextRetryAt: null,
+          lastError: null
+        });
       }
     }
 
