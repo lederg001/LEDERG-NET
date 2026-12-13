@@ -2215,30 +2215,51 @@ export class FactoryControl extends DurableObject {
         return fail("LLM_MODEL_TOOLS_UNSUPPORTED", "Mistral сообщает, что выбранная модель не поддерживает function calling.", 422);
       }
 
-      const probeBody = {
-        model,
-        messages: [
-          { role: "system", content: "LEDERG AI FACTORY integration test. You MUST call the provided function exactly once with {\"ok\":true}. Do not answer in prose." },
-          { role: "user", content: "Run the function-calling integration test now." }
-        ],
-        tools: [{
-          type: "function",
-          function: {
-            name: "lederg_key_check",
-            description: "Internal connectivity test. Call once with ok=true.",
-            parameters: {
-              type: "object",
-              properties: { ok: { type: "boolean" } },
-              required: ["ok"],
-              additionalProperties: false
-            }
+      const probeTools = [{
+        type: "function",
+        function: {
+          name: "lederg_key_check",
+          description: "Internal connectivity test. Call once with ok=true.",
+          parameters: {
+            type: "object",
+            properties: { ok: { type: "boolean" } },
+            required: ["ok"],
+            additionalProperties: false
           }
-        }],
-        tool_choice: "auto"
-      };
-      if (providerId === "deepseek") probeBody.thinking = { type: "disabled" };
-      probeBody[provider.maxTokensField || "max_tokens"] = 96;
-      const probeResponse = await fetchWithRetry(provider.chatUrl, {
+        }
+      }];
+      const responsesMode = provider.apiMode === "responses";
+      let probeBody;
+      let probeUrl;
+      if (responsesMode) {
+        probeBody = {
+          model,
+          input: [
+            { role: "system", content: "LEDERG AI FACTORY integration test. Call the provided function exactly once with {\"ok\":true}. Do not answer in prose." },
+            { role: "user", content: "Run the function-calling integration test now." }
+          ],
+          tools: toOpenAiResponsesTools(probeTools),
+          tool_choice: "required",
+          store: false,
+          max_output_tokens: 96,
+          reasoning: { effort: "low" }
+        };
+        probeUrl = provider.responsesUrl;
+      } else {
+        probeBody = {
+          model,
+          messages: [
+            { role: "system", content: "LEDERG AI FACTORY integration test. You MUST call the provided function exactly once with {\"ok\":true}. Do not answer in prose." },
+            { role: "user", content: "Run the function-calling integration test now." }
+          ],
+          tools: probeTools,
+          tool_choice: "auto"
+        };
+        if (providerId === "deepseek") probeBody.thinking = { type: "disabled" };
+        probeBody[provider.maxTokensField || "max_tokens"] = 96;
+        probeUrl = provider.chatUrl;
+      }
+      const probeResponse = await fetchWithRetry(probeUrl, {
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify(probeBody),
@@ -2260,9 +2281,13 @@ export class FactoryControl extends DurableObject {
         return fail("LLM_PROVIDER_INFERENCE_FAILED", provider.label + ": " + reason + " HTTP " + status + (detail ? " · " + detail : ""), [401, 402, 403, 404, 429].includes(status) ? status : 502);
       }
       const assistant = probe?.choices?.[0]?.message;
-      const testedCall = Array.isArray(assistant?.tool_calls) && assistant.tool_calls.some(call =>
-        String(call?.function?.name || "") === "lederg_key_check"
-      );
+      const testedCall = responsesMode
+        ? Array.isArray(probe?.output) && probe.output.some(item =>
+            item?.type === "function_call" && String(item.name || "") === "lederg_key_check"
+          )
+        : Array.isArray(assistant?.tool_calls) && assistant.tool_calls.some(call =>
+            String(call?.function?.name || "") === "lederg_key_check"
+          );
       if (!testedCall) {
         return fail("LLM_MODEL_TOOLS_UNSUPPORTED", provider.label + " доступен, но выбранная модель не подтвердила function/tool calling. AI Factory не подключила её, так как агенты используют инструменты.", 422);
       }
