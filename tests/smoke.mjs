@@ -1153,3 +1153,21 @@ test("autonomous maintenance can target the full LEDERG NET repository without a
   assert.match(factoryWorker, /projectPath: projectPath \? projectPath \+ "\/" : null/);
   assert.doesNotMatch(factoryWorker, /PROJECT_FOLDER_REQUIRED.*длительной доработки/);
 });
+
+
+test("default AI scheduler distributes calls across Workers AI and the verified multi-provider free pool", () => {
+  assert.match(factoryWorker, /autoModelRouteSequence/);
+  assert.match(factoryWorker, /routeIndex % 2 === 0/);
+  assert.match(factoryWorker, /Verified free-model pool unavailable/);
+  assert.match(factoryWorker, /callExternalLlmPool\(control, fallbackConfigs, messages, tools, preferredProvider\)/);
+  assert.match(factoryWorker, /if \(hasFallback\) \{\s+return callExternalLlmPool/);
+});
+
+test("FREE AI LAB exposes all supported catalogue modalities and never renders raw API tokens", () => {
+  assert.match(teamRoomHtml, /<option value="moderation">Moderation<\/option>/);
+  assert.match(teamRoomHtml, /<option value="video">Video<\/option>/);
+  assert.match(teamRoomApp, /item\.keyHint \|\| "••••••••"/);
+  assert.match(teamRoomApp, /tokenInput\.value = ""/);
+  assert.match(factoryWorker, /keyHint: "••••" \+ token\.slice\(-4\)/);
+  assert.doesNotMatch(factoryWorker, /return \{[^}]*token:\s*token/s);
+});
