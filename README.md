@@ -53,6 +53,8 @@ node --test tests/smoke.mjs
 - The AI model scheduler distributes independent agent calls in a bounded 1:1 round-robin between Workers AI and the live-verified free pool. It rotates multiple model IDs, probes Kilo/OVH anonymous endpoints and tests eligible zero-cost models against owner-connected keys; failed or rate-limited public routes fall back to Workers AI
 
 
+- AI Factory GitHub integration supports a repository-scoped GitHub App with automatic one-hour installation-token refresh; only Contents and Pull Request write access is requested. Setup guide: [services/ai-command-center/GITHUB-APP-SETUP.md](services/ai-command-center/GITHUB-APP-SETUP.md).
+
 ## Windows HTTP proxy for LEDERG NET
 
 Run `LEDERG-NET-ACCELERATION.bat` as Administrator. The launcher contains its PowerShell module internally and does not download the accelerator from the internet.
