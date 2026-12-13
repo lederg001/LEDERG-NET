@@ -33,7 +33,7 @@ const LLM_FALLBACK_PROVIDERS = Object.freeze({
   },
   openrouter: {
     label: "OpenRouter",
-    modelsUrl: "https://openrouter.ai/api/v1/models",
+    modelsUrl: "https://openrouter.ai/api/v1/models?supported_parameters=tools",
     chatUrl: "https://openrouter.ai/api/v1/chat/completions",
     defaultModel: "openrouter/free"
   }
