@@ -68,6 +68,13 @@ const LLM_FALLBACK_PROVIDERS = Object.freeze({
     chatUrl: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
     defaultModel: "",
     maxTokensField: "max_tokens"
+  },
+  together: {
+    label: "Together AI",
+    modelsUrl: "https://api.together.ai/v1/models",
+    chatUrl: "https://api.together.ai/v1/chat/completions",
+    defaultModel: "openai/gpt-oss-120b",
+    maxTokensField: "max_tokens"
   }
 });
 const MAX_TASKS_PER_DAY = 16;
@@ -845,7 +852,7 @@ async function getStoredLlmProviderConfigs(storage) {
     if (!provider || !LLM_FALLBACK_PROVIDERS[provider] || !config?.model || !config?.encrypted) continue;
     if (!unique.has(provider)) unique.set(provider, config);
   }
-  return Array.from(unique.values()).slice(0, 6);
+  return Array.from(unique.values()).slice(0, 7);
 }
 
 async function saveLlmProviderConfigs(storage, configs, preferredProvider = "") {
@@ -858,7 +865,7 @@ async function saveLlmProviderConfigs(storage, configs, preferredProvider = "") 
   const raw = Array.from(unique.values());
   const active = orderLlmProviderConfigs(raw, preferredProvider || raw[0]?.provider);
   const inactive = raw.filter(config => config.disabledAt);
-  const ordered = [...active, ...inactive.filter(config => !active.some(item => item.provider === config.provider))].slice(0, 6);
+  const ordered = [...active, ...inactive.filter(config => !active.some(item => item.provider === config.provider))].slice(0, 7);
   if (ordered.length) await storage.put("llm:providers", ordered);
   else await storage.delete("llm:providers");
   if (active.length) await storage.put("llm:fallback", active[0]);
