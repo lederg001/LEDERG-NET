@@ -1078,7 +1078,7 @@ test('PANZER phone result clearly labels numbering geography and carrier limitat
 
 
 test('LEDERG AI team room uses protected shared chat and automatic specialist dispatch', () => {
-  assert.match(factoryWorker, /path === "team\\/chat"/);
+  assert.ok(factoryWorker.includes('path === "team/chat"'));
   assert.match(factoryWorker, /team_read_chat/);
   assert.match(factoryWorker, /team_post_message/);
   assert.match(factoryWorker, /assignedAgents/);
@@ -1092,7 +1092,7 @@ test('AI Control Room reuses the LEDERG session and its service files are publis
   assert.match(teamRoomHtml, /id="chat-feed"/);
   assert.match(teamRoomHtml, /id="message-form"/);
   assert.match(teamRoomApp, /credentials: "include"/);
-  assert.match(teamRoomApp, /lederg-core\\.workers\\.dev/);
+  assert.ok(teamRoomApp.includes('https://lederg-core.lederg.workers.dev'));
   assert.ok(providerCatalog.providers.some(item => item.keyRequired === false && item.name === "Cloudflare Workers AI"));
-  assert.match(pagesWorkflow, /if \\[ -d services \\]; then cp -R services public\\//);
+  assert.ok(pagesWorkflow.includes('if [ -d services ]; then cp -R services public/; fi'));
 });
