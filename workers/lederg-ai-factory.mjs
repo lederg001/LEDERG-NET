@@ -2354,6 +2354,253 @@ export class FactoryControl extends DurableObject {
     return recovered;
   }
 
+  async ensureFreeAiDiscovery(force = false) {
+    const existing = await this.ctx.storage.get("free-ai:discovery");
+    const checkedAt = Date.parse(existing?.checkedAt || "");
+    if (!force && Number.isFinite(checkedAt) && Date.now() - checkedAt < 12 * 60 * 60 * 1000) return existing;
+    if (this.freeAiDiscoveryPromise) return await this.freeAiDiscoveryPromise;
+    this.freeAiDiscoveryPromise = this.runFreeAiDiscovery(existing);
+    try {
+      return await this.freeAiDiscoveryPromise;
+    } finally {
+      this.freeAiDiscoveryPromise = null;
+    }
+  }
+
+  async runFreeAiDiscovery(previous = null) {
+    const startedAt = now();
+    const previousState = previous && typeof previous === "object" ? previous : {};
+    const state = {
+      checkedAt: startedAt,
+      source: FREE_AI_CATALOG_SOURCE.repository,
+      sourceUrl: FREE_AI_CATALOG_SOURCE.url,
+      catalogVerified: null,
+      catalogProviderCount: 0,
+      catalogModelCount: 0,
+      anonymousProviders: [],
+      keyedFreeModels: [],
+      errors: [],
+      probeCount: 0
+    };
+    let catalog = null;
+    let catalogError = null;
+    const catalogUrls = [
+      FREE_AI_CATALOG_SOURCE.url,
+      "https://freeinference.dev/data/providers.json"
+    ];
+    for (const url of catalogUrls) {
+      try {
+        const response = await fetchWithRetry(url, {
+          method: "GET",
+          headers: { "Accept": "application/json", "User-Agent": "LEDERG-NET-FREE-AI-DISCOVERY/1.0" },
+          redirect: "error"
+        }, { attempts: 2, timeoutMs: 18000 });
+        if (!response.ok) throw new Error("CATALOG_HTTP_" + response.status);
+        const raw = await limitedText(response, 2 * 1024 * 1024);
+        catalog = parseFreeAiCatalog(raw, { nowMs: Date.now(), maxAgeDays: 14 });
+        state.catalogVerified = catalog.verified;
+        state.catalogProviderCount = catalog.providerCount;
+        state.catalogModelCount = catalog.modelCount;
+        break;
+      } catch (error) {
+        catalogError = String(error?.message || error).slice(0, 220);
+      }
+    }
+    if (!catalog) state.errors.push({ source: "GitHub free-inference catalog", error: catalogError || "CATALOG_UNAVAILABLE" });
+
+    const anonymousResults = [];
+    const kiloAdapter = LLM_FALLBACK_PROVIDERS.kilo_anonymous;
+    try {
+      const response = await fetchWithRetry(kiloAdapter.modelsUrl, {
+        method: "GET",
+        headers: { "Accept": "application/json", "User-Agent": "LEDERG-NET-FREE-AI-DISCOVERY/1.0" },
+        redirect: "error"
+      }, { attempts: 2, timeoutMs: 12000 });
+      if (!response.ok) throw new Error("KILO_MODELS_HTTP_" + response.status);
+      const raw = await limitedText(response, 2 * 1024 * 1024);
+      const modelData = JSON.parse(raw || "{}");
+      const models = selectKiloFreeModels(modelData, { limit: 3 });
+      let verified = false;
+      for (const model of models.slice(0, 2)) {
+        state.probeCount += 1;
+        const probe = await probeFreeChatEndpoint({
+          url: kiloAdapter.chatUrl,
+          model: model.id,
+          timeoutMs: 14000
+        });
+        if (!probe.ok) {
+          state.errors.push({ source: "Kilo · " + model.id, status: probe.status || null, error: String(probe.error || "TOOL_PROBE_FAILED").slice(0, 200) });
+          continue;
+        }
+        anonymousResults.push({
+          provider: "kilo_anonymous",
+          providerLabel: kiloAdapter.label,
+          model: model.id,
+          anonymous: true,
+          toolCalling: true,
+          contextTokens: model.contextTokens,
+          verifiedAt: now(),
+          disabledAt: null,
+          nextRetryAt: null,
+          lastError: null
+        });
+        verified = true;
+        break;
+      }
+      if (!verified) state.errors.push({ source: "Kilo AI Gateway", error: models.length ? "NO_TOOL_CAPABLE_FREE_MODEL" : "NO_ZERO_COST_TOOL_MODELS_IN_LIVE_CATALOG" });
+    } catch (error) {
+      state.errors.push({ source: "Kilo AI Gateway", error: String(error?.message || error).slice(0, 220) });
+    }
+
+    const ovhAdapter = LLM_FALLBACK_PROVIDERS.ovh_anonymous;
+    const ovhCandidates = ["Qwen3.5-397B-A17B", "gpt-oss-120b"];
+    let ovhVerified = false;
+    for (const model of ovhCandidates) {
+      try {
+        state.probeCount += 1;
+        const probe = await probeFreeChatEndpoint({
+          url: ovhAdapter.chatUrl,
+          model,
+          timeoutMs: 14000
+        });
+        if (!probe.ok) {
+          state.errors.push({ source: "OVHcloud · " + model, status: probe.status || null, error: String(probe.error || "TOOL_PROBE_FAILED").slice(0, 200) });
+          continue;
+        }
+        anonymousResults.push({
+          provider: "ovh_anonymous",
+          providerLabel: ovhAdapter.label,
+          model,
+          anonymous: true,
+          toolCalling: true,
+          verifiedAt: now(),
+          disabledAt: null,
+          nextRetryAt: null,
+          lastError: null
+        });
+        ovhVerified = true;
+        break;
+      } catch (error) {
+        state.errors.push({ source: "OVHcloud · " + model, error: String(error?.message || error).slice(0, 220) });
+      }
+    }
+    if (!ovhVerified) state.errors.push({ source: "OVHcloud AI Endpoints", error: "NO_ANONYMOUS_TOOL_CAPABLE_MODEL_VERIFIED" });
+
+    const keyedResults = [];
+    if (catalog) {
+      const configured = await getStoredLlmProviderConfigs(this.ctx.storage);
+      const proposed = selectFreeModelsForConfiguredProviders(catalog, configured);
+      const probe = buildFreeAiToolProbe("catalog-free-model");
+      for (const candidate of proposed.slice(0, 6)) {
+        const config = configured.find(item => item.provider === candidate.provider);
+        if (!config || !config.encrypted) continue;
+        try {
+          state.probeCount += 1;
+          const result = await callExternalLlm(
+            this,
+            { ...config, model: candidate.model },
+            probe.messages,
+            probe.tools
+          );
+          const calls = Array.isArray(result?.message?.tool_calls) ? result.message.tool_calls : [];
+          if (!calls.some(call => String(call?.function?.name || "") === "test_probe")) {
+            state.errors.push({ source: candidate.provider + " · " + candidate.model, error: "FUNCTION_CALLING_NOT_CONFIRMED" });
+            continue;
+          }
+          keyedResults.push({
+            provider: candidate.provider,
+            model: candidate.model,
+            free: true,
+            toolCalling: true,
+            source: catalog.source,
+            verifiedAt: now(),
+            disabledAt: null,
+            nextRetryAt: null,
+            lastError: null
+          });
+        } catch (error) {
+          state.errors.push({
+            source: candidate.provider + " · " + candidate.model,
+            status: Number(error?.status || 0) || null,
+            error: String(error?.message || error).slice(0, 220)
+          });
+        }
+      }
+    }
+
+    state.anonymousProviders = anonymousResults;
+    state.keyedFreeModels = keyedResults;
+    state.completedAt = now();
+    state.status = anonymousResults.length || keyedResults.length ? "verified" : "no_verified_provider";
+    state.previousVerifiedAt = previousState.catalogVerified || null;
+    await this.ctx.storage.put("free-ai:discovery", state);
+    await this.addAudit({
+      actor: "system",
+      action: "free_ai_discovery_completed",
+      target: state.status,
+      details: {
+        catalogProviderCount: state.catalogProviderCount,
+        catalogModelCount: state.catalogModelCount,
+        anonymousVerified: anonymousResults.length,
+        keyedVerified: keyedResults.length,
+        probeCount: state.probeCount
+      }
+    });
+    if (anonymousResults.length || keyedResults.length) {
+      const labels = [
+        ...anonymousResults.map(item => item.providerLabel + " / " + item.model),
+        ...keyedResults.map(item => item.provider + " / " + item.model)
+      ];
+      await this.addTeamMessage({
+        role: "system",
+        author: "FREE API DISCOVERY",
+        kind: "provider_discovery",
+        content: "Автоматически найдены и проверены бесплатные модели с function calling: " + labels.join("; ") + ". Они добавлены в резервный пул AI Factory."
+      });
+    }
+    return state;
+  }
+
+  async getAutoFreeAiProviderConfigs() {
+    const state = await this.ctx.storage.get("free-ai:discovery");
+    if (!state || Date.now() - Date.parse(state.completedAt || "") > 48 * 60 * 60 * 1000) return [];
+    const output = [];
+    for (const item of Array.isArray(state.anonymousProviders) ? state.anonymousProviders : []) {
+      if (!item || !item.toolCalling || item.disabledAt || (Number(item.nextRetryAt || 0) > Date.now())) continue;
+      if (!["kilo_anonymous", "ovh_anonymous"].includes(item.provider)) continue;
+      output.push({ ...item, anonymous: true });
+    }
+    const configured = await getStoredLlmProviderConfigs(this.ctx.storage);
+    for (const item of Array.isArray(state.keyedFreeModels) ? state.keyedFreeModels : []) {
+      if (!item || !item.toolCalling || item.disabledAt || (Number(item.nextRetryAt || 0) > Date.now())) continue;
+      const config = configured.find(value => value.provider === item.provider && value.encrypted);
+      if (config) output.push({ ...config, model: item.model, autoFree: true, freeVerifiedAt: item.verifiedAt });
+    }
+    return output;
+  }
+
+  async recordAutoFreeAiResult(providerId, success, model, error = null, status = 0) {
+    const state = await this.ctx.storage.get("free-ai:discovery");
+    if (!state) return;
+    const anonymous = ["kilo_anonymous", "ovh_anonymous"].includes(String(providerId));
+    const key = anonymous ? "anonymousProviders" : "keyedFreeModels";
+    const list = Array.isArray(state[key]) ? state[key] : [];
+    state[key] = list.map(item => {
+      if (item.provider !== providerId || item.model !== model) return item;
+      if (success) return { ...item, disabledAt: null, nextRetryAt: null, lastError: null, lastSuccessAt: now() };
+      const retryMs = status === 429 ? 60 * 60 * 1000 : [500, 502, 503, 504].includes(status) ? 15 * 60 * 1000 : 6 * 60 * 60 * 1000;
+      return {
+        ...item,
+        disabledAt: status && ![429, 500, 502, 503, 504].includes(status) ? now() : item.disabledAt || null,
+        nextRetryAt: Date.now() + retryMs,
+        lastError: String(error || "Provider temporarily unavailable").slice(0, 220),
+        lastFailureAt: now()
+      };
+    });
+    state.updatedAt = now();
+    await this.ctx.storage.put("free-ai:discovery", state);
+  }
+
   async llmStatus() {
     const recoveredTasks = await this.recoverQuotaFailedTasks();
     const configs = await getStoredLlmProviderConfigs(this.ctx.storage);
