@@ -55,10 +55,39 @@
         </div>
         <form id="message-form" class="composer">
           <label class="sr-only" for="message-input">Задача для AI-команды</label>
-          <textarea id="message-input" rows="3" maxlength="3000" placeholder="Напиши задачу команде. Диспетчер сам назначит нужных агентов…" required></textarea>
+          <textarea id="message-input" rows="3" maxlength="3000" placeholder="Опиши, что нужно создать, исправить или улучшить в LEDERG NET…" required></textarea>
+          <div class="autonomy-controls">
+            <label>РЕЖИМ
+              <select id="task-mode">
+                <option value="autonomous_maintenance" selected>АВТОДОРАБОТКА LEDERG NET</option>
+                <option value="build_feature">ОДНА ЗАДАЧА / ФУНКЦИЯ</option>
+                <option value="site_audit">ПОЛНЫЙ АУДИТ</option>
+                <option value="idea_scan">ПОИСК ИДЕЙ</option>
+                <option value="custom">ОБЫЧНОЕ СООБЩЕНИЕ</option>
+              </select>
+            </label>
+            <label>РАБОТА, МИН
+              <select id="task-duration">
+                <option value="15">15</option>
+                <option value="60" selected>60</option>
+                <option value="180">180</option>
+                <option value="360">360</option>
+                <option value="720">720</option>
+              </select>
+            </label>
+            <label>ЦИКЛЫ
+              <select id="task-cycles">
+                <option value="3">3</option>
+                <option value="6">6</option>
+                <option value="12" selected>12</option>
+                <option value="18">18</option>
+                <option value="24">24</option>
+              </select>
+            </label>
+          </div>
           <div class="composer-foot">
-            <span id="composer-hint">ENTER — новая строка · CTRL + ENTER — отправить</span>
-            <button id="send-button" type="submit">ПОСТАВИТЬ ЗАДАЧУ <span>↗</span></button>
+            <span id="composer-hint">Автономный режим: специалисты → код → тесты → ревью · CTRL + ENTER — отправить</span>
+            <button id="send-button" type="submit">ЗАПУСТИТЬ КОМАНДУ <span>↗</span></button>
           </div>
         </form>
         <p id="notice" class="notice" role="status"></p>
@@ -70,15 +99,125 @@
           <span id="agent-count" class="count-pill">—</span>
         </div>
         <div id="agent-list" class="agent-list"><p class="empty-state">Загружаем состав…</p></div>
-        <div class="panel-subhead"><p class="eyebrow">FREE INFERENCE SOURCES</p><h3>МОДЕЛИ И API</h3></div>
-        <div id="provider-list" class="provider-list"><p class="empty-state">Загружаем каталог…</p></div>
+        <div class="panel-subhead"><p class="eyebrow">FREE INFERENCE SOURCES</p><h3>БЫСТРЫЕ ИСТОЧНИКИ</h3></div>
+        <div id="provider-list" class="provider-list"><p class="empty-state">Загружаем ссылки…</p></div>
         <div class="safety-note">
-          <b>БЕЗ КЛЮЧА</b>
-          <p>Агенты по умолчанию используют встроенный Workers AI. Автоматический поиск проверяет анонимные бесплатные API и не использует ключи из чужих GitHub-коммитов.</p>
-          <p>Анонимные сторонние модели могут сохранять запросы согласно своим правилам. Перед отправкой контекста система маскирует распознаваемые ключи, пароли и приватные ключи. Не отправляй конфиденциальные данные в бесплатные публичные модели.</p>
+          <b>СЕКРЕТЫ НЕ ПУБЛИКУЮТСЯ</b>
+          <p>Свои ключи LEDERG хранит зашифрованными и показывает только маску последних четырёх символов. Чужие ключи из GitHub не извлекаются и не используются.</p>
         </div>
       </aside>
     </main>
+
+    <section class="panel ai-lab-panel" id="ai-lab" aria-label="Каталог бесплатных AI API">
+      <div class="ai-lab-head">
+        <div>
+          <p class="eyebrow">MULTI-MODEL INTELLIGENCE NETWORK</p>
+          <h2>FREE AI <b>LAB</b></h2>
+          <p class="ai-lab-copy">Живой каталог провайдеров и моделей из GitHub-источника. Фильтруй доступ, тариф, тип модели и готовность к AI-агентам.</p>
+        </div>
+        <div class="lab-actions">
+          <span id="discovery-state" class="lab-state">CATALOG NOT LOADED</span>
+          <button id="discover-button" class="primary-button" type="button">СКАНИРОВАТЬ ИСТОЧНИКИ ↻</button>
+        </div>
+      </div>
+
+      <div class="lab-stats">
+        <div class="lab-stat"><span>ПРОВАЙДЕРЫ</span><strong id="catalog-provider-count">—</strong></div>
+        <div class="lab-stat"><span>МОДЕЛИ</span><strong id="catalog-model-count">—</strong></div>
+        <div class="lab-stat"><span>ПРОВЕРЕНО ДЛЯ АГЕНТОВ</span><strong id="agent-model-count">—</strong></div>
+        <div class="lab-stat"><span>МОИ КЛЮЧИ</span><strong id="connected-key-count">—</strong></div>
+      </div>
+
+      <div class="lab-toolbar">
+        <label class="filter-search">ПОИСК
+          <input id="provider-search" type="search" placeholder="Провайдер или model ID…">
+        </label>
+        <label>ДОСТУП
+          <select id="provider-filter-access">
+            <option value="all">Любой</option>
+            <option value="api_key">Нужен API key</option>
+            <option value="login">Вход в аккаунт</option>
+            <option value="bundled">Встроено в продукт</option>
+            <option value="none">Без пользовательского ключа</option>
+          </select>
+        </label>
+        <label>БЕСПЛАТНЫЙ ТИП
+          <select id="provider-filter-cost">
+            <option value="all">Все бесплатные варианты</option>
+            <option value="rate">Постоянный free tier</option>
+            <option value="promo">Промо / временно</option>
+            <option value="trial">Пробные кредиты</option>
+          </select>
+        </label>
+        <label>МОДАЛЬНОСТЬ
+          <select id="provider-filter-modality">
+            <option value="all">Любая</option>
+            <option value="chat">Chat</option>
+            <option value="code">Code</option>
+            <option value="reasoning">Reasoning</option>
+            <option value="vision">Vision</option>
+            <option value="image">Image</option>
+            <option value="stt">Speech-to-text</option>
+            <option value="tts">Text-to-speech</option>
+            <option value="embedding">Embeddings</option>
+          </select>
+        </label>
+        <label>СТАТУС
+          <select id="provider-filter-status">
+            <option value="all">Все</option>
+            <option value="active">Активные</option>
+            <option value="deprecated">Устаревшие</option>
+          </select>
+        </label>
+      </div>
+      <div class="lab-result-line">
+        <span id="catalog-result-count">Провайдеры не загружены</span>
+        <span id="catalog-verified-at">ИСТОЧНИК: GITHUB FREE INFERENCE</span>
+      </div>
+      <div id="catalog-list" class="catalog-list">
+        <p class="empty-state">Войди в LEDERG NET, затем запусти сканирование каталога.</p>
+      </div>
+
+      <div class="lab-bottom-grid">
+        <section class="lab-subpanel">
+          <div class="panel-subhead"><p class="eyebrow">CREDENTIAL VAULT</p><h3>МОИ ПОДКЛЮЧЁННЫЕ КЛЮЧИ</h3></div>
+          <p class="lab-help">Отображается только маска. Значение API-ключа остаётся на сервере в зашифрованном виде.</p>
+          <div id="connected-keys-list" class="connected-keys-list"><p class="empty-state">Загружаем состояние ключей…</p></div>
+        </section>
+
+        <section class="lab-subpanel">
+          <div class="panel-subhead"><p class="eyebrow">OWNER CONNECTION</p><h3>ПОДКЛЮЧИТЬ МОЙ API KEY</h3></div>
+          <form id="connect-key-form" class="connect-key-form">
+            <label>ПРОВАЙДЕР
+              <select id="key-provider" required>
+                <option value="groq">Groq</option>
+                <option value="openrouter">OpenRouter</option>
+                <option value="gemini">Google Gemini</option>
+                <option value="synap">Synap · Qwen Coder</option>
+                <option value="sambanova">SambaNova</option>
+                <option value="zai">Z.AI / Zhipu</option>
+                <option value="cerebras">Cerebras</option>
+                <option value="mistral">Mistral</option>
+              </select>
+            </label>
+            <label>MODEL ID
+              <input id="key-model" type="text" maxlength="160" placeholder="Например: qwen3-coder-30b" required>
+            </label>
+            <label>МОЙ API KEY
+              <input id="key-token" type="password" maxlength="4096" autocomplete="new-password" spellcheck="false" placeholder="Вставь личный ключ провайдера" required>
+            </label>
+            <button id="connect-key-button" class="primary-button" type="submit">ПРОВЕРИТЬ И ЗАШИФРОВАТЬ КЛЮЧ</button>
+            <p class="lab-help">Перед сохранением система проверит модель и function calling. Ключ не возвращается в браузер после отправки.</p>
+          </form>
+          <p id="key-notice" class="notice" role="status"></p>
+        </section>
+      </div>
+      <div class="safety-note lab-safety-note">
+        <b>ВАЖНО: БЕСПЛАТНО ≠ БЕЗЛИМИТНО</b>
+        <p>Каталог показывает заявленные условия источника; доступность и лимиты меняются. Тарифы с пробными кредитами и временными промо помечаются отдельно. Система подключает в автоматическую разработку только активные модели, реально прошедшие тест вызова инструментов.</p>
+        <p>Модели с доступом через Login или Bundled могут работать только в собственном приложении провайдера и не становятся автоматически API LEDERG NET. API key — только твой личный ключ, зашифрованный на сервере.</p>
+      </div>
+    </section>
 
     <footer class="footer">
       <span>LEDERG NET / AI FACTORY</span>
