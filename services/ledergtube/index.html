@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#09090d">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="LEDERGTUBE — приватная видеотека LEDERG NET с отказоустойчивым GitHub-хранилищем.">
+  <link rel="stylesheet" href="./styles.css">
+  <title>LEDERGTUBE — LEDERG NET</title>
+</head>
+<body>
+  <main class="tube-app">
+    <header class="tube-header">
+      <a class="tube-brand" href="../../" target="_top" rel="noopener"><span class="tube-mark">L.</span><span><b>LEDERG<span>TUBE</span></b><small>PRIVATE MEDIA NETWORK</small></span></a>
+      <div class="tube-header-right"><span class="tube-status"><i></i><span id="tube-state">ПОДКЛЮЧЕНИЕ</span></span><b id="tube-user">LEDERG ID</b><button id="tube-refresh" type="button" class="ghost-button">↻ ОБНОВИТЬ</button></div>
+    </header>
+
+    <section class="tube-hero">
+      <div class="hero-copy">
+        <div class="eyebrow"><i></i> LEDERG MEDIA DISTRIBUTION</div>
+        <h1>LEDERG<span>TUBE</span></h1>
+        <p>Видео и аудио внутри единой сети. Собственное распределённое хранилище, приватные репозитории и резервные копии.</p>
+        <div class="hero-actions"><button type="button" id="tube-choose" class="primary-button">＋ ЗАГРУЗИТЬ ВИДЕО</button><span>REPLICATED STORAGE · GITHUB API</span></div>
+      </div>
+      <div class="hero-art" aria-hidden="true"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="play-core">▶</div><span class="art-label art-top">LEDERG</span><span class="art-label art-bottom">MEDIA CORE</span></div>
+    </section>
+
+    <div id="tube-auth-state" class="notice" role="status">Проверяем LEDERG ID…</div>
+
+    <section id="tube-upload-panel" class="panel upload-panel">
+      <div class="panel-title"><div><small>UPLOAD CENTER</small><h2>ДОБАВИТЬ В МЕДИАТЕКУ</h2></div><span class="pill">ЧАНКИ 8 MiB · РЕПЛИКАЦИЯ ×2</span></div>
+      <div id="tube-drop" class="drop-area">
+        <div class="drop-icon">⇧</div><b>Перетащи видео сюда</b><span>или выбери файл с устройства · MP4, WebM, MOV, MKV</span>
+        <button id="tube-pick" type="button" class="ghost-button">ВЫБРАТЬ ФАЙЛ</button>
+        <input id="tube-file" type="file" accept="video/mp4,video/webm,video/quicktime,video/x-matroska,.mp4,.webm,.mov,.mkv" hidden>
+      </div>
+      <div id="tube-selected" class="selected-file" hidden><div><b id="tube-file-name">—</b><small id="tube-file-size">—</small></div><button id="tube-upload" class="primary-button" type="button">ЗАГРУЗИТЬ В ДВА УЗЛА</button></div>
+      <div id="tube-progress-wrap" class="progress-wrap" hidden><div class="progress-line"><span id="tube-progress"></span></div><div class="progress-meta"><span id="tube-progress-label">Подготовка…</span><b id="tube-progress-percent">0%</b></div></div>
+      <div id="tube-upload-status" class="form-status" role="status"></div>
+      <p class="muted small-note">Файл передаётся частями через LEDERG CORE. Токены GitHub не отправляются вместе с медиафайлами. Максимальный размер одного файла — до 2 GiB.</p>
+    </section>
+
+    <section id="tube-player-panel" class="player-panel" hidden>
+      <div class="player-frame"><video id="tube-player" controls playsinline preload="metadata"></video></div>
+      <div class="player-info"><div><small>NOW PLAYING</small><h2 id="tube-player-title">—</h2><p id="tube-player-meta">—</p></div><button id="tube-player-close" type="button" class="ghost-button">ЗАКРЫТЬ</button></div>
+    </section>
+
+    <section class="library-section">
+      <div class="panel-title library-heading"><div><small>COMMUNITY VIDEO LIBRARY</small><h2>ВИДЕОТЕКА</h2></div><span id="tube-video-count" class="pill">0 ВИДЕО</span></div>
+      <div id="tube-library-state" class="library-state">Загрузка медиатеки…</div>
+      <div id="tube-library" class="video-grid"></div>
+    </section>
+
+    <section id="tube-nodes-panel" class="panel nodes-panel" hidden>
+      <div class="panel-title"><div><small>GITHUB STORAGE CLUSTER</small><h2>УЗЛЫ ХРАНЕНИЯ</h2></div><span class="pill red-pill">OWNER CONTROL</span></div>
+      <p class="muted">Каждый токен — отдельный узел. При добавлении токена система проверяет GitHub-пользователя, приватный репозиторий и возможность создать Release. Загрузка распределяется минимум по двум активным узлам, если доступны два и более.</p>
+      <div class="node-stats">
+        <div><small>ВСЕ УЗЛЫ</small><b id="tube-node-total">0</b></div>
+        <div><small>АКТИВНЫЕ</small><b id="tube-node-active">0</b></div>
+        <div><small>ФАЙЛЫ</small><b id="tube-node-files">0</b></div>
+        <div><small>ЗАНЯТО В РЕЕСТРЕ</small><b id="tube-node-bytes">0 B</b></div>
+      </div>
+      <button id="tube-add-node-open" type="button" class="primary-button">＋ ДОБАВИТЬ GITHUB TOKEN</button>
+      <div id="tube-nodes-list" class="nodes-list"><div class="library-state">Загрузка узлов…</div></div>
+    </section>
+
+    <footer class="tube-footer"><span>© LEDERG SYSTEMS</span><span>PRIVATE MEDIA · DISTRIBUTED REPOSITORIES</span><a href="../../" target="_top" rel="noopener">НАЗАД В LEDERG NET ↗</a></footer>
+  </main>
+
+  <div id="tube-node-modal" class="modal" hidden>
+    <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="node-modal-title">
+      <button id="tube-node-close" type="button" class="modal-close" aria-label="Закрыть">×</button>
+      <small class="eyebrow-text">NEW STORAGE NODE</small>
+      <h2 id="node-modal-title">ПОДКЛЮЧИТЬ GITHUB</h2>
+      <p class="muted">Поддерживаются Fine-grained PAT и Classic PAT. Нужны права Contents: Read and write на приватный репозиторий. При автоматическом создании репозитория дополнительно потребуется право Repository creation.</p>
+      <form id="tube-node-form">
+        <label>НАЗВАНИЕ УЗЛА<input id="tube-node-label" maxlength="60" placeholder="Например: BACKUP NODE 02" required></label>
+        <label>GITHUB TOKEN<input id="tube-node-token" type="password" minlength="20" maxlength="4096" autocomplete="new-password" placeholder="github_pat_… или ghp_…" required></label>
+        <label>РЕПОЗИТОРИЙ · НЕОБЯЗАТЕЛЬНО<input id="tube-node-repo" maxlength="220" placeholder="owner/private-repository"></label>
+        <div class="token-warning"><b>ВАЖНО О СЕКРЕТЕ</b><span>При добавлении токен один раз отправляется в запросе HTTPS и может быть виден в Network именно в момент отправки из этого браузера. После проверки он шифруется AES-GCM и хранится только на сервере; в ответах и последующих загрузках токен не передаётся.</span></div>
+        <div id="tube-node-status" class="form-status" role="status"></div>
+        <button id="tube-node-submit" class="primary-button" type="submit">ПРОВЕРИТЬ ПРАВА И ДОБАВИТЬ</button>
+      </form>
+    </section>
+  </div>
+  <script src="./app.js" defer></script>
+</body>
+</html>
