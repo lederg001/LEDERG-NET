@@ -1843,7 +1843,7 @@ export class FactoryControl extends DurableObject {
         headers,
         redirect: "error"
       }, { attempts: 2, timeoutMs: 15000 });
-      const raw = await limitedText(response, 2 * 1024 * 1024);
+      const raw = await limitedText(response, 8 * 1024 * 1024);
       let data = {};
       try { data = raw ? JSON.parse(raw) : {}; } catch {}
       if (!response.ok || !Array.isArray(data.data)) {
