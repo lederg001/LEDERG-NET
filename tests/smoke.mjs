@@ -370,6 +370,15 @@ test('AI Factory contains durable recovery for previously failed Workers AI quot
   assert.match(factoryWorker, /legacy_ai_quota_recovered/);
   assert.match(factoryWorker, /WORKERS_AI_QUOTA_EXHAUSTED/);
 });
+
+test('Gemini tool-call thought signatures survive the second agent request', () => {
+  assert.match(factoryWorker, /function toGeminiCompatibleMessages/);
+  assert.match(factoryWorker, /config\.provider === "gemini"\s*\? toGeminiCompatibleMessages\(messages\)/);
+  assert.match(factoryWorker, /extra_content: call\.extra_content/);
+  assert.match(factoryWorker, /providerId === "gemini"/);
+  assert.match(factoryWorker, /LLM_PROVIDER_ROUNDTRIP_FAILED/);
+  assert.match(factoryWorker, /role: "tool", tool_call_id: completedCalls\[0\]\.id/);
+});
 test('AI Factory validates and rotates across independent external AI API providers', () => {
   for (const provider of ['openai', 'groq', 'openrouter', 'deepseek', 'mistral', 'gemini', 'together']) {
     assert.match(factoryWorker, new RegExp('^  ' + provider + ':', 'm'));
