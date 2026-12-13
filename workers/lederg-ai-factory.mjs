@@ -1079,8 +1079,13 @@ export class FactoryControl extends DurableObject {
       task.cancelRequested = true;
       task.updatedAt = now();
       task.events.push({ at: now(), agent: "system", message: task.status === "running" ? "Запрошена остановка. Текущий этап завершится безопасно." : "Задача отменена администратором." });
-      if (task.status === "queued") task.status = "cancelled";
+      if (["queued", "waiting_for_ai"].includes(task.status)) {
+        task.status = "cancelled";
+        task.completedAt = now();
+        task.aiWaitUntil = null;
+      }
       await this.ctx.storage.put("task:" + task.id, task);
+      await this.ctx.storage.setAlarm(Date.now() + 100);
       return json({ ok: true, task });
     }
     if (path === "ideas" && request.method === "GET") return json({ ok: true, ideas: await this.listIdeas() });
@@ -1513,9 +1518,36 @@ export class FactoryControl extends DurableObject {
     const settings = await this.getSettings();
     if (settings.paused) return;
     const tasks = await this.listTasks(50);
+    const currentTime = Date.now();
+    let nextQuotaProbeAt = null;
+    for (const waiting of tasks.filter(item => item.status === "waiting_for_ai")) {
+      if (waiting.cancelRequested) {
+        waiting.status = "cancelled";
+        waiting.completedAt = now();
+        waiting.updatedAt = now();
+        await this.ctx.storage.put("task:" + waiting.id, waiting);
+        await this.addTaskEvent(waiting.id, { agent: "system", type: "task_cancelled", message: "Ожидавшая квоту задача отменена владельцем." });
+        continue;
+      }
+      const resumeAt = Date.parse(waiting.aiWaitUntil || "");
+      if (!Number.isFinite(resumeAt) || resumeAt <= currentTime) {
+        waiting.status = "queued";
+        waiting.aiWaitUntil = null;
+        waiting.error = null;
+        waiting.progressLabel = "Повторная проверка AI-провайдера · продолжаю сохранённые этапы";
+        waiting.updatedAt = now();
+        await this.ctx.storage.put("task:" + waiting.id, waiting);
+        await this.addTaskEvent(waiting.id, { agent: "system", type: "ai_quota_probe", message: "Запланированная проверка лимита AI началась. Ранее завершённые этапы сохранены." });
+      } else {
+        nextQuotaProbeAt = nextQuotaProbeAt == null ? resumeAt : Math.min(nextQuotaProbeAt, resumeAt);
+      }
+    }
     const task = tasks.filter(item => ["running", "queued"].includes(item.status))
       .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))[0];
-    if (!task) return;
+    if (!task) {
+      if (nextQuotaProbeAt != null) await this.ctx.storage.setAlarm(Math.max(Date.now() + 100, nextQuotaProbeAt));
+      return;
+    }
     if (task.cancelRequested) {
       task.status = "cancelled";
       task.updatedAt = now();
@@ -1649,7 +1681,9 @@ export class FactoryControl extends DurableObject {
         task.progressLabel = "Работают: " + batch.join(", ");
         task.updatedAt = now();
         await this.ctx.storage.put("task:" + task.id, task);
-        await Promise.allSettled(batch.map(agentId => runAgent(this, task, settings, agentId)));
+        const waveResults = await Promise.allSettled(batch.map(agentId => runAgent(this, task, settings, agentId)));
+        const quotaFailure = waveResults.find(item => item.status === "rejected" && item.reason?.code === WORKERS_AI_QUOTA_ERROR);
+        if (quotaFailure) throw quotaFailure.reason;
         const latest = await this.ctx.storage.get("task:" + task.id) || task;
         if (latest.cancelRequested) {
           latest.status = "cancelled";
@@ -1687,6 +1721,23 @@ export class FactoryControl extends DurableObject {
       throw new Error("UNKNOWN_TASK_PHASE: " + String(task.phase));
     } catch (error) {
       const latest = await this.ctx.storage.get("task:" + task.id) || task;
+      if (error?.code === WORKERS_AI_QUOTA_ERROR) {
+        const retryAt = Math.max(Date.now() + 60000, Number(error.retryAt) || Date.now() + 60 * 60 * 1000);
+        latest.status = "waiting_for_ai";
+        latest.aiWaitUntil = new Date(retryAt).toISOString();
+        latest.alarmAttempts = 0;
+        latest.error = String(error?.message || error).slice(0, 400);
+        latest.progressLabel = "Workers AI: квота исчерпана · сохранённые этапы ждут резервный провайдер или повторную проверку";
+        latest.updatedAt = now();
+        await this.ctx.storage.put("task:" + task.id, latest);
+        await this.addTaskEvent(task.id, {
+          agent: "system",
+          type: "ai_quota_wait",
+          message: "Дневная квота Workers AI исчерпана. Задача приостановлена без потери результатов; повторная проверка: " + latest.aiWaitUntil + ". Резервный API позволит продолжить сразу."
+        });
+        await this.ctx.storage.setAlarm(retryAt);
+        return;
+      }
       latest.alarmAttempts = Number(latest.alarmAttempts || 0) + 1;
       latest.error = String(error?.message || error).slice(0, 400);
       latest.updatedAt = now();
