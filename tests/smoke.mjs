@@ -380,6 +380,13 @@ test('AI Factory validates and rotates across independent external AI API provid
   assert.match(factoryWorker, /lastVerifiedAt/);
   assert.ok(factoryWorker.includes('if (config.provider === "deepseek") body.thinking = { type: "disabled" };'));
   assert.match(factoryWorker, /tool_choice: "auto"/);
+  assert.match(factoryWorker, /responsesUrl: "https:\/\/api\.openai\.com\/v1\/responses"/);
+  assert.match(factoryWorker, /apiMode: "responses"/);
+  assert.match(factoryWorker, /function toOpenAiResponsesInput/);
+  assert.match(factoryWorker, /type: "function_call_output"/);
+  assert.match(factoryWorker, /openai_reasoning_items/);
+  assert.match(factoryWorker, /tool_choice: "required"/);
+  assert.match(factoryWorker, /store: false/);
   assert.match(factoryWorker, /LLM_MODEL_TOOLS_UNSUPPORTED/);
   assert.match(factoryWorker, /disabledReason/);
   assert.match(app, /factory-llm-connections/);
