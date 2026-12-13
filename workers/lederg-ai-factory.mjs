@@ -1826,11 +1826,68 @@ export class FactoryControl extends DurableObject {
     }
   }
 
+  async recoverQuotaFailedTasks() {
+    const tasks = await this.ctx.storage.list({ prefix: "task:" });
+    const quotaPattern = /\\b(?:4006|3036)\\b|daily free allocation|10,?000\\s+neurons/i;
+    const quota = await this.ctx.storage.get(WORKERS_AI_QUOTA_KEY);
+    const fallback = await this.ctx.storage.get("llm:fallback");
+    let recovered = 0;
+    for (const task of tasks.values()) {
+      if (!["failed", "completed_with_warnings"].includes(task.status)) continue;
+      const taskError = String(task.error || "");
+      const suffix = Number(task.cycleIndex) ? ":cycle:" + Number(task.cycleIndex) : "";
+      const resultEntries = await this.ctx.storage.list({ prefix: "agent-result:" + task.id + suffix + ":" });
+      const failedResults = Array.from(resultEntries.entries()).filter(([, result]) => result?.failed);
+      const hasQuotaFailure = quotaPattern.test(taskError) ||
+        failedResults.some(([, result]) => quotaPattern.test(String(result?.output?.error || result?.error || "")));
+      if (!hasQuotaFailure) continue;
+
+      for (const [key] of failedResults) await this.ctx.storage.delete(key);
+      const lock = quota?.exhausted && Number(quota.retryAt) > Date.now()
+        ? quota
+        : await registerWorkersAiQuota(this.ctx.storage);
+      task.status = fallback?.encrypted ? "queued" : "waiting_for_ai";
+      task.phase = "agents";
+      task.agentCursor = 0;
+      task.completedAt = null;
+      task.error = null;
+      task.aiWaitUntil = fallback?.encrypted ? null : new Date(Number(lock.retryAt)).toISOString();
+      task.alarmAttempts = 0;
+      task.progress = Math.min(95, Math.max(10, Number(task.progress || 0)));
+      task.progressLabel = fallback?.encrypted
+        ? "Восстанавливаю задачу · перехожу на резервный AI-провайдер"
+        : "Восстанавливаю задачу · ожидаю доступность AI-провайдера";
+      task.updatedAt = now();
+      await this.ctx.storage.put("task:" + task.id, task);
+      await this.addTaskEvent(task.id, {
+        agent: "system",
+        type: "legacy_ai_quota_recovered",
+        message: "Обнаружена завершённая ранее задача с ошибкой лимита Workers AI. Неудачные ответы агентов сняты для повтора; успешные результаты и рабочие изменения сохранены."
+      });
+      recovered += 1;
+    }
+    if (recovered && !(await this.getSettings()).paused) {
+      const queued = Array.from((await this.ctx.storage.list({ prefix: "task:" })).values())
+        .some(task => task.status === "queued");
+      if (queued) await this.ctx.storage.setAlarm(Date.now() + 100);
+      else {
+        const waiting = Array.from((await this.ctx.storage.list({ prefix: "task:" })).values())
+          .filter(task => task.status === "waiting_for_ai" && task.aiWaitUntil)
+          .map(task => Date.parse(task.aiWaitUntil))
+          .filter(value => Number.isFinite(value));
+        if (waiting.length) await this.ctx.storage.setAlarm(Math.max(Date.now() + 100, Math.min(...waiting)));
+      }
+    }
+    return recovered;
+  }
+
   async llmStatus() {
+    const recoveredTasks = await this.recoverQuotaFailedTasks();
     const config = await this.ctx.storage.get("llm:fallback");
     const quota = await this.ctx.storage.get(WORKERS_AI_QUOTA_KEY);
     const provider = config ? LLM_FALLBACK_PROVIDERS[config.provider] : null;
     return {
+      recoveredTasks,
       fallback: config && provider ? {
         connected: true,
         provider: config.provider,
@@ -1911,6 +1968,7 @@ export class FactoryControl extends DurableObject {
         connectedBy: actor
       });
       await this.addAudit({ actor, action: "llm_fallback_connected", target: providerId + "/" + model });
+      await this.recoverQuotaFailedTasks();
       const resumed = await this.resumeWaitingAiTasks();
       return json({
         ok: true,
