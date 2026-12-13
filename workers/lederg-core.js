@@ -30,7 +30,7 @@ function corsHeaders(origin) {
   return {
     "Access-Control-Allow-Origin": origin === PORTAL_ORIGIN ? PORTAL_ORIGIN : "null",
     "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, HEAD, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Accept, Range, Authorization",
+    "Access-Control-Allow-Headers": "Content-Type, Accept, Range, Authorization, X-Media-Size",
     "Access-Control-Allow-Credentials": "true",
     "Access-Control-Expose-Headers": "Accept-Ranges, Content-Length, Content-Range, Content-Type",
     "Vary": "Origin",
@@ -832,6 +832,80 @@ async function factoryRoute(request, env, url) {
   return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
 }
 
+async function factoryMediaFetch(env, path, options = {}) {
+  const method = options.method || "GET";
+  const headers = new Headers(options.headers || {});
+  if (!headers.has("Accept")) headers.set("Accept", "application/json");
+  const body = ["GET", "HEAD"].includes(method) ? undefined : options.body;
+  const request = new Request("https://factory.internal/media" + path, { method, headers, body, redirect: "manual" });
+  return env.FACTORY
+    ? env.FACTORY.fetch(request)
+    : fetch(FACTORY_ORIGIN + "/media" + path, { method, headers, body, redirect: "manual", cf: { cacheTtl: 0 } });
+}
+
+async function loadFactoryMedia(env, kind) {
+  const query = kind ? "?kind=" + encodeURIComponent(kind) : "";
+  const response = await factoryMediaFetch(env, "/list" + query);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.ok === false) throw new Error(data.error?.message || "LEDERGTUBE media library unavailable.");
+  return { configured: Boolean(data.configured), items: Array.isArray(data.items) ? data.items : [] };
+}
+
+async function ledertubeRoute(request, env, url) {
+  if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "LEDERGTUBE API доступен только из LEDERG NET.", 403, PORTAL_ORIGIN);
+  if (request.method === "GET" && url.pathname === "/api/ledergtube/list") {
+    try {
+      const library = await loadFactoryMedia(env, url.searchParams.get("kind") || "");
+      return json({ ok: true, configured: library.configured, items: library.items }, 200, corsHeaders(PORTAL_ORIGIN));
+    } catch (error) {
+      return fail("LEDERGTUBE_LIBRARY_ERROR", String(error.message || error).slice(0, 260), 503, PORTAL_ORIGIN);
+    }
+  }
+  if (request.method === "POST" && url.pathname === "/api/ledergtube/upload") {
+    let session = null;
+    try { session = await getNetSession(request); }
+    catch (_) { return fail("AUTH_UPSTREAM", "Сервис учётных записей временно недоступен.", 503, PORTAL_ORIGIN); }
+    if (!session) return fail("AUTH_REQUIRED", "Войди в LEDERG NET, чтобы загружать видео и музыку.", 401, PORTAL_ORIGIN);
+    if (!rateLimit(request, "ledergtube-upload:" + String(session.user.login || "user"), 8, 60000)) return fail("MEDIA_UPLOAD_RATE_LIMIT", "Слишком много загрузок. Попробуй позже.", 429, PORTAL_ORIGIN);
+    const size = Number(request.headers.get("X-Media-Size") || request.headers.get("Content-Length") || 0);
+    if (size > 90 * 1024 * 1024) return fail("MEDIA_TOO_LARGE", "Лимит одного файла — 90 MiB.", 413, PORTAL_ORIGIN);
+    const headers = new Headers({
+      "Authorization": "Bearer " + session.token,
+      "Accept": "application/json"
+    });
+    const contentType = request.headers.get("Content-Type");
+    if (contentType) headers.set("Content-Type", contentType);
+    if (request.headers.get("X-Media-Size")) headers.set("X-Media-Size", request.headers.get("X-Media-Size"));
+    else if (request.headers.get("Content-Length")) headers.set("X-Media-Size", request.headers.get("Content-Length"));
+    try {
+      const upstream = await factoryMediaFetch(env, "/upload" + url.search, { method: "POST", headers, body: request.body });
+      const responseHeaders = new Headers(corsHeaders(PORTAL_ORIGIN));
+      responseHeaders.set("Content-Type", upstream.headers.get("Content-Type") || "application/json; charset=utf-8");
+      responseHeaders.set("Cache-Control", "no-store");
+      return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
+    } catch (error) {
+      return fail("LEDERGTUBE_UPLOAD_UPSTREAM", String(error.message || error).slice(0, 260), 502, PORTAL_ORIGIN);
+    }
+  }
+  const deleteMatch = url.pathname.match(/^\/api\/ledergtube\/media\/([a-f0-9-]{36})$/i);
+  if (request.method === "DELETE" && deleteMatch) {
+    let session = null;
+    try { session = await getNetSession(request); }
+    catch (_) { return fail("AUTH_UPSTREAM", "Сервис учётных записей временно недоступен.", 503, PORTAL_ORIGIN); }
+    if (!session) return fail("AUTH_REQUIRED", "Войди в LEDERG NET.", 401, PORTAL_ORIGIN);
+    if (!["owner", "admin"].includes(String(session.user.role || "").toLowerCase())) return fail("ADMIN_REQUIRED", "Удалять публикации могут только администраторы LEDERG.", 403, PORTAL_ORIGIN);
+    const headers = { "Authorization": "Bearer " + session.token, "Accept": "application/json" };
+    try {
+      const upstream = await factoryMediaFetch(env, "/" + deleteMatch[1], { method: "DELETE", headers });
+      const responseHeaders = new Headers(corsHeaders(PORTAL_ORIGIN));
+      responseHeaders.set("Content-Type", upstream.headers.get("Content-Type") || "application/json; charset=utf-8");
+      return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
+    } catch (error) {
+      return fail("LEDERGTUBE_DELETE_UPSTREAM", String(error.message || error).slice(0, 240), 502, PORTAL_ORIGIN);
+    }
+  }
+  return fail("NOT_FOUND", "LEDERGTUBE API route not found.", 404, PORTAL_ORIGIN);
+}
 
 function normalizeNeiroHistory(value) {
   if (!Array.isArray(value) || value.length < 1 || value.length > 16) throw new Error("INVALID_HISTORY");
@@ -1207,6 +1281,50 @@ async function panzerRoute(request, env, url) {
   return fail("NOT_FOUND", "LEDERG PANZER route not found.", 404, PORTAL_ORIGIN);
 }
 
+async function uploadMusicToMedia(request, env, session) {
+  const form = await request.formData();
+  const file = form.get("file");
+  if (!file || typeof file.stream !== "function" || !file.name) return fail("FILE_REQUIRED", "Выберите аудиофайл.", 400, PORTAL_ORIGIN);
+  if (file.size < 1 || file.size > MAX_TRACK_BYTES) return fail("FILE_TOO_LARGE", "Лимит одного аудиофайла LEDERG MUSIC — 15 MiB. Для больших аудиофайлов используй LEDERGTUBE.", 413, PORTAL_ORIGIN);
+  const mimeByExtension = { mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", ogg: "audio/ogg", opus: "audio/ogg", wav: "audio/wav", flac: "audio/flac" };
+  const extension = String(file.name).split(".").pop().toLowerCase();
+  const contentType = mimeByExtension[extension] || file.type || "";
+  const params = new URLSearchParams({
+    filename: file.name,
+    title: String(form.get("title") || file.name.replace(/\.[^.]+$/, "")).slice(0, 120),
+    description: String(form.get("album") || "").slice(0, 4000),
+    kind: "audio",
+    artist: String(form.get("artist") || "").slice(0, 100),
+    album: String(form.get("album") || "").slice(0, 100),
+    duration: String(Math.max(0, Math.min(86400, Number(form.get("duration") || 0) || 0)))
+  });
+  const headers = {
+    "Authorization": "Bearer " + session.token,
+    "Accept": "application/json",
+    "Content-Type": contentType,
+    "X-Media-Size": String(file.size)
+  };
+  const response = await factoryMediaFetch(env, "/upload?" + params.toString(), { method: "POST", headers, body: file.stream() });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.ok) throw new Error(data.error?.message || "LEDERGTUBE audio upload failed.");
+  const item = data.item || {};
+  return json({ ok: true, track: {
+    id: item.id, name: item.title, title: item.title, artist: item.artist || "", album: item.album || "",
+    duration: item.duration || 0, size: item.size || file.size, contentType: item.contentType || contentType,
+    playUrl: item.downloadUrl, coverUrl: item.coverUrl || ""
+  } }, 201, corsHeaders(PORTAL_ORIGIN));
+}
+
+async function deleteMediaFromFactory(env, session, mediaId) {
+  const response = await factoryMediaFetch(env, "/" + mediaId, {
+    method: "DELETE",
+    headers: { "Authorization": "Bearer " + session.token, "Accept": "application/json" }
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.ok) throw new Error(data.error?.message || "Unable to delete media.");
+  return data;
+}
+
 async function musicRoute(request, env, url) {
   let session = null;
   try { session = await getNetSession(request); }
@@ -1218,12 +1336,26 @@ async function musicRoute(request, env, url) {
     return fail("ADMIN_REQUIRED", "Удаление треков доступно только администраторам LEDERG.", 403, PORTAL_ORIGIN);
   }
   if (request.method === "GET" && path === "/api/music/tracks") {
-    try { return json(await listTracks(env), 200, corsHeaders(PORTAL_ORIGIN)); }
-    catch (error) { return fail("MUSIC_LIBRARY_ERROR", error.message, error.status === 404 ? 404 : 503, PORTAL_ORIGIN); }
+    let legacyTracks = [];
+    let mediaLibrary = { configured: false, items: [] };
+    try { const legacy = await listTracks(env); legacyTracks = Array.isArray(legacy.tracks) ? legacy.tracks : []; } catch (_) {}
+    try { mediaLibrary = await loadFactoryMedia(env, "audio"); } catch (_) {}
+    const mediaTracks = mediaLibrary.items.map(item => ({
+      id: item.id, name: item.title, title: item.title, artist: item.artist || item.uploadedBy || "",
+      album: item.album || "", duration: Number(item.duration || 0), size: item.size,
+      contentType: item.contentType, playUrl: item.downloadUrl, coverUrl: item.coverUrl || ""
+    }));
+    if (!legacyTracks.length && !mediaLibrary.configured && !mediaTracks.length) {
+      return fail("MUSIC_LIBRARY_ERROR", "Подключи media storage в админ-панели или настрой прежнее хранилище музыки.", 503, PORTAL_ORIGIN);
+    }
+    return json({ ok: true, configured: true, storage: mediaLibrary.configured ? "github-releases" : "github-contents", tracks: [...mediaTracks, ...legacyTracks] }, 200, corsHeaders(PORTAL_ORIGIN));
   }
   if (request.method === "POST" && path === "/api/music/upload") {
-    try { return await uploadTrack(request, env); }
-    catch (error) { return fail("MUSIC_UPLOAD_ERROR", error.message, error.status || 502, PORTAL_ORIGIN); }
+    try {
+      const mediaLibrary = await loadFactoryMedia(env, "audio").catch(() => ({ configured: false }));
+      if (mediaLibrary.configured) return await uploadMusicToMedia(request, env, session);
+      return await uploadTrack(request, env);
+    } catch (error) { return fail("MUSIC_UPLOAD_ERROR", error.message, error.status || 502, PORTAL_ORIGIN); }
   }
   if (request.method === "GET" && path.startsWith("/api/music/cover/")) {
     try { return await serveMusicCover(request, env, path.slice("/api/music/cover/".length)); }
@@ -1234,8 +1366,11 @@ async function musicRoute(request, env, url) {
     catch (error) { return fail("MUSIC_PLAY_ERROR", error.message, error.status || 502, PORTAL_ORIGIN); }
   }
   if (request.method === "DELETE" && path.startsWith("/api/music/tracks/")) {
-    try { return await deleteTrack(request, env, path.slice("/api/music/tracks/".length)); }
-    catch (error) { return fail("MUSIC_DELETE_ERROR", error.message, error.status || 502, PORTAL_ORIGIN); }
+    const rawId = path.slice("/api/music/tracks/".length);
+    try {
+      if (/^[a-f0-9-]{36}$/i.test(rawId)) return json(await deleteMediaFromFactory(env, session, rawId), 200, corsHeaders(PORTAL_ORIGIN));
+      return await deleteTrack(request, env, rawId);
+    } catch (error) { return fail("MUSIC_DELETE_ERROR", error.message, error.status || 502, PORTAL_ORIGIN); }
   }
   return fail("NOT_FOUND", "Music API route not found.", 404, PORTAL_ORIGIN);
 }
@@ -1300,6 +1435,10 @@ export default {
       if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "Admin API доступен только из LEDERG NET.", 403, origin);
       try { return await adminRoute(request, url); }
       catch (_) { return fail("ADMIN_UPSTREAM", "Панель администрирования временно недоступна.", 503, PORTAL_ORIGIN); }
+    }
+    if (url.pathname.startsWith("/api/ledergtube/")) {
+      try { return await ledertubeRoute(request, env, url); }
+      catch (error) { return fail("LEDERGTUBE_ERROR", String(error.message || error).slice(0, 260), 502, PORTAL_ORIGIN); }
     }
     if (url.pathname.startsWith("/api/panzer/")) {
       if (!allowedOrigin(request)) return fail("ORIGIN_REJECTED", "PANZER API доступен только из LEDERG NET.", 403, origin);

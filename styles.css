@@ -197,3 +197,13 @@
 .factory-git-pat-fallback{margin:12px 0;padding:12px;border:1px solid #302631;border-radius:10px;background:#100f15}
 .factory-git-pat-fallback summary{color:#b4aab7;font-size:10px;font-weight:900;cursor:pointer}
 .factory-git-pat-fallback[open]{display:grid;gap:10px}
+
+#media-storage-owner-only[hidden]{display:none}
+.media-storage-card{margin-top:16px}
+.media-storage-card .media-storage-wide{grid-column:1/-1}
+.media-storage-card .admin-form-status{display:block;margin-top:8px}
+.media-storage-card .admin-card-head{margin-top:15px}
+.media-storage-card .admin-row-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.media-storage-card .admin-row-actions a,.media-storage-card .admin-row-actions button{border:1px solid #3b3038;border-radius:8px;background:#141219;color:#ddd;padding:8px 10px;font-size:10px;font-weight:800;cursor:pointer;text-decoration:none}
+.media-storage-card .admin-row-actions a:hover,.media-storage-card .admin-row-actions button:hover{border-color:#ed1b2f;color:#fff}
+.media-storage-card .admin-row-actions button:disabled{opacity:.5;cursor:wait}
