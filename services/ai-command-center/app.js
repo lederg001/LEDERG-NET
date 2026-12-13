@@ -176,12 +176,23 @@
     return verified;
   }
 
-  function matchesFilters(provider, models) {
+  function modelIsVerified(provider, model, verified = connectedModels()) {
+    return verified.has(String(provider.providerId || provider.catalogId) + "::" + String(model.id));
+  }
+
+  function modelMatchesCapability(provider, model, capability, verified) {
+    if (capability === "agent") return Boolean(model.agentCompatible);
+    if (capability === "verified") return modelIsVerified(provider, model, verified);
+    return true;
+  }
+
+  function matchesFilters(provider, models, verified = connectedModels()) {
     const query = String($("provider-search").value || "").trim().toLowerCase();
     const access = $("provider-filter-access").value;
     const cost = $("provider-filter-cost").value;
     const modality = $("provider-filter-modality").value;
     const status = $("provider-filter-status").value;
+    const capability = $("provider-filter-agent").value;
     if (access === "api_key" && !provider.keyRequired) return false;
     if (access === "login" && provider.accessMethod !== "login") return false;
     if (access === "bundled" && provider.accessMethod !== "bundled") return false;
@@ -192,10 +203,11 @@
     if (status === "deprecated" && provider.status === "active") return false;
     const matchingModels = models.filter(model => {
       if (modality !== "all" && String(model.modality).toLowerCase() !== modality) return false;
+      if (!modelMatchesCapability(provider, model, capability, verified)) return false;
       if (!query) return true;
       return [provider.name, model.id, model.modality, model.cost].some(value => String(value || "").toLowerCase().includes(query));
     });
-    if (modality !== "all" || query) return matchingModels.length > 0;
+    if (modality !== "all" || capability !== "all" || query) return matchingModels.length > 0;
     return true;
   }
 
@@ -216,11 +228,12 @@
     for (const provider of providers) {
       const key = provider.catalogId || provider.name;
       const allModels = providerModels.get(key) || [];
-      if (!matchesFilters(provider, allModels)) continue;
+      if (!matchesFilters(provider, allModels, verified)) continue;
       const query = String($("provider-search").value || "").trim().toLowerCase();
       const modality = $("provider-filter-modality").value;
       const filteredModels = allModels.filter(model => {
         if (modality !== "all" && String(model.modality).toLowerCase() !== modality) return false;
+        if (!modelMatchesCapability(provider, model, $("provider-filter-agent").value, verified)) return false;
         if (!query) return true;
         return [provider.name, model.id, model.modality, model.cost].some(value => String(value || "").toLowerCase().includes(query));
       });
@@ -247,7 +260,7 @@
         info.append(make("small", "catalog-model-meta", modalityLabel(model.modality) + " · " + model.cost + " · контекст " + (model.context || "—") + " · RPM " + (model.rpm || "—") + " · RPD " + (model.rpd || "—")));
         const actions = make("div", "catalog-model-tags");
         actions.append(make("span", "model-tag", model.agentCompatible ? "ТИП: АГЕНТ" : "НЕ ЧАТ-АГЕНТ"));
-        const isVerified = verified.has(String(provider.providerId || provider.catalogId) + "::" + String(model.id));
+        const isVerified = modelIsVerified(provider, model, verified);
         if (isVerified) actions.append(make("span", "model-tag model-verified", "LIVE TOOL TEST ✓"));
         else if (model.agentCompatible) actions.append(make("span", "model-tag model-unverified", "ЕЩЁ НЕ ПРОВЕРЕНА"));
         row.append(info, actions);
@@ -281,6 +294,25 @@
     $("catalog-verified-at").textContent = state.ai?.freeAiDiscovery?.catalogVerified
       ? "КАТАЛОГ ПРОВЕРЕН: " + state.ai.freeAiDiscovery.catalogVerified
       : "ИСТОЧНИК: GITHUB FREE INFERENCE";
+  }
+
+  function renderAnonymousRoutes() {
+    const list = $("anonymous-routes-list");
+    const items = state.ai?.freeAiDiscovery?.anonymousProviders || [];
+    const fragment = document.createDocumentFragment();
+    if (!items.length) fragment.append(make("p", "empty-state", "Пока нет подтверждённых анонимных моделей. Они появятся после live-теста."));
+    for (const item of items) {
+      const row = make("div", "connected-key-card");
+      const heading = make("div", "connected-key-heading");
+      heading.append(make("b", "", item.providerLabel || item.provider || "PUBLIC API"));
+      heading.append(make("span", "key-status connected", "БЕЗ КЛЮЧА · LIVE ✓"));
+      row.append(heading);
+      row.append(make("div", "connected-key-meta", item.model || ""));
+      row.append(make("small", "", "Function calling проверен · " + (item.verifiedAt ? "проверено " + new Date(item.verifiedAt).toLocaleString("ru-RU") : "статус неизвестен")));
+      if (item.lastError) row.append(make("small", "key-error", item.lastError));
+      fragment.append(row);
+    }
+    list.replaceChildren(fragment);
   }
 
   function renderConnectedKeys() {
@@ -324,6 +356,21 @@
     $("discover-button").disabled = false;
     renderCatalog();
     renderConnectedKeys();
+    renderAnonymousRoutes();
+    const errors = discovery.errors || [];
+    const errorBox = $("discovery-errors");
+    if (errors.length) {
+      const fragment = document.createDocumentFragment();
+      for (const item of errors.slice(0, 10)) {
+        const row = make("div", "discovery-error-item", (item.source || "Источник") + " · " + (item.status ? "HTTP " + item.status + " · " : "") + (item.error || "ошибка проверки"));
+        fragment.append(row);
+      }
+      errorBox.replaceChildren(fragment);
+      errorBox.hidden = false;
+    } else {
+      errorBox.replaceChildren();
+      errorBox.hidden = true;
+    }
   }
 
   async function refreshAiLab() {
@@ -337,6 +384,7 @@
         $("catalog-list").replaceChildren(make("p", "empty-state", error.message || "Войди в LEDERG NET, чтобы загрузить каталог."));
       }
       $("connected-keys-list").replaceChildren(make("p", "empty-state", "Данные ключей доступны только после авторизации."));
+      $("anonymous-routes-list").replaceChildren(make("p", "empty-state", "Статус анонимных API доступен после авторизации."));
     }
   }
 
@@ -459,7 +507,7 @@
     }
   });
 
-  for (const id of ["provider-search", "provider-filter-access", "provider-filter-cost", "provider-filter-modality", "provider-filter-status"]) {
+  for (const id of ["provider-search", "provider-filter-access", "provider-filter-cost", "provider-filter-modality", "provider-filter-status", "provider-filter-agent"]) {
     $(id).addEventListener("input", renderCatalog);
     $(id).addEventListener("change", renderCatalog);
   }
