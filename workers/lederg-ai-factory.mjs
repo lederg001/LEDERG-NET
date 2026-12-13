@@ -20,6 +20,22 @@ const REPO_API = "https://api.github.com/repos/lederg001/LEDERG-NET";
 const MAIL_ORIGIN = "https://ledmail.cc.cd";
 const DEFAULT_MODEL = "@cf/zai-org/glm-4.7-flash";
 const FALLBACK_MODEL = "@cf/openai/gpt-oss-20b";
+const WORKERS_AI_QUOTA_KEY = "workers-ai:quota";
+const WORKERS_AI_QUOTA_ERROR = "WORKERS_AI_QUOTA_EXHAUSTED";
+const LLM_FALLBACK_PROVIDERS = Object.freeze({
+  groq: {
+    label: "Groq",
+    modelsUrl: "https://api.groq.com/openai/v1/models",
+    chatUrl: "https://api.groq.com/openai/v1/chat/completions",
+    defaultModel: "openai/gpt-oss-20b"
+  },
+  openrouter: {
+    label: "OpenRouter",
+    modelsUrl: "https://openrouter.ai/api/v1/models",
+    chatUrl: "https://openrouter.ai/api/v1/chat/completions",
+    defaultModel: "openrouter/free"
+  }
+});
 const MAX_TASKS_PER_DAY = 16;
 const MAX_ACTIVE_TASKS = 3;
 const REPOSITORY_BATCH_SIZE = 10;
@@ -532,11 +548,133 @@ function agentSystemPrompt(agentId) {
   return common + "\n" + agentRolePrompt(agentId);
 }
 
-async function callAgentModel(env, model, messages, tools) {
-  if (!env.AI || typeof env.AI.run !== "function") throw new Error("WORKERS_AI_BINDING_MISSING");
-  const candidates = [model || DEFAULT_MODEL, FALLBACK_MODEL].filter((value, index, list) => list.indexOf(value) === index);
+function makeWorkersAiQuotaError(retryAt, attempts = 1) {
+  const error = new Error(
+    "Workers AI исчерпал дневную квоту 10 000 neurons. Задача сохранена; следующая проверка запланирована на " +
+    new Date(retryAt).toISOString() + ". Подключи резервный AI API, чтобы продолжить без ожидания."
+  );
+  error.code = WORKERS_AI_QUOTA_ERROR;
+  error.retryAt = retryAt;
+  error.probeFailures = attempts;
+  return error;
+}
+
+async function registerWorkersAiQuota(storage) {
+  const previous = await storage.get(WORKERS_AI_QUOTA_KEY);
+  const probeFailures = Math.min(8, Number(previous?.probeFailures || 0) + 1);
+  const delayMs = Math.min(12 * 60 * 60 * 1000, 60 * 60 * 1000 * (2 ** (probeFailures - 1)));
+  const retryAt = Date.now() + delayMs;
+  const state = {
+    exhausted: true,
+    detectedAt: previous?.detectedAt || now(),
+    lastFailureAt: now(),
+    probeFailures,
+    retryAt
+  };
+  await storage.put(WORKERS_AI_QUOTA_KEY, state);
+  return state;
+}
+
+async function callExternalLlm(control, config, messages, tools) {
+  const provider = LLM_FALLBACK_PROVIDERS[config?.provider];
+  if (!provider || !config?.encrypted || !config?.model) throw new Error("LLM_FALLBACK_NOT_CONFIGURED");
+  if (!control.env.FACTORY_VAULT_KEY) throw new Error("LLM_FALLBACK_VAULT_NOT_CONFIGURED");
+  const apiKey = await decryptValue(control.env.FACTORY_VAULT_KEY, config.encrypted);
+  const body = {
+    model: config.model,
+    messages: normalizeWorkersAiMessages(messages),
+    max_tokens: 2600,
+    temperature: 0.2
+  };
+  if (Array.isArray(tools) && tools.length) {
+    body.tools = tools;
+    body.tool_choice = "auto";
+  }
+  const headers = {
+    "Authorization": "Bearer " + apiKey,
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+  };
+  if (config.provider === "openrouter") {
+    headers["HTTP-Referer"] = SITE_URL;
+    headers["X-Title"] = "LEDERG AI FACTORY";
+  }
+  const response = await fetchWithRetry(provider.chatUrl, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body)
+  }, { attempts: 2, timeoutMs: 45000 });
+  const raw = await limitedText(response, 2 * 1024 * 1024);
+  let data = {};
+  try { data = raw ? JSON.parse(raw) : {}; } catch {}
+  if (!response.ok) {
+    const upstreamMessage = String(data?.error?.message || data?.message || "provider request rejected").slice(0, 260);
+    const error = new Error(provider.label + " API HTTP " + response.status + ": " + upstreamMessage);
+    error.code = "LLM_FALLBACK_UPSTREAM";
+    error.status = response.status;
+    throw error;
+  }
+  const source = data?.choices?.[0]?.message;
+  if (!source || typeof source !== "object") {
+    throw new Error(provider.label + " вернул ответ без choices[0].message.");
+  }
+  const toolCalls = Array.isArray(source.tool_calls) ? source.tool_calls.slice(0, 8).map(call => {
+    const fn = call?.function || {};
+    let args = fn.arguments;
+    if (typeof args !== "string") {
+      try { args = JSON.stringify(args && typeof args === "object" ? args : {}); }
+      catch { args = "{}"; }
+    }
+    const name = String(fn.name || "").trim().slice(0, 128);
+    if (!name) return null;
+    return {
+      id: String(call?.id || ("call_" + crypto.randomUUID().replace(/-/g, ""))).slice(0, 160),
+      type: "function",
+      function: { name, arguments: args.slice(0, 12000) }
+    };
+  }).filter(Boolean) : [];
+  const message = {
+    role: "assistant",
+    content: toolCalls.length ? null : normalizeWorkersAiContent(source.content)
+  };
+  if (toolCalls.length) message.tool_calls = toolCalls;
+  if (!toolCalls.length && !message.content) {
+    throw new Error(provider.label + " вернул пустой ответ.");
+  }
+  return {
+    message,
+    model: config.provider + "/" + config.model,
+    provider: config.provider,
+    durationMs: Number(data?.usage?.total_time) || 0
+  };
+}
+
+async function callAgentModel(control, model, messages, tools, preferredProvider = "workers_ai") {
+  const storage = control.ctx.storage;
+  const fallbackConfig = await storage.get("llm:fallback");
+  const quotaState = await storage.get(WORKERS_AI_QUOTA_KEY);
+  const quotaBlocked = Boolean(quotaState?.exhausted && Number(quotaState.retryAt) > Date.now());
   const normalizedMessages = normalizeWorkersAiMessages(messages);
+
+  if (preferredProvider !== "workers_ai" && fallbackConfig?.encrypted) {
+    return callExternalLlm(control, fallbackConfig, normalizedMessages, tools);
+  }
+  if (quotaBlocked) {
+    if (fallbackConfig?.encrypted) {
+      return callExternalLlm(control, fallbackConfig, normalizedMessages, tools);
+    }
+    throw makeWorkersAiQuotaError(Number(quotaState.retryAt), Number(quotaState.probeFailures || 1));
+  }
+
+  const env = control.env;
+  if (!env.AI || typeof env.AI.run !== "function") {
+    if (fallbackConfig?.encrypted) return callExternalLlm(control, fallbackConfig, normalizedMessages, tools);
+    throw new Error("WORKERS_AI_BINDING_MISSING");
+  }
+
+  const candidates = [model || DEFAULT_MODEL, FALLBACK_MODEL].filter((value, index, list) => list.indexOf(value) === index);
   let lastError = "Workers AI unavailable";
+  let quotaFailure = false;
   for (const candidate of candidates) {
     const startedAt = Date.now();
     try {
@@ -562,18 +700,37 @@ async function callAgentModel(env, model, messages, tools) {
         if (Array.isArray(rawMessage.tool_calls) && rawMessage.tool_calls.length) {
           message.tool_calls = rawMessage.tool_calls;
         }
-        return { message, model: candidate, durationMs: Date.now() - startedAt };
+        await storage.delete(WORKERS_AI_QUOTA_KEY);
+        return { message, model: candidate, provider: "workers_ai", durationMs: Date.now() - startedAt };
       }
       const textValue = modelText(response);
-      if (textValue) return { message: { role: "assistant", content: textValue }, model: candidate, durationMs: Date.now() - startedAt };
+      if (textValue) {
+        await storage.delete(WORKERS_AI_QUOTA_KEY);
+        return { message: { role: "assistant", content: textValue }, model: candidate, provider: "workers_ai", durationMs: Date.now() - startedAt };
+      }
       lastError = "Модель вернула пустой ответ: " + candidate;
     } catch (error) {
+      const failureType = classifyWorkersAiError(error);
       lastError = String(error?.message || error).slice(0, 500);
+      if (failureType === "quota_exhausted") {
+        quotaFailure = true;
+        break;
+      }
     }
   }
-  throw new Error("Workers AI не принял нормализованную историю диалога: " + lastError);
-}
 
+  if (quotaFailure) {
+    const quota = await registerWorkersAiQuota(storage);
+    if (fallbackConfig?.encrypted) {
+      return callExternalLlm(control, fallbackConfig, normalizedMessages, tools);
+    }
+    throw makeWorkersAiQuotaError(quota.retryAt, quota.probeFailures);
+  }
+  if (fallbackConfig?.encrypted) {
+    return callExternalLlm(control, fallbackConfig, normalizedMessages, tools);
+  }
+  throw new Error("Workers AI не смог выполнить запрос: " + lastError);
+}
 async function callAgentTool(control, task, agentId, toolName, args) {
   if (toolName === "repo_list_files") {
     const files = await listRepositoryFiles(control.ctx.storage, task.id, args.filter || "");
