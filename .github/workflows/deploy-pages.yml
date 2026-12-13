@@ -34,6 +34,7 @@ jobs:
           node --check workers/factory-policy.mjs
           node --check workers/free-ai-discovery.mjs
           node --check workers/lederg-ai-factory.mjs
+          node --check services/ai-command-center/app.js
           node --test tests/smoke.mjs tests/factory-policy.mjs tests/free-ai-discovery.mjs
           node --check workers/lederg-neiro-edge.mjs
 
