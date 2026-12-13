@@ -16,7 +16,8 @@ import {
   normalizeWorkersAiContent,
   normalizeWorkersAiMessages,
   classifyWorkersAiError,
-  orderLlmProviderConfigs
+  orderLlmProviderConfigs,
+  inferTeamAgents
 } from '../workers/factory-policy.mjs';
 
 
@@ -247,4 +248,20 @@ test('upstream retry policy retries only transient statuses and network timeouts
   assert.equal(isRetryableFetchError({ name: 'AbortError', message: 'aborted' }), true);
   assert.equal(isRetryableFetchError({ name: 'TypeError', message: 'fetch failed' }), true);
   assert.equal(isRetryableFetchError({ name: 'SyntaxError', message: 'bad json' }), false);
+});
+
+ 
+test('team task router assigns specialists by task subject and always includes the lead', () => {
+  const coding = inferTeamAgents('Разработай API и безопасную авторизацию, затем проверь регрессию.');
+  for (const id of ['backend', 'security', 'qa', 'developer', 'lead']) {
+    assert.ok(coding.includes(id), 'expected assignment: ' + id);
+  }
+  const ui = inferTeamAgents('Сделай адаптивный интерфейс и обнови CSS.');
+  assert.ok(ui.includes('frontend'));
+  assert.ok(ui.includes('lead'));
+  const generic = inferTeamAgents('Посмотри задачу.');
+  assert.ok(generic.includes('frontend'));
+  assert.ok(generic.includes('backend'));
+  assert.ok(generic.includes('qa'));
+  assert.ok(generic.includes('lead'));
 });
