@@ -31,10 +31,12 @@ jobs:
           node --check panzer-tools.js
           node --check sw.js
           node --check workers/lederg-core.js
+          node --check workers/lederg-media-store.mjs
+          node --check services/ledergtube/app.js
           node --check workers/factory-policy.mjs
           node --check workers/free-ai-discovery.mjs
           node --check workers/lederg-ai-factory.mjs
-          node --test tests/smoke.mjs tests/factory-policy.mjs tests/free-ai-discovery.mjs
+          node --test tests/smoke.mjs tests/factory-policy.mjs tests/free-ai-discovery.mjs tests/lederg-media-store.test.mjs
           node --check workers/lederg-neiro-edge.mjs
 
       - name: Configure GitHub Pages
@@ -52,6 +54,10 @@ jobs:
           test -s panzer-tools.js
           test -s manifest.webmanifest
           test -s workers/lederg-core.js
+          test -s workers/lederg-media-store.mjs
+          test -s services/ledergtube/index.html
+          test -s services/ledergtube/app.js
+          test -s services/ledergtube/styles.css
           test -s LEDERG-NET-ACCELERATION.bat
           test -s LEDERG-NET-ACCELERATION.ps1
           cat > /tmp/validate-acceleration.ps1 <<'PS'
