@@ -19,6 +19,9 @@ const cname = (await readFile(new URL('../CNAME', import.meta.url), 'utf8')).tri
 const agentsGuide = await readFile(new URL('../AGENTS.md', import.meta.url), 'utf8');
 const servicesGuide = await readFile(new URL('../services/README.md', import.meta.url), 'utf8');
 const pagesWorkflow = await readFile(new URL('../.github/workflows/deploy-pages.yml', import.meta.url), 'utf8');
+const teamRoomHtml = await readFile(new URL('../services/ai-command-center/index.html', import.meta.url), 'utf8');
+const teamRoomApp = await readFile(new URL('../services/ai-command-center/app.js', import.meta.url), 'utf8');
+const providerCatalog = JSON.parse(await readFile(new URL('../services/ai-command-center/providers.json', import.meta.url), 'utf8'));
 
 
 test('LEDERG AI FACTORY is mounted in the protected admin workspace', () => {
@@ -1071,4 +1074,25 @@ test('PANZER phone result clearly labels numbering geography and carrier limitat
   assert.match(app, /ГОРОД \/ ЗОНА НУМЕРАЦИИ/);
   assert.match(app, /не является текущим местоположением абонента/);
   assert.match(worker, /getPanzerCached\(key\)/);
+});
+
+
+test('LEDERG AI team room uses protected shared chat and automatic specialist dispatch', () => {
+  assert.match(factoryWorker, /path === "team\\/chat"/);
+  assert.match(factoryWorker, /team_read_chat/);
+  assert.match(factoryWorker, /team_post_message/);
+  assert.match(factoryWorker, /assignedAgents/);
+  assert.match(factoryWorker, /inferTeamAgents/);
+  assert.match(factoryCore, /"X-Factory-Role": role/);
+  assert.match(factoryCore, /"X-Factory-Actor":/);
+  assert.match(factoryPolicy, /export function redactTeamSecrets/);
+});
+
+test('AI Control Room reuses the LEDERG session and its service files are published', () => {
+  assert.match(teamRoomHtml, /id="chat-feed"/);
+  assert.match(teamRoomHtml, /id="message-form"/);
+  assert.match(teamRoomApp, /credentials: "include"/);
+  assert.match(teamRoomApp, /lederg-core\\.workers\\.dev/);
+  assert.ok(providerCatalog.providers.some(item => item.keyRequired === false && item.name === "Cloudflare Workers AI"));
+  assert.match(pagesWorkflow, /if \\[ -d services \\]; then cp -R services public\\//);
 });
