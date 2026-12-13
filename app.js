@@ -946,7 +946,7 @@
   let factoryLLMState = { fallbacks: [] };
   const factoryLLMProviderLabels = {
     openai:'OpenAI',groq:'Groq',openrouter:'OpenRouter',
-    deepseek:'DeepSeek',mistral:'Mistral',gemini:'Google Gemini'
+    deepseek:'DeepSeek',mistral:'Mistral',gemini:'Google Gemini',cerebras:'Cerebras Cloud'
   };
   const factoryLLMModelPresets = {
     openai:'gpt-6.3-astra',
@@ -955,7 +955,8 @@
     deepseek:'deepseek-flash',
     mistral:'mistral-small-latest',
     gemini:'',
-    together:'openai/gpt-oss-120b'
+    together:'openai/gpt-oss-120b',
+    cerebras:'gpt-oss-120b'
   };
   function renderFactoryLLM(llm) {
     factoryLLMState=llm||{fallbacks:[]};
