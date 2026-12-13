@@ -12,7 +12,8 @@ import {
   isRetryableFetchError,
   isPathWithinProject,
   normalizeWorkersAiContent,
-  normalizeWorkersAiMessages
+  normalizeWorkersAiMessages,
+  classifyWorkersAiError
 } from "./factory-policy.mjs";
 
 const SITE_URL = "https://lederg-net.cc.cd/";
@@ -20,6 +21,23 @@ const REPO_API = "https://api.github.com/repos/lederg001/LEDERG-NET";
 const MAIL_ORIGIN = "https://ledmail.cc.cd";
 const DEFAULT_MODEL = "@cf/zai-org/glm-4.7-flash";
 const FALLBACK_MODEL = "@cf/openai/gpt-oss-20b";
+const WORKERS_AI_QUOTA_KEY = "workers-ai:quota";
+const WORKERS_AI_QUOTA_ERROR = "WORKERS_AI_QUOTA_EXHAUSTED";
+const AI_PROVIDER_RETRY_ERROR = "AI_PROVIDER_TEMPORARILY_UNAVAILABLE";
+const LLM_FALLBACK_PROVIDERS = Object.freeze({
+  groq: {
+    label: "Groq",
+    modelsUrl: "https://api.groq.com/openai/v1/models",
+    chatUrl: "https://api.groq.com/openai/v1/chat/completions",
+    defaultModel: "openai/gpt-oss-20b"
+  },
+  openrouter: {
+    label: "OpenRouter",
+    modelsUrl: "https://openrouter.ai/api/v1/models",
+    chatUrl: "https://openrouter.ai/api/v1/chat/completions",
+    defaultModel: "openrouter/free"
+  }
+});
 const MAX_TASKS_PER_DAY = 16;
 const MAX_ACTIVE_TASKS = 3;
 const REPOSITORY_BATCH_SIZE = 10;
@@ -532,11 +550,168 @@ function agentSystemPrompt(agentId) {
   return common + "\n" + agentRolePrompt(agentId);
 }
 
-async function callAgentModel(env, model, messages, tools) {
-  if (!env.AI || typeof env.AI.run !== "function") throw new Error("WORKERS_AI_BINDING_MISSING");
-  const candidates = [model || DEFAULT_MODEL, FALLBACK_MODEL].filter((value, index, list) => list.indexOf(value) === index);
+function makeWorkersAiQuotaError(retryAt, attempts = 1) {
+  const error = new Error(
+    "Workers AI исчерпал дневную квоту 10 000 neurons. Задача сохранена; следующая проверка запланирована на " +
+    new Date(retryAt).toISOString() + ". Подключи резервный AI API, чтобы продолжить без ожидания."
+  );
+  error.code = WORKERS_AI_QUOTA_ERROR;
+  error.retryAt = retryAt;
+  error.probeFailures = attempts;
+  return error;
+}
+
+function makeAiProviderRetryError(retryAt, cause = "AI provider temporarily unavailable") {
+  const error = new Error(
+    "AI-провайдер временно перегружен или недоступен. Состояние задачи сохранено; следующая попытка: " +
+    new Date(retryAt).toISOString() + ". Причина: " + String(cause).slice(0, 220)
+  );
+  error.code = AI_PROVIDER_RETRY_ERROR;
+  error.retryAt = retryAt;
+  return error;
+}
+
+async function registerWorkersAiQuota(storage) {
+  const previous = await storage.get(WORKERS_AI_QUOTA_KEY);
+  const recentFailure = previous?.exhausted &&
+    Date.now() - Date.parse(previous.lastFailureAt || "") < 10 * 60 * 1000 &&
+    Number(previous.retryAt) > Date.now();
+  if (recentFailure) return previous;
+  const probeFailures = Math.min(8, Number(previous?.probeFailures || 0) + 1);
+  const delayMs = Math.min(12 * 60 * 60 * 1000, 60 * 60 * 1000 * (2 ** (probeFailures - 1)));
+  const retryAt = Date.now() + delayMs;
+  const state = {
+    exhausted: true,
+    detectedAt: previous?.detectedAt || now(),
+    lastFailureAt: now(),
+    probeFailures,
+    retryAt
+  };
+  await storage.put(WORKERS_AI_QUOTA_KEY, state);
+  return state;
+}
+
+async function callExternalLlm(control, config, messages, tools) {
+  const startedAt = Date.now();
+  const provider = LLM_FALLBACK_PROVIDERS[config?.provider];
+  if (!provider || !config?.encrypted || !config?.model) throw new Error("LLM_FALLBACK_NOT_CONFIGURED");
+  if (!control.env.FACTORY_VAULT_KEY) throw new Error("LLM_FALLBACK_VAULT_NOT_CONFIGURED");
+  const apiKey = await decryptValue(control.env.FACTORY_VAULT_KEY, config.encrypted);
+  const body = {
+    model: config.model,
+    messages: normalizeWorkersAiMessages(messages),
+    temperature: 0.2
+  };
+  if (config.provider === "groq") body.max_completion_tokens = 2600;
+  else body.max_tokens = 2600;
+  if (Array.isArray(tools) && tools.length) {
+    body.tools = tools;
+    body.tool_choice = "auto";
+  }
+  const headers = {
+    "Authorization": "Bearer " + apiKey,
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+  };
+  if (config.provider === "openrouter") {
+    headers["HTTP-Referer"] = SITE_URL;
+    headers["X-Title"] = "LEDERG AI FACTORY";
+  }
+  let response;
+  try {
+    response = await fetchWithRetry(provider.chatUrl, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      redirect: "error"
+    }, { attempts: 2, timeoutMs: 45000 });
+  } catch (error) {
+    throw makeAiProviderRetryError(Date.now() + 3 * 60 * 1000, String(error?.message || error));
+  }
+  const raw = await limitedText(response, 2 * 1024 * 1024);
+  let data = {};
+  try { data = raw ? JSON.parse(raw) : {}; } catch {}
+  if (!response.ok) {
+    const upstreamMessage = String(data?.error?.message || data?.message || "provider request rejected").slice(0, 260);
+    const retryable = [408, 425, 429, 500, 502, 503, 504].includes(response.status);
+    if (retryable) {
+      const header = String(response.headers.get("Retry-After") || "").trim();
+      const seconds = Number(header);
+      const headerDate = Date.parse(header);
+      const delayMs = Number.isFinite(seconds) && seconds > 0
+        ? Math.min(60 * 60 * 1000, Math.max(30000, seconds * 1000))
+        : Number.isFinite(headerDate) && headerDate > Date.now()
+          ? Math.min(60 * 60 * 1000, headerDate - Date.now())
+          : 3 * 60 * 1000;
+      throw makeAiProviderRetryError(Date.now() + delayMs, provider.label + " HTTP " + response.status + ": " + upstreamMessage);
+    }
+    const error = new Error(provider.label + " API HTTP " + response.status + ": " + upstreamMessage);
+    error.code = "LLM_FALLBACK_UPSTREAM";
+    error.status = response.status;
+    throw error;
+  }
+  const source = data?.choices?.[0]?.message;
+  if (!source || typeof source !== "object") {
+    throw new Error(provider.label + " вернул ответ без choices[0].message.");
+  }
+  const toolCalls = Array.isArray(source.tool_calls) ? source.tool_calls.slice(0, 8).map(call => {
+    const fn = call?.function || {};
+    let args = fn.arguments;
+    if (typeof args !== "string") {
+      try { args = JSON.stringify(args && typeof args === "object" ? args : {}); }
+      catch { args = "{}"; }
+    }
+    const name = String(fn.name || "").trim().slice(0, 128);
+    if (!name) return null;
+    return {
+      id: String(call?.id || ("call_" + crypto.randomUUID().replace(/-/g, ""))).slice(0, 160),
+      type: "function",
+      function: { name, arguments: args.slice(0, 12000) }
+    };
+  }).filter(Boolean) : [];
+  const message = {
+    role: "assistant",
+    content: toolCalls.length ? null : normalizeWorkersAiContent(source.content)
+  };
+  if (toolCalls.length) message.tool_calls = toolCalls;
+  if (!toolCalls.length && !message.content) {
+    throw new Error(provider.label + " вернул пустой ответ.");
+  }
+  return {
+    message,
+    model: config.provider + "/" + config.model,
+    provider: config.provider,
+    durationMs: Date.now() - startedAt
+  };
+}
+
+async function callAgentModel(control, model, messages, tools, preferredProvider = "workers_ai") {
+  const storage = control.ctx.storage;
+  const fallbackConfig = await storage.get("llm:fallback");
+  const quotaState = await storage.get(WORKERS_AI_QUOTA_KEY);
+  const quotaBlocked = Boolean(quotaState?.exhausted && Number(quotaState.retryAt) > Date.now());
   const normalizedMessages = normalizeWorkersAiMessages(messages);
+
+  if (preferredProvider !== "workers_ai" && fallbackConfig?.encrypted) {
+    return callExternalLlm(control, fallbackConfig, normalizedMessages, tools);
+  }
+  if (quotaBlocked) {
+    if (fallbackConfig?.encrypted) {
+      return callExternalLlm(control, fallbackConfig, normalizedMessages, tools);
+    }
+    throw makeWorkersAiQuotaError(Number(quotaState.retryAt), Number(quotaState.probeFailures || 1));
+  }
+
+  const env = control.env;
+  if (!env.AI || typeof env.AI.run !== "function") {
+    if (fallbackConfig?.encrypted) return callExternalLlm(control, fallbackConfig, normalizedMessages, tools);
+    throw new Error("WORKERS_AI_BINDING_MISSING");
+  }
+
+  const candidates = [model || DEFAULT_MODEL, FALLBACK_MODEL].filter((value, index, list) => list.indexOf(value) === index);
   let lastError = "Workers AI unavailable";
+  let quotaFailure = false;
+  let retryableFailure = false;
   for (const candidate of candidates) {
     const startedAt = Date.now();
     try {
@@ -562,18 +737,39 @@ async function callAgentModel(env, model, messages, tools) {
         if (Array.isArray(rawMessage.tool_calls) && rawMessage.tool_calls.length) {
           message.tool_calls = rawMessage.tool_calls;
         }
-        return { message, model: candidate, durationMs: Date.now() - startedAt };
+        await storage.delete(WORKERS_AI_QUOTA_KEY);
+        return { message, model: candidate, provider: "workers_ai", durationMs: Date.now() - startedAt };
       }
       const textValue = modelText(response);
-      if (textValue) return { message: { role: "assistant", content: textValue }, model: candidate, durationMs: Date.now() - startedAt };
+      if (textValue) {
+        await storage.delete(WORKERS_AI_QUOTA_KEY);
+        return { message: { role: "assistant", content: textValue }, model: candidate, provider: "workers_ai", durationMs: Date.now() - startedAt };
+      }
       lastError = "Модель вернула пустой ответ: " + candidate;
     } catch (error) {
+      const failureType = classifyWorkersAiError(error);
       lastError = String(error?.message || error).slice(0, 500);
+      if (failureType === "quota_exhausted") {
+        quotaFailure = true;
+        break;
+      }
+      if (failureType === "capacity" || failureType === "transient") retryableFailure = true;
     }
   }
-  throw new Error("Workers AI не принял нормализованную историю диалога: " + lastError);
-}
 
+  if (quotaFailure) {
+    const quota = await registerWorkersAiQuota(storage);
+    if (fallbackConfig?.encrypted) {
+      return callExternalLlm(control, fallbackConfig, normalizedMessages, tools);
+    }
+    throw makeWorkersAiQuotaError(quota.retryAt, quota.probeFailures);
+  }
+  if (fallbackConfig?.encrypted) {
+    return callExternalLlm(control, fallbackConfig, normalizedMessages, tools);
+  }
+  if (retryableFailure) throw makeAiProviderRetryError(Date.now() + 5 * 60 * 1000, lastError);
+  throw new Error("Workers AI не смог выполнить запрос: " + lastError);
+}
 async function callAgentTool(control, task, agentId, toolName, args) {
   if (toolName === "repo_list_files") {
     const files = await listRepositoryFiles(control.ctx.storage, task.id, args.filter || "");
@@ -729,16 +925,19 @@ async function runAgent(control, task, settings, agentId) {
     const tools = toolSchemasForAgent(agentId, task.mode);
     let finalText = "";
     let selectedModel = settings.model || DEFAULT_MODEL;
+    let selectedProvider = "workers_ai";
     let toolCount = 0;
     for (let round = 0; round < MAX_AGENT_TOOL_ROUNDS; round++) {
-      state = { ...state, updatedAt: now(), currentAction: "Модель " + selectedModel + " анализирует контекст (этап " + (round + 1) + "/" + MAX_AGENT_TOOL_ROUNDS + ")", progress: Math.min(92, 12 + round * 12), toolCalls: toolCount };
+      state = { ...state, updatedAt: now(), currentAction: "AI " + selectedProvider + " · " + selectedModel + " · этап " + (round + 1) + "/" + MAX_AGENT_TOOL_ROUNDS, progress: Math.min(92, 12 + round * 12), toolCalls: toolCount };
       await storage.put(stateKey, state);
       await control.addTaskEvent(task.id, { agent: agentId, type: "model_started", message: "Модель анализирует материалы, этап " + (round + 1) + "." });
-      const generated = await callAgentModel(control.env, selectedModel, messages, tools);
+      const generated = await callAgentModel(control, selectedModel, messages, tools, selectedProvider);
       selectedModel = generated.model;
+      selectedProvider = generated.provider || "workers_ai";
       const message = generated.message;
       state.lastModelLatencyMs = Number(generated.durationMs || 0);
       state.lastModel = selectedModel;
+      state.lastProvider = selectedProvider;
       const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls.slice(0, 3) : [];
       if (!toolCalls.length) {
         finalText = normalizeWorkersAiContent(message.content) || modelText(message) || "";
@@ -778,8 +977,9 @@ async function runAgent(control, task, settings, agentId) {
       if (toolCount >= MAX_AGENT_TOOL_CALLS) break;
     }
     if (!finalText) {
-      const final = await callAgentModel(control.env, selectedModel, messages, []);
+      const final = await callAgentModel(control, selectedModel, messages, [], selectedProvider);
       selectedModel = final.model;
+      selectedProvider = final.provider || selectedProvider;
       finalText = String(final.message?.content || modelText(final.message) || "");
     }
     const output = parseModelObject(finalText);
@@ -787,6 +987,7 @@ async function runAgent(control, task, settings, agentId) {
       agent: agentId,
       label: AGENTS.find(agent => agent.id === agentId)?.name || agentId,
       model: selectedModel,
+      provider: selectedProvider,
       output,
       toolCalls: toolCount,
       at: now()
@@ -798,6 +999,14 @@ async function runAgent(control, task, settings, agentId) {
     await control.addTaskEvent(task.id, { agent: agentId, type: "agent_completed", message: "Специалист завершил работу." });
     return result;
   } catch (error) {
+    if ([WORKERS_AI_QUOTA_ERROR, AI_PROVIDER_RETRY_ERROR].includes(error?.code)) {
+      state = { ...state, status: "waiting_for_ai", progress: Math.max(5, Number(state.progress || 0)), currentAction: "Ожидаю восстановления AI-провайдера", updatedAt: now(), error: String(error?.message || error).slice(0, 500), retryAt: Number(error.retryAt) || null };
+      await storage.put(stateKey, state);
+      await control.addTaskEvent(task.id, { agent: agentId, type: "agent_waiting_for_ai", message: error.code === WORKERS_AI_QUOTA_ERROR
+        ? "Дневная квота Workers AI исчерпана. Состояние этапа сохранено; задача будет возобновлена автоматически."
+        : "AI-провайдер временно недоступен. Состояние этапа сохранено; задача будет повторена автоматически." });
+      throw error;
+    }
     state = { ...state, status: "failed", progress: 100, currentAction: "Ошибка", updatedAt: now(), error: String(error?.message || error).slice(0, 500) };
     await storage.put(stateKey, state);
     await control.addTaskEvent(task.id, { agent: agentId, type: "agent_failed", message: state.error });
@@ -832,6 +1041,20 @@ export class FactoryControl extends DurableObject {
       await this.ctx.storage.put("settings", settings);
       if (!settings.paused) await this.ctx.storage.setAlarm(Date.now() + 100);
       return json({ ok: true, settings });
+    }
+    if (path === "llm/status" && request.method === "GET") {
+      if (!["owner", "admin"].includes(role)) return fail("ADMIN_REQUIRED", "Статус AI-провайдера доступен только владельцу и администраторам.", 403);
+      return json({ ok: true, llm: await this.llmStatus() });
+    }
+    if (path === "llm/connect" && request.method === "POST") {
+      if (role !== "owner") return fail("OWNER_REQUIRED", "Подключить резервный AI-провайдер может только владелец.", 403);
+      return this.connectLlmFallback(request, actor);
+    }
+    if (path === "llm/disconnect" && request.method === "POST") {
+      if (role !== "owner") return fail("OWNER_REQUIRED", "Отключить резервный AI-провайдер может только владелец.", 403);
+      await this.ctx.storage.delete("llm:fallback");
+      await this.addAudit({ actor, action: "llm_fallback_disconnected", target: "AI fallback" });
+      return json({ ok: true, llm: await this.llmStatus(), message: "Резервный AI-провайдер отключён." });
     }
     if (path === "tasks" && request.method === "GET") {
       const tasks = await this.listTasks(Number(url.searchParams.get("limit") || 20));
@@ -897,8 +1120,13 @@ export class FactoryControl extends DurableObject {
       task.cancelRequested = true;
       task.updatedAt = now();
       task.events.push({ at: now(), agent: "system", message: task.status === "running" ? "Запрошена остановка. Текущий этап завершится безопасно." : "Задача отменена администратором." });
-      if (task.status === "queued") task.status = "cancelled";
+      if (["queued", "waiting_for_ai"].includes(task.status)) {
+        task.status = "cancelled";
+        task.completedAt = now();
+        task.aiWaitUntil = null;
+      }
       await this.ctx.storage.put("task:" + task.id, task);
+      await this.ctx.storage.setAlarm(Date.now() + 100);
       return json({ ok: true, task });
     }
     if (path === "ideas" && request.method === "GET") return json({ ok: true, ideas: await this.listIdeas() });
@@ -1022,6 +1250,24 @@ export class FactoryControl extends DurableObject {
     await this.addAudit({ actor, action: "task_created", target: task.id, details: { mode, projectPath: task.projectPath, durationMinutes, maxCycles: task.maxCycles } });
     await this.ctx.storage.setAlarm(Date.now() + 100);
     return json({ ok: true, task }, 202);
+  }
+
+  async resumeWaitingAiTasks() {
+    const all = await this.ctx.storage.list({ prefix: "task:" });
+    let resumed = 0;
+    for (const task of all.values()) {
+      if (task.status !== "waiting_for_ai") continue;
+      task.status = "queued";
+      task.aiWaitUntil = null;
+      task.error = null;
+      task.progressLabel = "Резервный AI-провайдер подключён · продолжаю сохранённую задачу";
+      task.updatedAt = now();
+      await this.ctx.storage.put("task:" + task.id, task);
+      await this.addTaskEvent(task.id, { agent: "system", type: "ai_fallback_connected", message: "Резервный AI-провайдер подключён. Задача возвращена в очередь." });
+      resumed += 1;
+    }
+    if (resumed && !(await this.getSettings()).paused) await this.ctx.storage.setAlarm(Date.now() + 100);
+    return resumed;
   }
 
   async listTasks(limit = 20) {
@@ -1313,9 +1559,36 @@ export class FactoryControl extends DurableObject {
     const settings = await this.getSettings();
     if (settings.paused) return;
     const tasks = await this.listTasks(50);
+    const currentTime = Date.now();
+    let nextQuotaProbeAt = null;
+    for (const waiting of tasks.filter(item => item.status === "waiting_for_ai")) {
+      if (waiting.cancelRequested) {
+        waiting.status = "cancelled";
+        waiting.completedAt = now();
+        waiting.updatedAt = now();
+        await this.ctx.storage.put("task:" + waiting.id, waiting);
+        await this.addTaskEvent(waiting.id, { agent: "system", type: "task_cancelled", message: "Ожидавшая квоту задача отменена владельцем." });
+        continue;
+      }
+      const resumeAt = Date.parse(waiting.aiWaitUntil || "");
+      if (!Number.isFinite(resumeAt) || resumeAt <= currentTime) {
+        waiting.status = "queued";
+        waiting.aiWaitUntil = null;
+        waiting.error = null;
+        waiting.progressLabel = "Повторная проверка AI-провайдера · продолжаю сохранённые этапы";
+        waiting.updatedAt = now();
+        await this.ctx.storage.put("task:" + waiting.id, waiting);
+        await this.addTaskEvent(waiting.id, { agent: "system", type: "ai_quota_probe", message: "Запланированная проверка лимита AI началась. Ранее завершённые этапы сохранены." });
+      } else {
+        nextQuotaProbeAt = nextQuotaProbeAt == null ? resumeAt : Math.min(nextQuotaProbeAt, resumeAt);
+      }
+    }
     const task = tasks.filter(item => ["running", "queued"].includes(item.status))
       .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))[0];
-    if (!task) return;
+    if (!task) {
+      if (nextQuotaProbeAt != null) await this.ctx.storage.setAlarm(Math.max(Date.now() + 100, nextQuotaProbeAt));
+      return;
+    }
     if (task.cancelRequested) {
       task.status = "cancelled";
       task.updatedAt = now();
@@ -1449,7 +1722,9 @@ export class FactoryControl extends DurableObject {
         task.progressLabel = "Работают: " + batch.join(", ");
         task.updatedAt = now();
         await this.ctx.storage.put("task:" + task.id, task);
-        await Promise.allSettled(batch.map(agentId => runAgent(this, task, settings, agentId)));
+        const waveResults = await Promise.allSettled(batch.map(agentId => runAgent(this, task, settings, agentId)));
+        const quotaFailure = waveResults.find(item => item.status === "rejected" && item.reason?.code === WORKERS_AI_QUOTA_ERROR);
+        if (quotaFailure) throw quotaFailure.reason;
         const latest = await this.ctx.storage.get("task:" + task.id) || task;
         if (latest.cancelRequested) {
           latest.status = "cancelled";
@@ -1487,6 +1762,30 @@ export class FactoryControl extends DurableObject {
       throw new Error("UNKNOWN_TASK_PHASE: " + String(task.phase));
     } catch (error) {
       const latest = await this.ctx.storage.get("task:" + task.id) || task;
+      if ([WORKERS_AI_QUOTA_ERROR, AI_PROVIDER_RETRY_ERROR].includes(error?.code)) {
+        const retryAt = Math.max(Date.now() + 60000, Number(error.retryAt) || Date.now() + 60 * 60 * 1000);
+        latest.status = "waiting_for_ai";
+        latest.aiWaitUntil = new Date(retryAt).toISOString();
+        latest.alarmAttempts = 0;
+        latest.error = String(error?.message || error).slice(0, 400);
+        latest.progressLabel = error.code === WORKERS_AI_QUOTA_ERROR
+          ? "Workers AI: дневная квота исчерпана · сохранённые этапы ждут резервный провайдер или повторную проверку"
+          : "AI-провайдер временно недоступен · сохранённые этапы ждут повторную попытку";
+        latest.updatedAt = now();
+        await this.ctx.storage.put("task:" + task.id, latest);
+        await this.addTaskEvent(task.id, {
+          agent: "system",
+          type: error.code === WORKERS_AI_QUOTA_ERROR ? "ai_quota_wait" : "ai_provider_wait",
+          message: (error.code === WORKERS_AI_QUOTA_ERROR
+            ? "Дневная квота Workers AI исчерпана."
+            : "AI-провайдер временно недоступен.") + " Задача приостановлена без потери результатов; повторная попытка: " + latest.aiWaitUntil + ". Подключение независимого API позволит продолжить сразу."
+        });
+        const otherRunnable = (await this.listTasks(50)).some(item =>
+          item.id !== latest.id && ["queued", "running"].includes(item.status)
+        );
+        await this.ctx.storage.setAlarm(otherRunnable ? Date.now() + 100 : retryAt);
+        return;
+      }
       latest.alarmAttempts = Number(latest.alarmAttempts || 0) + 1;
       latest.error = String(error?.message || error).slice(0, 400);
       latest.updatedAt = now();
@@ -1524,6 +1823,102 @@ export class FactoryControl extends DurableObject {
       };
       await this.ctx.storage.put("idea:" + item.id, item);
       known.add(title.toLowerCase());
+    }
+  }
+
+  async llmStatus() {
+    const config = await this.ctx.storage.get("llm:fallback");
+    const quota = await this.ctx.storage.get(WORKERS_AI_QUOTA_KEY);
+    const provider = config ? LLM_FALLBACK_PROVIDERS[config.provider] : null;
+    return {
+      fallback: config && provider ? {
+        connected: true,
+        provider: config.provider,
+        providerLabel: provider.label,
+        model: config.model,
+        keyHint: config.keyHint || null,
+        connectedAt: config.connectedAt,
+        tokenStoredEncrypted: true
+      } : {
+        connected: false,
+        provider: null,
+        model: null,
+        tokenStoredEncrypted: false
+      },
+      workersAiQuota: quota ? {
+        blocked: Boolean(quota.exhausted && Number(quota.retryAt) > Date.now()),
+        retryAt: quota.retryAt || null,
+        probeFailures: Number(quota.probeFailures || 0),
+        detectedAt: quota.detectedAt || null
+      } : {
+        blocked: false,
+        retryAt: null,
+        probeFailures: 0,
+        detectedAt: null
+      }
+    };
+  }
+
+  async connectLlmFallback(request, actor) {
+    const body = await readJson(request);
+    const providerId = String(body.provider || "").trim().toLowerCase();
+    const provider = LLM_FALLBACK_PROVIDERS[providerId];
+    const model = String(body.model || "").trim();
+    const token = String(body.token || "").trim();
+    if (!provider) return fail("LLM_PROVIDER_INVALID", "Выбери Groq или OpenRouter.", 422);
+    if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{1,159}$/.test(model)) {
+      return fail("LLM_MODEL_INVALID", "Укажи корректный ID модели из каталога выбранного провайдера.", 422);
+    }
+    if (token.length < 20 || token.length > 4096 || /\s/.test(token)) {
+      return fail("LLM_TOKEN_FORMAT", "Вставь полный API-ключ провайдера без пробелов.", 422);
+    }
+    if (!this.env.FACTORY_VAULT_KEY) {
+      return fail("LLM_VAULT_NOT_CONFIGURED", "Не настроено шифрование интеграций FACTORY_VAULT_KEY. Ключ не сохранён.", 503);
+    }
+    try {
+      const headers = { "Authorization": "Bearer " + token, "Accept": "application/json" };
+      if (providerId === "openrouter") {
+        headers["HTTP-Referer"] = SITE_URL;
+        headers["X-Title"] = "LEDERG AI FACTORY";
+      }
+      const response = await fetchWithRetry(provider.modelsUrl, {
+        method: "GET",
+        headers,
+        redirect: "error"
+      }, { attempts: 2, timeoutMs: 15000 });
+      const raw = await limitedText(response, 8 * 1024 * 1024);
+      let data = {};
+      try { data = raw ? JSON.parse(raw) : {}; } catch {}
+      if (!response.ok || !Array.isArray(data.data)) {
+        const status = response.status || 502;
+        return fail("LLM_PROVIDER_AUTH_FAILED", provider.label + " не подтвердил API-ключ (HTTP " + status + "). Проверь ключ и состояние аккаунта.", status === 401 ? 401 : 502);
+      }
+      const selected = data.data.find(item => String(item?.id || "").toLowerCase() === model.toLowerCase());
+      if (!selected) {
+        return fail("LLM_MODEL_NOT_FOUND", "Модель " + model + " не найдена в актуальном каталоге " + provider.label + ". Скопируй точный model ID из каталога провайдера.", 422);
+      }
+      if (providerId === "openrouter" && Array.isArray(selected?.supported_parameters) &&
+          !selected.supported_parameters.includes("tools")) {
+        return fail("LLM_MODEL_TOOLS_UNSUPPORTED", "Эта модель OpenRouter не объявляет поддержку tools/function calling. Выбери модель с параметром tools.", 422);
+      }
+      const encrypted = await encryptValue(this.env.FACTORY_VAULT_KEY, token);
+      await this.ctx.storage.put("llm:fallback", {
+        provider: providerId,
+        model,
+        encrypted,
+        keyHint: "••••" + token.slice(-4),
+        connectedAt: now(),
+        connectedBy: actor
+      });
+      await this.addAudit({ actor, action: "llm_fallback_connected", target: providerId + "/" + model });
+      const resumed = await this.resumeWaitingAiTasks();
+      return json({
+        ok: true,
+        llm: await this.llmStatus(),
+        message: "Резервный провайдер " + provider.label + " проверен, ключ зашифрован и сохранён. Возобновлено задач: " + resumed + "."
+      }, 201);
+    } catch (error) {
+      return fail("LLM_PROVIDER_CONNECTION_FAILED", String(error?.message || error).slice(0, 350), 502);
     }
   }
 

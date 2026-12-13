@@ -385,13 +385,35 @@
               <label class="admin-field">ОСНОВНАЯ МОДЕЛЬ
                 <select id="factory-model">
                   <option value="@cf/zai-org/glm-4.7-flash">GLM 4.7 Flash · основной</option>
-                  <option value="@cf/openai/gpt-oss-20b">GPT OSS 20B · резервный</option>
+                  <option value="@cf/openai/gpt-oss-20b">GPT OSS 20B · другая Workers AI модель (общая квота)</option>
                 </select>
               </label>
               <div class="factory-control-actions"><button id="factory-save-settings" type="button">СОХРАНИТЬ НАСТРОЙКИ</button><button id="factory-pause" type="button" class="danger">ПРИОСТАНОВИТЬ</button></div>
               <p id="factory-settings-status" class="admin-muted">Лимиты: до 3 активных задач одновременно, до 16 запусков в сутки. Специалисты работают группами до 3 параллельно.</p>
             </article>
           </div>
+
+          <article class="admin-card factory-llm-card">
+            <div class="admin-card-head"><div><small>INFERENCE FAILOVER · INDEPENDENT PROVIDER</small><h3>РЕЗЕРВНЫЙ AI-ПРОВАЙДЕР</h3></div><span id="factory-llm-state" class="admin-role-pill">NOT CONNECTED</span></div>
+            <p id="factory-llm-description" class="admin-muted">Workers AI остаётся основным провайдером. При исчерпании квоты 4006 или временной недоступности запросы переключаются на отдельный API, не связанный с лимитом Workers AI.</p>
+            <div class="admin-two-col factory-run-options">
+              <label class="admin-field">ПРОВАЙДЕР
+                <select id="factory-llm-provider">
+                  <option value="groq">Groq · OpenAI-compatible</option>
+                  <option value="openrouter">OpenRouter · multi-provider</option>
+                </select>
+              </label>
+              <label class="admin-field">MODEL ID · С ПОДДЕРЖКОЙ TOOLS
+                <input id="factory-llm-model" type="text" maxlength="160" value="openai/gpt-oss-20b" placeholder="Groq: openai/gpt-oss-20b · OpenRouter: точный model ID с tools" spellcheck="false" autocomplete="off">
+              </label>
+            </div>
+            <label id="factory-llm-token-row" class="admin-field">API KEY РЕЗЕРВНОГО ПРОВАЙДЕРА
+              <input id="factory-llm-token" type="password" minlength="20" maxlength="4096" autocomplete="new-password" spellcheck="false" placeholder="Вставь API key Groq или OpenRouter">
+            </label>
+            <div class="factory-control-actions"><button id="factory-llm-connect" class="admin-primary-button" type="button">＋ ПРОВЕРИТЬ И ПОДКЛЮЧИТЬ</button><button id="factory-llm-disconnect" class="danger" type="button" disabled>ОТКЛЮЧИТЬ РЕЗЕРВ</button></div>
+            <div id="factory-llm-status" class="admin-form-status" role="status"></div>
+            <p class="admin-muted">Ключ проверяется запросом к каталогу моделей и хранится только в зашифрованном виде. При переключении резервный провайдер получит контекст задачи и прочитанные агентом фрагменты исходников. Используй только API-аккаунт, которому доверяешь, и модель с function/tool calling. Лимиты и возможная стоимость резервного провайдера определяются его тарифом.</p>
+          </article>
 
           <article class="admin-card">
             <div class="admin-card-head"><div><small>AGENT ROSTER</small><h3>СОСТАВ КОМАНДЫ</h3></div><span class="admin-live-dot">DURABLE RUNTIME</span></div>
