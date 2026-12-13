@@ -388,7 +388,7 @@ test('AI Factory validates and rotates across independent external AI API provid
     assert.match(factoryWorker, new RegExp('^  ' + provider + ':', 'm'));
     assert.ok(html.includes('value="' + provider + '"'), 'missing UI option for ' + provider);
   }
-  assert.match(factoryWorker, /llm:providers/);
+  assert.ok(factoryWorker.includes('providers/discover'));
   assert.match(factoryWorker, /callExternalLlmPool/);
   assert.match(factoryWorker, /lastVerifiedAt/);
   assert.ok(factoryWorker.includes('if (config.provider === "deepseek") body.thinking = { type: "disabled" };'));
