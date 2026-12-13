@@ -562,6 +562,10 @@ function makeWorkersAiQuotaError(retryAt, attempts = 1) {
 
 async function registerWorkersAiQuota(storage) {
   const previous = await storage.get(WORKERS_AI_QUOTA_KEY);
+  const recentFailure = previous?.exhausted &&
+    Date.now() - Date.parse(previous.lastFailureAt || "") < 10 * 60 * 1000 &&
+    Number(previous.retryAt) > Date.now();
+  if (recentFailure) return previous;
   const probeFailures = Math.min(8, Number(previous?.probeFailures || 0) + 1);
   const delayMs = Math.min(12 * 60 * 60 * 1000, 60 * 60 * 1000 * (2 ** (probeFailures - 1)));
   const retryAt = Date.now() + delayMs;
@@ -577,6 +581,7 @@ async function registerWorkersAiQuota(storage) {
 }
 
 async function callExternalLlm(control, config, messages, tools) {
+  const startedAt = Date.now();
   const provider = LLM_FALLBACK_PROVIDERS[config?.provider];
   if (!provider || !config?.encrypted || !config?.model) throw new Error("LLM_FALLBACK_NOT_CONFIGURED");
   if (!control.env.FACTORY_VAULT_KEY) throw new Error("LLM_FALLBACK_VAULT_NOT_CONFIGURED");
@@ -584,7 +589,7 @@ async function callExternalLlm(control, config, messages, tools) {
   const body = {
     model: config.model,
     messages: normalizeWorkersAiMessages(messages),
-    max_tokens: 2600,
+    max_completion_tokens: 2600,
     temperature: 0.2
   };
   if (Array.isArray(tools) && tools.length) {
@@ -646,7 +651,7 @@ async function callExternalLlm(control, config, messages, tools) {
     message,
     model: config.provider + "/" + config.model,
     provider: config.provider,
-    durationMs: Number(data?.usage?.total_time) || 0
+    durationMs: Date.now() - startedAt
   };
 }
 
@@ -1821,7 +1826,7 @@ export class FactoryControl extends DurableObject {
     if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{1,159}$/.test(model)) {
       return fail("LLM_MODEL_INVALID", "Укажи корректный ID модели из каталога выбранного провайдера.", 422);
     }
-    if (token.length < 20 || token.length > 4096 || /\\s/.test(token)) {
+    if (token.length < 20 || token.length > 4096 || /\s/.test(token)) {
       return fail("LLM_TOKEN_FORMAT", "Вставь полный API-ключ провайдера без пробелов.", 422);
     }
     if (!this.env.FACTORY_VAULT_KEY) {
