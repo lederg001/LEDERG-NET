@@ -246,20 +246,17 @@ test('DoH has an independently testable endpoint', () => {
   assert.match(worker, /\/dns-query/);
   assert.match(worker, /application\/dns-message/);
 });
-test('music stores files directly in the private GitHub repository', () => {
-  for (const route of ['/api/music/tracks','/api/music/play/','/api/music/upload']) assert.ok(app.includes(route));
-  assert.match(app, /\/api\/music\/tracks\//);
-  for (const route of ['/api/music/tracks','/api/music/play/','/api/music/upload']) assert.ok(worker.includes(route));
-  assert.match(worker, /GITHUB_TOKEN/);
-  assert.match(worker, /GITHUB_OWNER/);
-  assert.match(worker, /GITHUB_REPO/);
+test('legacy MUSIC playback remains available while new uploads use replicated GitHub media storage', () => {
+  assert.match(app, /api\('\/api\/music\/tracks'/);
+  assert.match(app, /CORE\+'\/api\/music\/play\//);
+  assert.match(app, /uploadMediaToPool/);
+  assert.match(app, /\/api\/media\/uploads/);
+  assert.match(worker, /async function musicRoute/);
   assert.match(worker, /githubContentsPath/);
   assert.match(worker, /application\/vnd\.github\.raw\+json/);
-  assert.ok(!worker.includes('/releases/'));
+  assert.match(worker, /GITHUB_TOKEN/);
   assert.ok(!worker.includes('MUSIC_ADMIN_KEY'));
-  assert.ok(worker.includes('/contents/'));
 });
-
 test('music follows the repository default branch and reports a missing folder instead of hiding it', () => {
   assert.ok(worker.includes('branch: String(env.GITHUB_BRANCH || "").trim()'));
   assert.ok(worker.includes('function githubRefQuery(config)'));
@@ -416,7 +413,7 @@ test('AI Factory validates and rotates across independent external AI API provid
 test('PWA shell cache is refreshed and no external apps are cached', () => {
   assert.equal(manifest.name, 'LEDERG NET');
   assert.equal(manifest.start_url, './');
-  assert.match(sw, /lederg-net-shell-v24/);
+  assert.match(sw, /lederg-net-shell-v26/);
   assert.match(sw, /panzer-tools\.js/);
   assert.match(sw, /new URL\(request.url\)\.origin !== self.location.origin/);
 });
