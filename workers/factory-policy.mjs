@@ -350,13 +350,26 @@ export function orderLlmProviderConfigs(configs, preferredProvider = "") {
       if (!config.encrypted || typeof config.encrypted !== "object") continue;
       if (typeof config.encrypted.iv !== "string" || typeof config.encrypted.cipher !== "string") continue;
     }
-    if (!unique.has(provider)) unique.set(provider, config);
+    const key = provider + ":" + model.toLowerCase();
+    if (!unique.has(key)) unique.set(key, config);
   }
   const ordered = Array.from(unique.values());
   const preferred = String(preferredProvider || "").trim().toLowerCase();
   if (!preferred || preferred === "workers_ai") return ordered;
-  const selected = ordered.find(config => config.provider === preferred);
-  return selected ? [selected, ...ordered.filter(config => config.provider !== preferred)] : ordered;
+  const selected = ordered.filter(config => config.provider === preferred);
+  return selected.length
+    ? [...selected, ...ordered.filter(config => config.provider !== preferred)]
+    : ordered;
+}
+
+export function rotateLlmProviderConfigs(configs, offset = 0, preferredProvider = "") {
+  const ordered = orderLlmProviderConfigs(configs, preferredProvider);
+  if (ordered.length < 2) return ordered;
+  const rawOffset = Number(offset);
+  const index = Number.isFinite(rawOffset)
+    ? ((Math.trunc(rawOffset) % ordered.length) + ordered.length) % ordered.length
+    : 0;
+  return [...ordered.slice(index), ...ordered.slice(0, index)];
 }
 
 

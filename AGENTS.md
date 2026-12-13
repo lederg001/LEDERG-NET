@@ -22,14 +22,16 @@ LEDERG NET is a single-domain digital portal at `https://lederg-net.cc.cd`. Its 
 ### Main data flow
 Browser -> `https://lederg-core.lederg.workers.dev` -> scoped service Worker APIs. AI Factory calls its own Worker and stores task checkpoints in Durable Object storage. The browser is a control panel, not the execution host: long-running work must continue through Durable Object alarms after the user closes the tab.
 
-## Automatic free AI provider discovery
+## FREE AI LAB and automatic free AI discovery
 
-- AI Factory reads the machine-readable free inference catalog from the fixed GitHub source `surendranb/free-inference/data/providers.json`; a stale catalog (older than 14 days) is rejected.
-- It filters active, recently verified, $0 chat/code/reasoning models. Only provider adapters already implemented in `workers/lederg-ai-factory.mjs` can be used; never execute arbitrary URLs or code obtained from a catalog.
-- Anonymous adapters are allowlisted to `kilo_anonymous` and `ovh_anonymous`. Kilo model IDs are discovered from its unauthenticated live `/models` endpoint and must pass a real function-call probe. OVH anonymous mode is separately probed with the documented tool-calling endpoint.
-- Free models for the owner's existing Groq, OpenRouter, Gemini, Cerebras and Mistral keys are probed with function calling before being added. Never search GitHub for exposed credentials or store third-party secrets.
-- Workers AI remains the primary path. Verified free providers are fallback sources after a Workers AI quota/provider failure; no paid model is automatically selected. Provider usage is rate-limited and health state is persisted in Durable Object storage.
-- Anonymous Kilo traffic is throttled locally and OVH traffic is limited to at most one request per model every 30 seconds. Provider limits may change; live errors cause temporary backoff.
+- The owner-only FREE AI LAB is published inside `/services/ai-command-center/`. It shows the full recent zero-cost inventory from the fixed GitHub source `surendranb/free-inference/data/providers.json`: provider, model ID, modality, access method (API key / login / bundled), stated free tier (rate-limited / promo / trial), card requirement, source verification date and published usage limits. Stale source snapshots (older than 14 days) are rejected.
+- The catalogue is an inventory, not a guarantee of inference access. Login and bundled products are not cloud APIs. Trial credits and temporary promos remain visible but are not automatically used as permanent free fallbacks.
+- Only fixed provider adapters implemented in `workers/lederg-ai-factory.mjs` can send inference traffic. Catalog `url`, `base_url`, text and model IDs are display metadata only; never execute arbitrary URLs, code or adapters from a catalog.
+- Anonymous adapters are allowlisted to `kilo_anonymous` and `ovh_anonymous`. Kilo models come from its unauthenticated live model list; OVH is tested on its documented anonymous endpoint. Each candidate must pass a real `test_probe` tool/function call before it enters the agent pool.
+- Free models for the owner's already connected Groq, OpenRouter, Gemini, Mistral, Synap, SambaNova and Z.AI keys are tested with function calling. Cerebras is shown in the catalogue but its trial/card-required entries are not treated as an ongoing free tier. Only active, no-card, rate-limited-free models with suitable chat/code/reasoning/text modality are eligible for automatic fallback.
+- The UI displays only the owner's masked key hint (last four characters) and whether its credential is encrypted. Raw API keys never return to the browser after the owner connects them. Never search GitHub for exposed credentials, scrape third-party keys, use another user's token, or store secrets in chat/source files.
+- Multiple verified model IDs may share one configured provider key. Independent agent inference calls are distributed in a bounded 1:1 round-robin between Workers AI and the verified free provider/model pool; the external pool rotates across provider/model pairs. If a third-party route is unavailable or rate-limited, that call falls back to Workers AI. When Workers AI is quota-blocked, the free pool is used whenever available. No paid model is automatically selected.
+- Discovery runs when the owner opens AI status or requests a scan; routine refresh is interval/backoff controlled, not an always-on independent cron. Probes run concurrently in a bounded batch. Anonymous Kilo traffic is locally throttled; OVH is limited to one request per model every 30 seconds. Live errors cause temporary backoff.
 
 ## Shared AI team room
 
@@ -56,6 +58,8 @@ Browser -> `https://lederg-core.lederg.workers.dev` -> scoped service Worker API
 - Normalize every model message before sending it to Workers AI. Text messages must have string content; assistant tool-call messages use `content: null`; tool-call arguments must be JSON strings; tool results must be strings. Never pass arbitrary provider objects or multimodal arrays through unchanged.
 - The control plane uses Durable Object storage and alarms. Keep each alarm invocation bounded, persist progress before returning, and schedule the next alarm. Do not depend on `setTimeout`, an open browser tab, or `waitUntil` for overnight work.
 - Long-running projects use repeated, checkpointed development cycles. The project workspace must survive between cycles. Every edit must be readable by the next cycle.
+- FREE AI LAB offers an `autonomous_maintenance` mode (default one-hour, 12 cycles; bounded by the UI settings). An empty project folder means the full LEDERG NET repository; a named `services/<slug>/` scope remains constrained to that service. The UI shows the requested runtime and cycle progress.
+- Autonomous work means agents plan, split tasks, inspect source, draft changes, run checks/reviews and continue from Durable Object checkpoints. It does not mean autonomous merging or production deployment: proposed Git changes remain in the task workspace until the owner reviews and explicitly publishes them.
 - New services belong in their own `services/<service-slug>/` folder. Keep shared portal code out of service folders unless the change truly affects the shared shell.
 - If a task names a project folder, all file creation and edits must stay inside that folder. Reject traversal paths, absolute paths and symlinks.
 - Before claiming completion, run the focused tests and check the affected JavaScript files. Report the exact checks that were run and any that could not be run.
