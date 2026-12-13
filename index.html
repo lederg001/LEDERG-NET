@@ -452,13 +452,35 @@
 
           <article class="admin-card factory-git-card">
             <div class="admin-card-head"><div><small>GIT SOURCE CONTROL</small><h3>ПОДКЛЮЧЕНИЕ GITHUB</h3></div><span id="factory-git-state" class="admin-role-pill">NOT CONNECTED</span></div>
-            <p id="factory-git-description" class="admin-muted">Подключи отдельный Fine-grained Personal Access Token только для репозитория lederg001/LEDERG-NET. Разрешения: Contents Read/Write, Pull requests Read/Write, Metadata Read.</p>
-            <label id="factory-git-token-row" class="admin-field">GITHUB PERSONAL ACCESS TOKEN
-              <input id="factory-git-token" type="password" minlength="20" maxlength="4096" autocomplete="new-password" spellcheck="false" placeholder="github_pat_… или ghp_…">
-            </label>
-            <div class="factory-control-actions"><button id="factory-git-connect" class="admin-primary-button" type="button">＋ ПОДКЛЮЧИТЬ GITHUB</button><button id="factory-git-disconnect" class="danger" type="button" disabled>ОТКЛЮЧИТЬ</button></div>
+            <p id="factory-git-description" class="admin-muted">Рекомендуемый вариант — GitHub App с доступом только к репозиторию lederg001/LEDERG-NET. Installation token обновляется автоматически каждый час.</p>
+            <div class="factory-github-app-box">
+              <div class="factory-github-app-title">GITHUB APP · RECOMMENDED</div>
+              <p class="admin-muted">Создай приложение в настройках GitHub, установи только на LEDERG-NET и добавь права Contents: Read and write + Pull requests: Read and write. Metadata остаётся Read-only.</p>
+              <p><a href="https://github.com/settings/apps/new" target="_blank" rel="noopener noreferrer">＋ СОЗДАТЬ GITHUB APP ↗</a></p>
+              <label class="admin-field">GITHUB APP ID
+                <input id="factory-git-app-id" type="text" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="Например: 123456">
+              </label>
+              <label class="admin-field">INSTALLATION ID
+                <input id="factory-git-installation-id" type="text" inputmode="numeric" maxlength="20" autocomplete="off" placeholder="ID установки приложения">
+              </label>
+              <label class="admin-field">PRIVATE KEY PEM
+                <textarea id="factory-git-app-private-key" rows="7" maxlength="18000" spellcheck="false" autocomplete="off" placeholder="-----BEGIN RSA PRIVATE KEY-----&#10;...&#10;-----END RSA PRIVATE KEY-----"></textarea>
+              </label>
+              <div class="factory-control-actions">
+                <button id="factory-git-app-connect" class="admin-primary-button" type="button">ПРОВЕРИТЬ И ПОДКЛЮЧИТЬ GITHUB APP</button>
+              </div>
+            </div>
+            <details class="factory-git-pat-fallback">
+              <summary>Альтернатива: Fine-grained Personal Access Token</summary>
+              <p class="admin-muted">Только для репозитория LEDERG-NET. Нужны Contents: Read and write и Pull requests: Read and write; Metadata: Read-only.</p>
+              <label id="factory-git-token-row" class="admin-field">GITHUB PERSONAL ACCESS TOKEN
+                <input id="factory-git-token" type="password" minlength="20" maxlength="4096" autocomplete="new-password" spellcheck="false" placeholder="github_pat_…">
+              </label>
+              <div class="factory-control-actions"><button id="factory-git-connect" class="admin-primary-button" type="button">＋ ПОДКЛЮЧИТЬ PAT</button></div>
+            </details>
+            <div class="factory-control-actions"><button id="factory-git-disconnect" class="danger" type="button" disabled>ОТКЛЮЧИТЬ GITHUB</button></div>
             <div id="factory-git-status" class="admin-form-status" role="status"></div>
-            <p class="admin-muted">Токен хранится только на сервере в зашифрованном виде и никогда не передаётся моделям. Developer готовит diff в изолированном хранилище; после твоего подтверждения создаётся отдельная ветка и Pull Request. В main ничего автоматически не отправляется и не сливается.</p>
+            <p class="admin-muted">Private key шифруется на сервере. LEDERG NET создаёт краткоживущие installation tokens только для содержимого и Pull Request репозитория LEDERG-NET. Секреты не передаются AI-моделям. Код AI Factory сохраняется в отдельной ветке и Pull Request; автоматического слияния в main нет.</p>
           </article>
 
           <div class="admin-two-col factory-top-grid">

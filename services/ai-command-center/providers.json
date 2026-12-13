@@ -76,6 +76,24 @@
       "keyRequired": false,
       "url": "https://ollama.com/",
       "description": "Локальные модели без API-ключа. Для удалённой Durable Queue необходим отдельный защищённый сетевой мост."
+    },
+    {
+      "name": "Synap by Linkrra",
+      "keyRequired": true,
+      "url": "https://synap402.com/",
+      "description": "OpenAI-compatible inference API. В каталоге есть ограниченная бесплатная квота для qwen3-coder-30b; нужен личный ключ и live tool-call тест."
+    },
+    {
+      "name": "SambaNova Cloud",
+      "keyRequired": true,
+      "url": "https://cloud.sambanova.ai/",
+      "description": "OpenAI-compatible model API. Нужен личный API key; модели подключаются только после проверки доступности и function calling."
+    },
+    {
+      "name": "Z.AI / Zhipu",
+      "keyRequired": true,
+      "url": "https://docs.z.ai/",
+      "description": "OpenAI-compatible chat completions API. Некоторые модели могут иметь бесплатные/ограниченные тарифы; нужен личный ключ и live tool-call тест."
     }
   ]
 }

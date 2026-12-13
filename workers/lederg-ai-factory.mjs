@@ -15,9 +15,11 @@ import {
   normalizeWorkersAiMessages,
   classifyWorkersAiError,
   orderLlmProviderConfigs,
+  rotateLlmProviderConfigs,
   inferTeamAgents,
   redactTeamSecrets
 } from "./factory-policy.mjs";
+import { parseGitHubAppCredentials, requestGitHubInstallationToken } from "./github-app-auth.mjs";
 import {
   FREE_AI_CATALOG_SOURCE,
   FREE_AI_ANONYMOUS_ADAPTERS,
@@ -52,6 +54,27 @@ const LLM_FALLBACK_PROVIDERS = Object.freeze({
     chatUrl: "https://api.groq.com/openai/v1/chat/completions",
     defaultModel: "openai/gpt-oss-20b",
     maxTokensField: "max_completion_tokens"
+  },
+  synap: {
+    label: "Synap by Linkrra",
+    modelsUrl: "https://synap402.com/v1/models",
+    chatUrl: "https://synap402.com/v1/chat/completions",
+    defaultModel: "qwen3-coder-30b",
+    maxTokensField: "max_tokens"
+  },
+  sambanova: {
+    label: "SambaNova Cloud",
+    modelsUrl: "https://api.sambanova.ai/v1/models",
+    chatUrl: "https://api.sambanova.ai/v1/chat/completions",
+    defaultModel: "",
+    maxTokensField: "max_tokens"
+  },
+  zai: {
+    label: "Z.AI (Zhipu)",
+    modelsUrl: "https://api.z.ai/api/paas/v4/models",
+    chatUrl: "https://api.z.ai/api/paas/v4/chat/completions",
+    defaultModel: "",
+    maxTokensField: "max_tokens"
   },
   openrouter: {
     label: "OpenRouter",
@@ -948,10 +971,13 @@ async function saveLlmProviderConfigs(storage, configs, preferredProvider = "") 
 
 async function callExternalLlmPool(control, configs, messages, tools, preferredProvider = "") {
   const storage = control.ctx.storage;
-  const ordered = orderLlmProviderConfigs(configs, preferredProvider);
+  const cursorKey = "llm:pool:cursor";
+  const cursor = Number(await storage.get(cursorKey) || 0);
+  const ordered = rotateLlmProviderConfigs(configs, cursor, preferredProvider);
   let lastError = null;
   let retryableError = null;
-  for (const config of ordered) {
+  for (let index = 0; index < ordered.length; index += 1) {
+    const config = ordered[index];
     try {
       if (config.anonymous === true) {
         const claim = await control.claimAutoFreeAiProvider(config.provider, config.model);
@@ -971,6 +997,7 @@ async function callExternalLlmPool(control, configs, messages, tools, preferredP
         if (!refreshed.some(item => item.provider === config.provider)) refreshed.unshift(config);
         await saveLlmProviderConfigs(storage, refreshed, config.provider);
       }
+      if (ordered.length > 1) await storage.put(cursorKey, (cursor + index + 1) % ordered.length);
       return result;
     } catch (error) {
       lastError = error;
@@ -1031,6 +1058,23 @@ async function callAgentModel(control, model, messages, tools, preferredProvider
   if (preferredProvider !== "workers_ai" && hasFallback) {
     return callExternalLlmPool(control, fallbackConfigs, messages, tools, preferredProvider);
   }
+
+  // Distribute independent agent calls across Workers AI and the verified free model pool.
+  // A bounded 1:1 route gives several providers real inference traffic without overwhelming
+  // anonymous rate limits; failures immediately fall back to Workers AI below.
+  let freeRouteError = null;
+  if (hasFallback && !quotaBlocked) {
+    const routeIndex = Number(control.autoModelRouteSequence || 0);
+    control.autoModelRouteSequence = routeIndex + 1;
+    if (routeIndex % 2 === 0) {
+      try {
+        return await callExternalLlmPool(control, fallbackConfigs, messages, tools, preferredProvider);
+      } catch (error) {
+        freeRouteError = redactTeamSecrets(String(error?.message || error)).slice(0, 220);
+      }
+    }
+  }
+
   if (quotaBlocked) {
     if (hasFallback) {
       return callExternalLlmPool(control, fallbackConfigs, messages, tools, preferredProvider);
@@ -1045,7 +1089,7 @@ async function callAgentModel(control, model, messages, tools, preferredProvider
   }
 
   const candidates = [model || DEFAULT_MODEL, FALLBACK_MODEL].filter((value, index, list) => list.indexOf(value) === index);
-  let lastError = "Workers AI unavailable";
+  let lastError = freeRouteError ? "Verified free-model pool unavailable: " + freeRouteError : "Workers AI unavailable";
   let quotaFailure = false;
   let retryableFailure = false;
   for (const candidate of candidates) {
@@ -1512,9 +1556,15 @@ export class FactoryControl extends DurableObject {
       if (role !== "owner") return fail("OWNER_REQUIRED", "Подключить Git может только владелец.", 403);
       return this.connectGit(request, actor);
     }
+    if (path === "git/app/connect" && request.method === "POST") {
+      if (role !== "owner") return fail("OWNER_REQUIRED", "Подключить GitHub App может только владелец.", 403);
+      return this.connectGitApp(request, actor);
+    }
     if (path === "git/disconnect" && request.method === "POST") {
       if (role !== "owner") return fail("OWNER_REQUIRED", "Отключить Git может только владелец.", 403);
       await this.ctx.storage.delete("git:config");
+      await this.ctx.storage.delete("git:app:config");
+      await this.ctx.storage.delete("git:app:token");
       await this.addAudit({ actor, action: "git_disconnected", target: "lederg001/LEDERG-NET" });
       return json({ ok: true, git: await this.gitStatus() });
     }
@@ -1629,7 +1679,7 @@ export class FactoryControl extends DurableObject {
     if (mode === "autonomous_build" && !/^services\/[a-z0-9][a-z0-9._-]{1,48}$/i.test(projectPath)) {
       return fail("PROJECT_FOLDER_REQUIRED", "Для нового сервиса укажи отдельную папку services/название-сервиса.", 422);
     }
-    if (mode === "autonomous_maintenance" && !projectPath) return fail("PROJECT_FOLDER_REQUIRED", "Для длительной доработки укажи папку существующего сервиса.", 422);
+
     const all = await this.ctx.storage.list({ prefix: "task:" });
     const tasks = Array.from(all.values());
     const active = tasks.filter(task => ["queued", "running"].includes(task.status));
@@ -1742,14 +1792,21 @@ export class FactoryControl extends DurableObject {
     const body = await readJson(request);
     const content = String(body.message || body.content || "").trim();
     if (!content || content.length > 3000) return fail("TEAM_MESSAGE_INVALID", "Сообщение должно содержать от 1 до 3000 символов.", 422);
+    const allowedModes = new Set(["build_feature", "autonomous_maintenance", "site_audit", "idea_scan", "custom"]);
+    const requestedMode = String(body.mode || "").trim();
     const buildRequest = /\b(?:implement|implementation|develop|code|coding|build|create|fix|refactor|write)\b|разработ|реализ|напиш|исправ|созда\w*|добав\w*|внедр|сдела\w*|собер\w*|почин\w*|пофикс\w*|обнов\w*|улучш\w*|перепиш\w*|измен\w*|передел\w*|настрой\w*/i.test(content);
-    const mode = buildRequest ? "build_feature" : "custom";
-    const assignedAgents = inferTeamAgents(content);
-    if (mode === "build_feature" && !assignedAgents.includes("developer")) assignedAgents.push("developer");
+    const mode = allowedModes.has(requestedMode) ? requestedMode : (buildRequest ? "build_feature" : "custom");
+    const assignedAgents = mode === "autonomous_maintenance" || mode === "site_audit" || mode === "idea_scan"
+      ? AGENT_WAVES.flat()
+      : inferTeamAgents(content);
+    if (["build_feature", "autonomous_maintenance"].includes(mode) && !assignedAgents.includes("developer")) assignedAgents.push("developer");
+    const durationMinutes = Math.max(5, Math.min(720, Number(body.durationMinutes || 60)));
+    const maxCycles = Math.max(1, Math.min(24, Number(body.maxCycles || 12)));
+    const projectPath = String(body.projectPath || "").trim().slice(0, 160);
     const taskRequest = new Request("https://factory.internal/tasks", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode, prompt: content, assignedAgents })
+      body: JSON.stringify({ mode, prompt: content, assignedAgents, durationMinutes, maxCycles, projectPath })
     });
     const taskResponse = await this.createTask(taskRequest, actor);
     const taskData = await taskResponse.json();
@@ -1760,13 +1817,14 @@ export class FactoryControl extends DurableObject {
     });
     await this.addTeamMessage({
       role: "system", author: "AUTO DISPATCHER", taskId: task.id, kind: "assignment",
-      content: "Задача принята. Автоматически назначены: " + assignedAgents.join(", ") + ". Сначала сканер подготовит снимок репозитория, затем специалисты начнут работу."
+      content: "Задача принята. Автоматически назначены: " + assignedAgents.join(", ") + ". Режим: " + mode + ". " +
+        (isDevelopmentMode(mode) ? "Циклы разработки выполняются через Durable Object; Git-изменения останутся на проверке владельца." : "Сначала сканер подготовит снимок репозитория, затем специалисты начнут работу.")
     });
-    await this.addAudit({ actor, action: "team_chat_task_created", target: task.id, details: { assignedAgents, mode } });
+    await this.addAudit({ actor, action: "team_chat_task_created", target: task.id, details: { assignedAgents, mode, durationMinutes, maxCycles, projectPath: task.projectPath } });
     return json({
       ok: true,
       message: ownerMessage,
-      task: { id: task.id, mode: task.mode, status: task.status, assignedAgents: task.assignedAgents }
+      task: { id: task.id, mode: task.mode, status: task.status, assignedAgents: task.assignedAgents, maxCycles: task.maxCycles, deadlineAt: task.deadlineAt }
     }, 202);
   }
 
@@ -1866,20 +1924,110 @@ export class FactoryControl extends DurableObject {
   }
 
   async gitStatus() {
+    const appConfig = await this.ctx.storage.get("git:app:config");
+    if (appConfig) {
+      const tokenCache = await this.ctx.storage.get("git:app:token");
+      return {
+        connected: true,
+        authMethod: "github_app",
+        repo: "lederg001/LEDERG-NET",
+        appId: appConfig.appId,
+        installationId: appConfig.installationId,
+        connectedAt: appConfig.connectedAt,
+        permissions: ["contents:write", "pull_requests:write", "metadata:read"],
+        tokenStoredEncrypted: true,
+        tokenExpiresAt: tokenCache?.expiresAt || null,
+        tokenManagedAutomatically: true
+      };
+    }
     const config = await this.ctx.storage.get("git:config");
     return config ? {
       connected: true,
+      authMethod: "personal_access_token",
       repo: "lederg001/LEDERG-NET",
       login: config.login,
       connectedAt: config.connectedAt,
       permissions: ["contents:write", "pull_requests:write"],
-      tokenStoredEncrypted: true
+      tokenStoredEncrypted: true,
+      tokenManagedAutomatically: false
     } : {
       connected: false,
+      authMethod: null,
       repo: "lederg001/LEDERG-NET",
+      recommendedAuthMethod: "github_app",
+      requiredAppPermissions: ["Contents: Read and write", "Pull requests: Read and write", "Metadata: Read-only"],
       requiredTokenType: "GitHub Fine-grained PAT",
       requiredPermissions: ["Contents: Read and write", "Pull requests: Read and write", "Metadata: Read-only"]
     };
+  }
+
+  async connectGitApp(request, actor) {
+    const body = await readJson(request);
+    let credentials;
+    try {
+      credentials = parseGitHubAppCredentials({
+        appId: body.appId,
+        installationId: body.installationId,
+        privateKeyPem: body.privateKeyPem
+      });
+    } catch (error) {
+      return fail("GITHUB_APP_CREDENTIALS_INVALID", "Проверь App ID, Installation ID и PEM private key GitHub App.", 422);
+    }
+    if (!this.env.FACTORY_VAULT_KEY) {
+      return fail("GIT_VAULT_NOT_CONFIGURED", "Не настроено шифрование интеграций FACTORY_VAULT_KEY. Private key не сохранён.", 503);
+    }
+    try {
+      const issued = await requestGitHubInstallationToken({
+        ...credentials,
+        repository: "LEDERG-NET"
+      });
+      const repository = await this.gitRequest(issued.token, "/repos/lederg001/LEDERG-NET");
+      if (repository.full_name?.toLowerCase() !== "lederg001/lederg-net") {
+        return fail("GITHUB_APP_REPOSITORY_NOT_FOUND", "GitHub App не получила доступ к точному репозиторию lederg001/LEDERG-NET.", 403);
+      }
+      const encryptedPrivateKey = await encryptValue(this.env.FACTORY_VAULT_KEY, credentials.privateKeyPem);
+      const encryptedToken = await encryptValue(this.env.FACTORY_VAULT_KEY, issued.token);
+      await this.ctx.storage.put("git:app:config", {
+        appId: credentials.appId,
+        installationId: credentials.installationId,
+        encryptedPrivateKey,
+        repoId: String(repository.id || ""),
+        connectedAt: now(),
+        connectedBy: actor,
+        repository: "LEDERG-NET"
+      });
+      await this.ctx.storage.put("git:app:token", {
+        encrypted: encryptedToken,
+        expiresAt: issued.expiresAt,
+        permissions: issued.permissions,
+        updatedAt: now()
+      });
+      await this.addAudit({
+        actor,
+        action: "github_app_connected",
+        target: "lederg001/LEDERG-NET",
+        details: { appId: credentials.appId, installationId: credentials.installationId, permissions: issued.permissions }
+      });
+      await this.ctx.storage.delete("git:config");
+      return json({
+        ok: true,
+        git: await this.gitStatus(),
+        message: "GitHub App подключено к LEDERG-NET. Private key зашифрован; installation token обновляется автоматически каждый час."
+      }, 201);
+    } catch (error) {
+      const message = String(error?.message || error).slice(0, 360);
+      const status = Number(error?.status || (/GITHUB_API_(\\d{3})\\b/.exec(message)?.[1]) || 0);
+      if (status === 401 || /GITHUB_APP_TOKEN_HTTP_401/.test(message)) {
+        return fail("GITHUB_APP_AUTH_FAILED", "GitHub отклонил App JWT. Проверь App ID и RSA private key.", 401);
+      }
+      if (status === 404 || /GITHUB_APP_TOKEN_HTTP_404/.test(message)) {
+        return fail("GITHUB_APP_INSTALLATION_NOT_FOUND", "Installation ID не найден. Установи GitHub App на репозиторий LEDERG-NET и проверь Installation ID.", 404);
+      }
+      if (/GITHUB_APP_PERMISSION_SCOPE_INVALID/.test(message)) {
+        return fail("GITHUB_APP_PERMISSION_SCOPE_INVALID", "У GitHub App должны быть только нужные права Contents: Read and write и Pull requests: Read and write.", 422);
+      }
+      return fail("GITHUB_APP_CONNECTION_FAILED", redactTeamSecrets(message).slice(0, 350), status >= 400 && status < 500 ? status : 502);
+    }
   }
 
   async connectGit(request, actor) {
@@ -1903,6 +2051,8 @@ export class FactoryControl extends DurableObject {
         connectedAt: now(),
         connectedBy: actor
       });
+      await this.ctx.storage.delete("git:app:config");
+      await this.ctx.storage.delete("git:app:token");
       await this.addAudit({ actor, action: "git_connected", target: "lederg001/LEDERG-NET" });
       return json({ ok: true, git: await this.gitStatus(), message: "GitHub подключён. Новый токен проверен и сохранён в зашифрованном виде; прежний заменён." }, 201);
     } catch (error) {
@@ -1923,9 +2073,37 @@ export class FactoryControl extends DurableObject {
     }
   }
 
+  async getGitAppInstallationToken(config) {
+    if (!config?.encryptedPrivateKey || !config?.appId || !config?.installationId || !this.env.FACTORY_VAULT_KEY) {
+      throw new Error("GITHUB_APP_NOT_CONFIGURED");
+    }
+    const cached = await this.ctx.storage.get("git:app:token");
+    if (cached?.encrypted && Date.parse(cached.expiresAt || "") > Date.now() + 60 * 1000) {
+      return decryptValue(this.env.FACTORY_VAULT_KEY, cached.encrypted);
+    }
+    const privateKeyPem = await decryptValue(this.env.FACTORY_VAULT_KEY, config.encryptedPrivateKey);
+    const issued = await requestGitHubInstallationToken({
+      appId: config.appId,
+      installationId: config.installationId,
+      privateKeyPem,
+      repository: "LEDERG-NET"
+    });
+    const encrypted = await encryptValue(this.env.FACTORY_VAULT_KEY, issued.token);
+    await this.ctx.storage.put("git:app:token", {
+      encrypted,
+      expiresAt: issued.expiresAt,
+      permissions: issued.permissions,
+      updatedAt: now()
+    });
+    return issued.token;
+  }
+
   async getGitToken() {
+    if (!this.env.FACTORY_VAULT_KEY) throw new Error("GITHUB_NOT_CONNECTED");
+    const appConfig = await this.ctx.storage.get("git:app:config");
+    if (appConfig) return this.getGitAppInstallationToken(appConfig);
     const config = await this.ctx.storage.get("git:config");
-    if (!config?.encrypted || !this.env.FACTORY_VAULT_KEY) throw new Error("GITHUB_NOT_CONNECTED");
+    if (!config?.encrypted) throw new Error("GITHUB_NOT_CONNECTED");
     return decryptValue(this.env.FACTORY_VAULT_KEY, config.encrypted);
   }
 
@@ -2416,6 +2594,8 @@ export class FactoryControl extends DurableObject {
       catalogVerified: null,
       catalogProviderCount: 0,
       catalogModelCount: 0,
+      catalogProviders: [],
+      catalogModels: [],
       anonymousProviders: [],
       keyedFreeModels: [],
       errors: [],
@@ -2440,6 +2620,34 @@ export class FactoryControl extends DurableObject {
         state.catalogVerified = catalog.verified;
         state.catalogProviderCount = catalog.providerCount;
         state.catalogModelCount = catalog.modelCount;
+        state.catalogProviders = (catalog.providers || []).map(provider => ({
+          name: provider.name,
+          catalogId: provider.catalogId,
+          providerId: provider.providerId,
+          accessMethod: provider.accessMethod,
+          keyRequired: Boolean(provider.keyRequired),
+          freeType: provider.freeType,
+          notes: String(provider.notes || "").slice(0, 160),
+          url: provider.url,
+          docsUrl: provider.docsUrl,
+          cardRequired: Boolean(provider.cardRequired),
+          status: provider.status,
+          verifiedMethod: provider.verifiedMethod,
+          verified: provider.verified
+        })).slice(0, 100);
+        state.catalogModels = (catalog.providers || []).flatMap(provider =>
+          (provider.models || []).map(model => ({
+            providerCatalogId: provider.catalogId,
+            id: model.id,
+            cost: model.cost,
+            modality: model.modality,
+            verified: model.verified,
+            context: model.context,
+            contextTokens: model.contextTokens,
+            rpm: model.rpm,
+            rpd: model.rpd
+          }))
+        ).slice(0, 600);
         break;
       } catch (error) {
         catalogError = redactTeamSecrets(String(error?.message || error)).slice(0, 220);
@@ -2458,83 +2666,92 @@ export class FactoryControl extends DurableObject {
       if (!response.ok) throw new Error("KILO_MODELS_HTTP_" + response.status);
       const raw = await limitedText(response, 2 * 1024 * 1024);
       const modelData = JSON.parse(raw || "{}");
-      const models = selectKiloFreeModels(modelData, { limit: 3 });
-      let verified = false;
-      for (const model of models.slice(0, 2)) {
-        state.probeCount += 1;
-        const probe = await probeFreeChatEndpoint({
-          url: kiloAdapter.chatUrl,
-          model: model.id,
-          timeoutMs: 14000
-        });
-        if (!probe.ok) {
-          state.errors.push({ source: "Kilo · " + model.id, status: probe.status || null, error: redactTeamSecrets(String(probe.error || "TOOL_PROBE_FAILED")).slice(0, 200) });
+      const models = selectKiloFreeModels(modelData, { limit: 24 });
+      const kiloCandidates = models.slice(0, 4);
+      state.probeCount += kiloCandidates.length;
+      const kiloChecks = await Promise.all(kiloCandidates.map(async model => {
+        try {
+          const probe = await probeFreeChatEndpoint({
+            url: kiloAdapter.chatUrl,
+            model: model.id,
+            timeoutMs: 14000
+          });
+          return probe.ok
+            ? { model, ok: true }
+            : { model, ok: false, status: probe.status || null, error: redactTeamSecrets(String(probe.error || "TOOL_PROBE_FAILED")).slice(0, 200) };
+        } catch (error) {
+          return { model, ok: false, error: redactTeamSecrets(String(error?.message || error)).slice(0, 200) };
+        }
+      }));
+      for (const check of kiloChecks) {
+        if (!check.ok) {
+          state.errors.push({ source: "Kilo · " + check.model.id, status: check.status || null, error: check.error });
           continue;
         }
         anonymousResults.push({
           provider: "kilo_anonymous",
           providerLabel: kiloAdapter.label,
-          model: model.id,
+          model: check.model.id,
           anonymous: true,
           toolCalling: true,
-          contextTokens: model.contextTokens,
+          contextTokens: check.model.contextTokens,
           verifiedAt: now(),
           disabledAt: null,
           nextRetryAt: null,
           lastError: null
         });
-        verified = true;
-        break;
       }
-      if (!verified) state.errors.push({ source: "Kilo AI Gateway", error: models.length ? "NO_TOOL_CAPABLE_FREE_MODEL" : "NO_ZERO_COST_TOOL_MODELS_IN_LIVE_CATALOG" });
+      if (!kiloChecks.some(item => item.ok)) {
+        state.errors.push({ source: "Kilo AI Gateway", error: models.length ? "NO_TOOL_CAPABLE_FREE_MODEL" : "NO_ZERO_COST_TOOL_MODELS_IN_LIVE_CATALOG" });
+      }
     } catch (error) {
       state.errors.push({ source: "Kilo AI Gateway", error: redactTeamSecrets(String(error?.message || error)).slice(0, 220) });
     }
 
     const ovhAdapter = LLM_FALLBACK_PROVIDERS.ovh_anonymous;
     const ovhCandidates = ["Qwen3.5-397B-A17B", "gpt-oss-120b"];
-    let ovhVerified = false;
-    for (const model of ovhCandidates) {
+    state.probeCount += ovhCandidates.length;
+    const ovhChecks = await Promise.all(ovhCandidates.map(async model => {
       try {
-        state.probeCount += 1;
-        const probe = await probeFreeChatEndpoint({
-          url: ovhAdapter.chatUrl,
-          model,
-          timeoutMs: 14000
-        });
-        if (!probe.ok) {
-          state.errors.push({ source: "OVHcloud · " + model, status: probe.status || null, error: redactTeamSecrets(String(probe.error || "TOOL_PROBE_FAILED")).slice(0, 200) });
-          continue;
-        }
-        anonymousResults.push({
-          provider: "ovh_anonymous",
-          providerLabel: ovhAdapter.label,
-          model,
-          anonymous: true,
-          toolCalling: true,
-          verifiedAt: now(),
-          disabledAt: null,
-          nextRetryAt: null,
-          lastError: null
-        });
-        ovhVerified = true;
-        break;
+        const probe = await probeFreeChatEndpoint({ url: ovhAdapter.chatUrl, model, timeoutMs: 14000 });
+        return probe.ok ? { model, ok: true } : {
+          model, ok: false, status: probe.status || null,
+          error: redactTeamSecrets(String(probe.error || "TOOL_PROBE_FAILED")).slice(0, 200)
+        };
       } catch (error) {
-        state.errors.push({ source: "OVHcloud · " + model, error: redactTeamSecrets(String(error?.message || error)).slice(0, 220) });
+        return { model, ok: false, error: redactTeamSecrets(String(error?.message || error)).slice(0, 220) };
       }
+    }));
+    for (const check of ovhChecks) {
+      if (!check.ok) {
+        state.errors.push({ source: "OVHcloud · " + check.model, status: check.status || null, error: check.error });
+        continue;
+      }
+      anonymousResults.push({
+        provider: "ovh_anonymous",
+        providerLabel: ovhAdapter.label,
+        model: check.model,
+        anonymous: true,
+        toolCalling: true,
+        verifiedAt: now(),
+        disabledAt: null,
+        nextRetryAt: null,
+        lastError: null
+      });
     }
-    if (!ovhVerified) state.errors.push({ source: "OVHcloud AI Endpoints", error: "NO_ANONYMOUS_TOOL_CAPABLE_MODEL_VERIFIED" });
+    if (!ovhChecks.some(item => item.ok)) {
+      state.errors.push({ source: "OVHcloud AI Endpoints", error: "NO_ANONYMOUS_TOOL_CAPABLE_MODEL_VERIFIED" });
+    }
 
     const keyedResults = [];
     if (catalog) {
       const configured = await getStoredLlmProviderConfigs(this.ctx.storage);
-      const proposed = selectFreeModelsForConfiguredProviders(catalog, configured);
+      const proposed = selectFreeModelsForConfiguredProviders(catalog, configured, { perProvider: 4, limit: 16 }).slice(0, 6);
       const probe = buildFreeAiToolProbe("catalog-free-model");
-      for (const candidate of proposed.slice(0, 6)) {
+      const keyedChecks = await Promise.all(proposed.map(async candidate => {
         const config = configured.find(item => item.provider === candidate.provider);
-        if (!config || !config.encrypted) continue;
+        if (!config || !config.encrypted) return { candidate, ok: false, error: "PROVIDER_KEY_NOT_CONNECTED" };
         try {
-          state.probeCount += 1;
           const result = await callExternalLlm(
             this,
             { ...config, model: candidate.model },
@@ -2542,35 +2759,47 @@ export class FactoryControl extends DurableObject {
             probe.tools
           );
           const calls = Array.isArray(result?.message?.tool_calls) ? result.message.tool_calls : [];
-          if (!calls.some(call => String(call?.function?.name || "") === "test_probe")) {
-            state.errors.push({ source: candidate.provider + " · " + candidate.model, error: "FUNCTION_CALLING_NOT_CONFIRMED" });
-            continue;
-          }
-          keyedResults.push({
-            provider: candidate.provider,
-            model: candidate.model,
-            free: true,
-            toolCalling: true,
-            source: catalog.source,
-            verifiedAt: now(),
-            disabledAt: null,
-            nextRetryAt: null,
-            lastError: null
-          });
+          return calls.some(call => String(call?.function?.name || "") === "test_probe")
+            ? { candidate, ok: true }
+            : { candidate, ok: false, error: "FUNCTION_CALLING_NOT_CONFIRMED" };
         } catch (error) {
-          state.errors.push({
-            source: candidate.provider + " · " + candidate.model,
-            status: Number(error?.status || 0) || null,
+          return {
+            candidate, ok: false, status: Number(error?.status || 0) || null,
             error: redactTeamSecrets(String(error?.message || error)).slice(0, 220)
-          });
+          };
         }
+      }));
+      state.probeCount += keyedChecks.length;
+      for (const check of keyedChecks) {
+        if (!check.ok) {
+          state.errors.push({ source: check.candidate.provider + " · " + check.candidate.model, status: check.status || null, error: check.error });
+          continue;
+        }
+        keyedResults.push({
+          provider: check.candidate.provider,
+          model: check.candidate.model,
+          free: true,
+          toolCalling: true,
+          source: catalog.source,
+          verifiedAt: now(),
+          disabledAt: null,
+          nextRetryAt: null,
+          lastError: null
+        });
       }
     }
 
     state.anonymousProviders = anonymousResults.length ? anonymousResults : (previousState.anonymousProviders || []);
     state.keyedFreeModels = keyedResults.length ? keyedResults : (previousState.keyedFreeModels || []);
+    if (!catalog) {
+      state.catalogProviders = previousState.catalogProviders || [];
+      state.catalogModels = previousState.catalogModels || [];
+      state.catalogVerified = previousState.catalogVerified || null;
+      state.catalogProviderCount = Number(previousState.catalogProviderCount || 0);
+      state.catalogModelCount = Number(previousState.catalogModelCount || 0);
+    }
     state.completedAt = now();
-    state.status = anonymousResults.length || keyedResults.length ? "verified" : "no_verified_provider";
+    state.status = anonymousResults.length || keyedResults.length ? "verified" : catalog ? "catalog_loaded_no_verified_models" : "no_verified_provider";
     state.previousVerifiedAt = previousState.catalogVerified || null;
     await this.ctx.storage.put("free-ai:discovery", state);
     await this.addAudit({
@@ -2732,6 +2961,31 @@ export class FactoryControl extends DurableObject {
         catalogVerified: freeAiDiscovery?.catalogVerified || null,
         catalogProviderCount: Number(freeAiDiscovery?.catalogProviderCount || 0),
         catalogModelCount: Number(freeAiDiscovery?.catalogModelCount || 0),
+        catalogProviders: (freeAiDiscovery?.catalogProviders || []).slice(0, 100).map(item => ({
+          name: item.name, catalogId: item.catalogId, providerId: item.providerId,
+          accessMethod: item.accessMethod, keyRequired: Boolean(item.keyRequired),
+          freeType: item.freeType, notes: String(item.notes || "").slice(0, 280),
+          url: item.url, docsUrl: item.docsUrl, baseUrl: item.baseUrl,
+          cardRequired: Boolean(item.cardRequired), status: item.status,
+          verifiedMethod: item.verifiedMethod, verified: item.verified
+        })),
+        catalogModels: (freeAiDiscovery?.catalogModels || []).slice(0, 600).map(item => {
+          const provider = (freeAiDiscovery?.catalogProviders || []).find(entry => entry.catalogId === item.providerCatalogId) || {};
+          return {
+            provider: provider.name || item.providerCatalogId,
+            providerId: provider.providerId || null,
+            providerCatalogId: item.providerCatalogId,
+            accessMethod: provider.accessMethod || "unknown",
+            keyRequired: Boolean(provider.keyRequired),
+            cardRequired: Boolean(provider.cardRequired),
+            providerStatus: provider.status || "unknown",
+            freeType: provider.freeType || "Unknown",
+            id: item.id, cost: item.cost, modality: item.modality,
+            verified: item.verified, context: item.context, contextTokens: item.contextTokens,
+            rpm: item.rpm, rpd: item.rpd,
+            agentCompatible: ["chat", "code", "reasoning", "text"].includes(String(item.modality || "").toLowerCase())
+          };
+        }),
         probeCount: Number(freeAiDiscovery?.probeCount || 0),
         anonymousProviders: (freeAiDiscovery?.anonymousProviders || []).map(item => ({
           provider: item.provider,

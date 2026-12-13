@@ -40,24 +40,46 @@ export const FREE_AI_ANONYMOUS_ADAPTERS = Object.freeze({
 });
 
 const PROVIDER_IDS = Object.freeze({
+  "Synap by Linkrra": "synap",
   "Google AI Studio (Gemini API)": "gemini",
   "Groq": "groq",
   "OpenRouter": "openrouter",
   "Cerebras": "cerebras",
-  "Mistral La Plateforme": "mistral"
+  "Mistral La Plateforme": "mistral",
+  "SambaNova Cloud": "sambanova",
+  "Z.AI (Zhipu)": "zai"
 });
 
-const CHAT_MODALITIES = new Set(["chat", "code", "reasoning", "text"]);
+const AGENT_MODALITIES = new Set(["chat", "code", "reasoning", "text"]);
+
+export function isZeroCostModel(value) {
+  const raw = String(value || "").trim();
+  const match = raw.match(/^\$?\s*(\d+(?:\.\d+)?)(?=\s|\(|$)/);
+  return Boolean(match && Number(match[1]) === 0);
+}
 
 function finiteDate(value) {
   const parsed = Date.parse(String(value || ""));
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-export function isZeroCostModel(value) {
-  const cost = String(value ?? "").trim().toLowerCase();
-  if (!cost) return false;
-  return /^(?:\$\s*)?0(?:\.0+)?(?:\s|$|\/)/.test(cost) || cost === "free" || cost.startsWith("$0 ");
+function safeHttpsUrl(value) {
+  try {
+    const url = new URL(String(value || ""));
+    if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) return null;
+    return url.href.slice(0, 500);
+  } catch {
+    return null;
+  }
+}
+
+function providerCatalogId(value) {
+  return String(value || "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 80);
 }
 
 export function parseFreeAiCatalog(input, options = {}) {
@@ -72,38 +94,58 @@ export function parseFreeAiCatalog(input, options = {}) {
 
   const providers = [];
   for (const provider of data.providers.slice(0, 200)) {
-    if (!provider || provider.status !== "active") continue;
+    if (!provider || typeof provider !== "object") continue;
     const verifiedAt = finiteDate(provider.verified);
     if (!verifiedAt || verifiedAt > nowMs + 86400000 || nowMs - verifiedAt > maxAgeMs) continue;
-    if (/trial|promo/i.test(String(provider.free_type || ""))) continue;
-    const providerId = PROVIDER_IDS[String(provider.name || "")];
+
     const models = (Array.isArray(provider.models) ? provider.models : [])
       .filter(model => model && isZeroCostModel(model.cost) &&
-        CHAT_MODALITIES.has(String(model.modality || "").toLowerCase()) &&
-        finiteDate(model.verified) && nowMs - finiteDate(model.verified) <= maxAgeMs)
+        finiteDate(model.verified) && finiteDate(model.verified) <= nowMs + 86400000 &&
+        nowMs - finiteDate(model.verified) <= maxAgeMs)
       .map(model => ({
-        id: String(model.name || "").trim().slice(0, 160),
-        cost: String(model.cost || "").slice(0, 40),
-        modality: String(model.modality || "chat").slice(0, 24),
+        id: String(model.name || "").trim().slice(0, 180),
+        cost: String(model.cost || "").slice(0, 100),
+        modality: String(model.modality || "unknown").toLowerCase().slice(0, 24),
         verified: String(model.verified || "").slice(0, 24),
-        contextTokens: Number.isFinite(Number(model.context_tokens)) ? Number(model.context_tokens) : null
+        context: String(model.context || "Unknown").slice(0, 32),
+        contextTokens: Number.isFinite(Number(model.context_tokens)) ? Number(model.context_tokens) : null,
+        rpm: String(model.rpm || "Unknown").slice(0, 48),
+        tpm: String(model.tpm || "Unknown").slice(0, 48),
+        rpd: String(model.rpd || "Unknown").slice(0, 64),
+        tpd: String(model.tpd || "Unknown").slice(0, 64),
+        agentCompatible: AGENT_MODALITIES.has(String(model.modality || "").toLowerCase())
       }))
       .filter(model => model.id)
-      .slice(0, 100);
+      .slice(0, 120);
     if (!models.length) continue;
+
+    const name = String(provider.name || "").slice(0, 100);
+    const accessMethod = name === "OVHcloud AI Endpoints"
+      ? "anonymous"
+      : String(provider.access_method || "unknown").toLowerCase().slice(0, 24);
+    const freeType = String(provider.free_type || "Unknown").slice(0, 80);
     providers.push({
-      name: String(provider.name || "").slice(0, 100),
-      providerId: providerId || null,
-      accessMethod: String(provider.access_method || "unknown").slice(0, 24),
-      freeType: String(provider.free_type || "").slice(0, 80),
-      docsUrl: /^https:\/\//i.test(String(provider.docs_url || "")) ? String(provider.docs_url).slice(0, 500) : null,
-      baseUrl: /^https:\/\//i.test(String(provider.base_url || "")) ? String(provider.base_url).slice(0, 500) : null,
+      name,
+      catalogId: providerCatalogId(name),
+      providerId: PROVIDER_IDS[name] || null,
+      accessMethod,
+      keyRequired: accessMethod === "api_key",
+      freeType,
+      notes: String(provider.notes || "").slice(0, 1000),
+      url: safeHttpsUrl(provider.url),
+      docsUrl: safeHttpsUrl(provider.docs_url),
+      baseUrl: safeHttpsUrl(provider.base_url),
+      cardRequired: Boolean(provider.card_required),
+      status: String(provider.status || "unknown").slice(0, 32),
+      verifiedMethod: String(provider.verified_method || "unknown").slice(0, 32),
       verified: String(provider.verified || "").slice(0, 24),
       models
     });
   }
+
   return {
     source: FREE_AI_CATALOG_SOURCE.repository,
+    sourceUrl: FREE_AI_CATALOG_SOURCE.url,
     verified: String(data.verified),
     providerCount: providers.length,
     modelCount: providers.reduce((sum, item) => sum + item.models.length, 0),
@@ -111,31 +153,40 @@ export function parseFreeAiCatalog(input, options = {}) {
   };
 }
 
-export function selectFreeModelsForConfiguredProviders(catalog, configs) {
+export function selectFreeModelsForConfiguredProviders(catalog, configs, options = {}) {
   const byId = new Map((catalog?.providers || []).filter(item => item.providerId).map(item => [item.providerId, item]));
+  const perProvider = Math.max(1, Math.min(8, Number(options.perProvider || 4)));
+  const totalLimit = Math.max(1, Math.min(32, Number(options.limit || 16)));
   const output = [];
   for (const config of Array.isArray(configs) ? configs : []) {
     if (!config || config.disabledAt || !config.encrypted || !config.provider) continue;
     const provider = byId.get(String(config.provider));
-    if (!provider) continue;
-    const ranked = [...provider.models].sort((a, b) => {
-      const score = item => (/gpt-oss|qwen|llama|glm|codestral/i.test(item.id) ? 0 : 1);
-      return score(a) - score(b) || (b.contextTokens || 0) - (a.contextTokens || 0);
-    });
-    if (ranked.length) output.push({
-      provider: String(config.provider),
-      model: ranked[0].id,
-      free: true,
-      source: catalog.source,
-      verified: ranked[0].verified
-    });
+    if (!provider || provider.status !== "active" || provider.cardRequired) continue;
+    if (!/^rate-limited free$/i.test(String(provider.freeType || "").trim())) continue;
+    const ranked = [...provider.models]
+      .filter(item => AGENT_MODALITIES.has(String(item.modality || "").toLowerCase()))
+      .sort((a, b) => {
+        const score = item => item.modality === "code" ? 0 : (/coder|coding|gpt-oss|qwen|llama|glm|codestral/i.test(item.id) ? 1 : 2);
+        return score(a) - score(b) || (b.contextTokens || 0) - (a.contextTokens || 0);
+      })
+      .slice(0, perProvider);
+    for (const model of ranked) {
+      output.push({
+        provider: String(config.provider),
+        model: model.id,
+        free: true,
+        source: catalog.source,
+        verified: model.verified
+      });
+      if (output.length >= totalLimit) return output;
+    }
   }
   return output;
 }
 
 export function selectKiloFreeModels(payload, options = {}) {
   const records = Array.isArray(payload?.data) ? payload.data : Array.isArray(payload?.models) ? payload.models : [];
-  const limit = Math.max(1, Math.min(4, Number(options.limit || 3)));
+  const limit = Math.max(1, Math.min(100, Number(options.limit || 24)));
   const free = records.filter(item => {
     const id = String(item?.id || "").trim();
     if (!id || id.length > 180) return false;

@@ -15,6 +15,7 @@ const worker = await readFile(new URL('../workers/lederg-core.js', import.meta.u
 const factoryWorker = await readFile(new URL('../workers/lederg-ai-factory.mjs', import.meta.url), 'utf8');
 const factoryPolicy = await readFile(new URL('../workers/factory-policy.mjs', import.meta.url), 'utf8');
 const freeAiDiscovery = await readFile(new URL('../workers/free-ai-discovery.mjs', import.meta.url), 'utf8');
+const githubAppAuth = await readFile(new URL('../workers/github-app-auth.mjs', import.meta.url), 'utf8');
 const manifest = JSON.parse(await readFile(new URL('../manifest.webmanifest', import.meta.url), 'utf8'));
 const cname = (await readFile(new URL('../CNAME', import.meta.url), 'utf8')).trim();
 const agentsGuide = await readFile(new URL('../AGENTS.md', import.meta.url), 'utf8');
@@ -177,11 +178,14 @@ test('GitHub credential is encrypted server-side and only owner can connect or p
 });
 test('AI FACTORY supports replacing a GitHub PAT and accepts fine-grained or classic tokens', () => {
   assert.match(html, /maxlength="4096"/);
-  assert.match(html, /github_pat_… или ghp_…/);
+  assert.match(html, /github_pat_…/);
+  assert.match(html, /factory-git-pat-fallback/);
+  assert.match(html, /factory-git-app-private-key/);
   assert.match(sw, /lederg-net-shell-v24/);
   assert.match(app, /factoryGitConnected/);
   assert.ok(!app.includes("$('factory-git-token-row').hidden=connected"));
-  assert.match(app, /ЗАМЕНИТЬ GITHUB ТОКЕН/);
+  assert.match(app, /ЗАМЕНИТЬ \/ ПОДКЛЮЧИТЬ PAT/);
+  assert.match(app, /ПРОВЕРИТЬ И ПОДКЛЮЧИТЬ GITHUB APP/);
   assert.ok(factoryWorker.includes("github_pat_[A-Za-z0-9_]+"));
   assert.ok(factoryWorker.includes("ghp_[A-Za-z0-9]+"));
   assert.match(factoryWorker, /GITHUB_TOKEN_INVALID/);
@@ -1107,4 +1111,106 @@ test('AI Control Room reuses the LEDERG session and its service files are publis
   assert.match(freeAiDiscovery, /export function parseFreeAiCatalog/);
   assert.match(freeAiDiscovery, /export async function probeFreeChatEndpoint/);
   assert.ok(pagesWorkflow.includes('if [ -d services ]; then cp -R services public/; fi'));
+});
+
+
+test("FREE AI LAB exposes the full catalog, filters, live diagnostics, and encrypted personal-key status", () => {
+  assert.match(teamRoomHtml, /id="ai-lab"/);
+  assert.match(teamRoomHtml, /id="provider-filter-access"/);
+  assert.match(teamRoomHtml, /id="provider-filter-cost"/);
+  assert.match(teamRoomHtml, /id="provider-filter-modality"/);
+  assert.match(teamRoomHtml, /id="provider-filter-agent"/);
+  assert.match(teamRoomHtml, /id="catalog-list"/);
+  assert.match(teamRoomHtml, /id="anonymous-routes-list"/);
+  assert.match(teamRoomHtml, /id="connect-key-form"/);
+  assert.match(teamRoomHtml, /id="key-token" type="password"/);
+  assert.match(teamRoomApp, /api\("llm\/status"\)/);
+  assert.match(teamRoomApp, /api\("providers\/discover"/);
+  assert.match(teamRoomApp, /api\("llm\/connect"/);
+  assert.match(teamRoomApp, /api\("llm\/disconnect"/);
+  assert.match(teamRoomApp, /item\.keyHint/);
+  assert.match(teamRoomApp, /LIVE TOOL TEST/);
+  assert.match(factoryWorker, /catalogProviders/);
+  assert.match(factoryWorker, /catalogModels/);
+  assert.match(factoryWorker, /keyHint: "••••" \+ token\.slice\(-4\)/);
+  assert.match(freeAiDiscovery, /accessMethod/);
+  assert.match(freeAiDiscovery, /keyRequired/);
+  assert.match(freeAiDiscovery, /cardRequired/);
+});
+
+test("AI Factory uses a bounded multi-model free fallback pool and rotates between model IDs", () => {
+  assert.match(factoryPolicy, /export function rotateLlmProviderConfigs/);
+  assert.match(factoryWorker, /rotateLlmProviderConfigs\(configs, cursor, preferredProvider\)/);
+  assert.match(factoryWorker, /llm:pool:cursor/);
+  assert.match(factoryWorker, /selectFreeModelsForConfiguredProviders\(catalog, configured, \{ perProvider: 4, limit: 16 \}\)/);
+  assert.match(factoryWorker, /kiloCandidates = models\.slice\(0, 4\)/);
+  assert.match(factoryWorker, /keyedResults\.push/);
+});
+
+test("autonomous maintenance can target the full LEDERG NET repository without a preselected subfolder", () => {
+  assert.match(teamRoomHtml, /value="autonomous_maintenance" selected/);
+  assert.match(teamRoomHtml, /id="task-duration"/);
+  assert.match(teamRoomHtml, /id="task-cycles"/);
+  assert.match(teamRoomApp, /body: \{ message, mode, durationMinutes, maxCycles \}/);
+  assert.match(factoryWorker, /mode === "autonomous_maintenance"/);
+  assert.match(factoryWorker, /assignedAgents = mode === "autonomous_maintenance"/);
+  assert.match(factoryWorker, /projectPath: projectPath \? projectPath \+ "\/" : null/);
+  assert.doesNotMatch(factoryWorker, /PROJECT_FOLDER_REQUIRED.*длительной доработки/);
+});
+
+
+test("default AI scheduler distributes calls across Workers AI and the verified multi-provider free pool", () => {
+  assert.match(factoryWorker, /autoModelRouteSequence/);
+  assert.match(factoryWorker, /routeIndex % 2 === 0/);
+  assert.match(factoryWorker, /Verified free-model pool unavailable/);
+  assert.match(factoryWorker, /callExternalLlmPool\(control, fallbackConfigs, messages, tools, preferredProvider\)/);
+  assert.match(factoryWorker, /if \(hasFallback\) \{\s+return callExternalLlmPool/);
+});
+
+test("FREE AI LAB exposes all supported catalogue modalities and never renders raw API tokens", () => {
+  assert.match(teamRoomHtml, /<option value="moderation">Moderation<\/option>/);
+  assert.match(teamRoomHtml, /<option value="video">Video<\/option>/);
+  assert.match(teamRoomApp, /item\.keyHint \|\| "••••••••"/);
+  assert.match(teamRoomApp, /tokenInput\.value = ""/);
+  assert.match(factoryWorker, /keyHint: "••••" \+ token\.slice\(-4\)/);
+  const statusStart = factoryWorker.indexOf("async llmStatus()");
+  const statusEnd = factoryWorker.indexOf("async connectLlmFallback", statusStart);
+  const llmStatusSource = factoryWorker.slice(statusStart, statusEnd);
+  assert.ok(statusStart >= 0 && statusEnd > statusStart);
+  assert.doesNotMatch(llmStatusSource, /\btoken\s*:/);
+});
+
+
+test('GitHub App authentication is repository-scoped and rotates one-hour installation tokens', () => {
+  assert.match(html, /id="factory-git-app-id"/);
+  assert.match(html, /id="factory-git-installation-id"/);
+  assert.match(html, /id="factory-git-app-private-key"/);
+  assert.match(html, /id="factory-git-app-connect"/);
+  assert.match(app, /factoryApi\('git\/app\/connect'/);
+  assert.match(app, /factory-git-app-private-key'\)\.value=''/);
+  assert.match(factoryWorker, /async connectGitApp\(/);
+  assert.match(factoryWorker, /requestGitHubInstallationToken\(/);
+  assert.match(factoryWorker, /git:app:config/);
+  assert.match(factoryWorker, /git:app:token/);
+  assert.match(factoryWorker, /Date\.parse\(cached\.expiresAt \|\| ""\) > Date\.now\(\) \+ 60 \* 1000/);
+  assert.match(factoryWorker, /encryptValue\(this\.env\.FACTORY_VAULT_KEY, credentials\.privateKeyPem\)/);
+  assert.match(factoryWorker, /encryptValue\(this\.env\.FACTORY_VAULT_KEY, issued\.token\)/);
+  assert.match(factoryWorker, /await this\.ctx\.storage\.delete\("git:config"\)/);
+  assert.match(githubAppAuth, /exp: Math\.floor\(nowSeconds\) \+ 540/);
+  assert.match(githubAppAuth, /repositories: \[repository\]/);
+  assert.match(githubAppAuth, /contents: "write"/);
+  assert.match(githubAppAuth, /pull_requests: "write"/);
+  assert.match(githubAppAuth, /GITHUB_APP_PERMISSION_SCOPE_INVALID/);
+});
+
+test('GitHub App private credentials are never included in the public Git status response', () => {
+  const statusStart = factoryWorker.indexOf("async gitStatus()");
+  const statusEnd = factoryWorker.indexOf("async connectGitApp", statusStart);
+  const statusSource = factoryWorker.slice(statusStart, statusEnd);
+  assert.ok(statusStart >= 0 && statusEnd > statusStart);
+  assert.match(statusSource, /authMethod: "github_app"/);
+  assert.match(statusSource, /tokenExpiresAt/);
+  assert.doesNotMatch(statusSource, /privateKeyPem|encryptedPrivateKey|encrypted:/);
+  assert.match(factoryWorker, /role !== "owner".*Подключить GitHub App/s);
+  assert.match(factoryWorker, /await this\.ctx\.storage\.delete\("git:app:token"\)/);
 });

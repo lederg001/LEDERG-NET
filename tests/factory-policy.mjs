@@ -17,6 +17,7 @@ import {
   normalizeWorkersAiMessages,
   classifyWorkersAiError,
   orderLlmProviderConfigs,
+  rotateLlmProviderConfigs,
   inferTeamAgents,
   redactTeamSecrets
 } from '../workers/factory-policy.mjs';
@@ -38,11 +39,21 @@ test('AI provider ordering excludes explicitly quarantined keys', () => {
   assert.deepEqual(orderLlmProviderConfigs([disabled, groq, deepseek], 'openai'), [groq, deepseek]);
 });
 
-test('AI provider ordering rejects malformed entries and keeps only one key per provider', () => {
+test('AI provider ordering rejects malformed entries but preserves distinct models under one key', () => {
   const first = { provider: 'groq', model: 'model-a', encrypted: { iv: 'a', cipher: 'a' } };
-  const duplicate = { provider: 'groq', model: 'model-b', encrypted: { iv: 'b', cipher: 'b' } };
+  const duplicate = { provider: 'groq', model: 'model-b', encrypted: { iv: 'a', cipher: 'a' } };
+  const repeated = { provider: 'groq', model: 'model-a', encrypted: { iv: 'a', cipher: 'a' } };
   const openrouter = { provider: 'openrouter', model: 'model-c', encrypted: { iv: 'c', cipher: 'c' } };
-  assert.deepEqual(orderLlmProviderConfigs([null, {}, { provider: 'openai', model: 'bad' }, first, duplicate, openrouter]), [first, openrouter]);
+  assert.deepEqual(orderLlmProviderConfigs([null, {}, { provider: 'openai', model: 'bad' }, first, duplicate, repeated, openrouter]), [first, duplicate, openrouter]);
+});
+
+test('AI fallback pool can rotate deterministically across verified model candidates', () => {
+  const first = { provider: 'groq', model: 'model-a', encrypted: { iv: 'a', cipher: 'a' } };
+  const second = { provider: 'groq', model: 'model-b', encrypted: { iv: 'a', cipher: 'a' } };
+  const third = { provider: 'kilo_anonymous', model: 'model-c:free', anonymous: true };
+  assert.deepEqual(rotateLlmProviderConfigs([first, second, third], 1), [second, third, first]);
+  assert.deepEqual(rotateLlmProviderConfigs([first, second, third], 4), [second, third, first]);
+  assert.deepEqual(rotateLlmProviderConfigs([], 0), []);
 });
 
 test('Workers AI daily neuron exhaustion is classified as a quota lock, not a model-schema failure', () => {
