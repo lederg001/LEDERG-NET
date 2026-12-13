@@ -49,3 +49,20 @@ The task composer defaults to `autonomous_maintenance` and supports a configurab
 The service uses authenticated same-origin `/api/factory` routes. Provider status/discovery is owner/admin gated; connecting or disconnecting keys is owner-only. Long-running tasks use Durable Object alarms and do not depend on an open browser tab.
 
 Agents may inspect public project source and prepare changes. GitHub publishing, Cloudflare Worker deployments and all production mutations remain owner-approved.
+
+
+## GitHub App repository access
+
+AI Factory supports a private GitHub App installation for `lederg001/LEDERG-NET`. This is preferred to a long-lived personal token.
+
+- Install the app only on the `LEDERG-NET` repository.
+- Grant repository `Contents: Read and write` and `Pull requests: Read and write`; Metadata is read-only.
+- The owner enters App ID, Installation ID and PEM private key in the protected admin panel.
+- The PEM is encrypted at rest with `FACTORY_VAULT_KEY`. The raw key is never returned by status endpoints or exposed to agents.
+- AI Factory mints a short-lived installation token scoped to only `LEDERG-NET`, caches it encrypted, and refreshes it when it is within 60 seconds of expiry.
+- App installation tokens live for one hour. The system never requests Administration, Actions, Workflows, Secrets or organization permissions.
+- AI Factory Git publishing uses the App token for repository contents and Pull Request operations. Publication remains an owner-confirmed step.
+
+Setup walkthrough: [GITHUB-APP-SETUP.md](./GITHUB-APP-SETUP.md).
+
+The separate LEDERG CORE file-upload path still uses its existing `GITHUB_TOKEN` Worker secret in this release. Do not revoke that token until the Core storage path is separately migrated and tested.
