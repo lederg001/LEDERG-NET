@@ -16,7 +16,9 @@ import {
   normalizeWorkersAiContent,
   normalizeWorkersAiMessages,
   classifyWorkersAiError,
-  orderLlmProviderConfigs
+  orderLlmProviderConfigs,
+  inferTeamAgents,
+  redactTeamSecrets
 } from '../workers/factory-policy.mjs';
 
 
@@ -247,4 +249,42 @@ test('upstream retry policy retries only transient statuses and network timeouts
   assert.equal(isRetryableFetchError({ name: 'AbortError', message: 'aborted' }), true);
   assert.equal(isRetryableFetchError({ name: 'TypeError', message: 'fetch failed' }), true);
   assert.equal(isRetryableFetchError({ name: 'SyntaxError', message: 'bad json' }), false);
+});
+
+ 
+test('provider ordering accepts fixed no-key providers but rejects arbitrary anonymous adapters', () => {
+  const anonymous = { provider: 'kilo_anonymous', model: 'scaledown/toolcall:free', anonymous: true };
+  const unknown = { provider: 'unknown_anonymous', model: 'model-free', anonymous: true };
+  const keyed = { provider: 'groq', model: 'openai/gpt-oss-20b', encrypted: { iv: 'a', cipher: 'b' } };
+  assert.deepEqual(orderLlmProviderConfigs([anonymous, unknown, keyed]).map(item => item.provider), ['kilo_anonymous', 'groq']);
+});
+
+test('team task router assigns specialists by task subject and always includes the lead', () => {
+  const coding = inferTeamAgents('Разработай API и безопасную авторизацию, затем проверь регрессию.');
+  for (const id of ['backend', 'security', 'qa', 'developer', 'lead']) {
+    assert.ok(coding.includes(id), 'expected assignment: ' + id);
+  }
+  const ui = inferTeamAgents('Сделай адаптивный интерфейс и обнови CSS.');
+  assert.ok(ui.includes('frontend'));
+  assert.ok(ui.includes('lead'));
+  const generic = inferTeamAgents('Посмотри задачу.');
+  assert.ok(generic.includes('frontend'));
+  assert.ok(generic.includes('backend'));
+  assert.ok(generic.includes('qa'));
+  assert.ok(generic.includes('lead'));
+});
+
+ 
+test('team room secrets are redacted before persistence', () => {
+  const source = 'github_pat_abcdefghijklmnopqrstuvwxyz123456 sk-or-v1-abcdefghijklmnopqrstuvwxyz123456';
+  const redacted = redactTeamSecrets(source);
+  assert.match(redacted, /REDACTED GITHUB TOKEN/);
+  assert.match(redacted, /REDACTED AI API KEY/);
+  assert.doesNotMatch(redacted, /github_pat_/);
+  assert.doesNotMatch(redacted, /sk-or-v1-/);
+});
+test('team room credential fields and bearer tokens are redacted', () => {
+  const redacted = redactTeamSecrets('api_key=abcdefghijklmno Cloudflare API Token: abcdefghijklmnop Bearer abcdefghijklmnopqrstuvwxyz123456');
+  assert.match(redacted, /REDACTED CREDENTIAL FIELD/);
+  assert.match(redacted, /Bearer \[REDACTED TOKEN\]/);
 });

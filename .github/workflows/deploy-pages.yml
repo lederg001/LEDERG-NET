@@ -32,8 +32,9 @@ jobs:
           node --check sw.js
           node --check workers/lederg-core.js
           node --check workers/factory-policy.mjs
+          node --check workers/free-ai-discovery.mjs
           node --check workers/lederg-ai-factory.mjs
-          node --test tests/smoke.mjs tests/factory-policy.mjs
+          node --test tests/smoke.mjs tests/factory-policy.mjs tests/free-ai-discovery.mjs
           node --check workers/lederg-neiro-edge.mjs
 
       - name: Configure GitHub Pages

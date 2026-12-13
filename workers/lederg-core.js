@@ -798,7 +798,9 @@ async function factoryRoute(request, env, url) {
   if (!["GET", "POST"].includes(request.method)) return fail("METHOD_NOT_ALLOWED", "Метод не поддерживается.", 405, PORTAL_ORIGIN);
   const headers = new Headers({
     "Authorization": "Bearer " + session.token,
-    "Accept": request.headers.get("Accept") || "application/json"
+    "Accept": request.headers.get("Accept") || "application/json",
+    "X-Factory-Role": role,
+    "X-Factory-Actor": String(session.user?.login || session.user?.id || "owner").slice(0, 100)
   });
   let body;
   if (request.method === "POST") {

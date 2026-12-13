@@ -47,6 +47,9 @@ node --test tests/smoke.mjs
 - Moscow time and online/offline indicator
 - PWA manifest and offline shell cache
 - HOST placeholder clearly reports that hosting management is not connected yet
+- AI Control Room at `/services/ai-command-center/`: one durable team chat, task auto-dispatch to specialist agents, shared agent handoffs, task queue and free-provider catalog
+- Built-in Workers AI is the default no-user-key inference path when the Worker AI binding is configured; optional provider keys are encrypted server-side
+- Automatic free AI discovery reads a recently verified GitHub provider catalog, live-probes anonymous Kilo/OVH endpoints for function calling, tests free models against already connected provider keys, and adds only verified $0 model routes to the fallback pool
 
 
 ## Windows HTTP proxy for LEDERG NET

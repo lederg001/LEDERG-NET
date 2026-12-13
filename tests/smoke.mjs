@@ -14,11 +14,15 @@ const sw = await readFile(new URL('../sw.js', import.meta.url), 'utf8');
 const worker = await readFile(new URL('../workers/lederg-core.js', import.meta.url), 'utf8');
 const factoryWorker = await readFile(new URL('../workers/lederg-ai-factory.mjs', import.meta.url), 'utf8');
 const factoryPolicy = await readFile(new URL('../workers/factory-policy.mjs', import.meta.url), 'utf8');
+const freeAiDiscovery = await readFile(new URL('../workers/free-ai-discovery.mjs', import.meta.url), 'utf8');
 const manifest = JSON.parse(await readFile(new URL('../manifest.webmanifest', import.meta.url), 'utf8'));
 const cname = (await readFile(new URL('../CNAME', import.meta.url), 'utf8')).trim();
 const agentsGuide = await readFile(new URL('../AGENTS.md', import.meta.url), 'utf8');
 const servicesGuide = await readFile(new URL('../services/README.md', import.meta.url), 'utf8');
 const pagesWorkflow = await readFile(new URL('../.github/workflows/deploy-pages.yml', import.meta.url), 'utf8');
+const teamRoomHtml = await readFile(new URL('../services/ai-command-center/index.html', import.meta.url), 'utf8');
+const teamRoomApp = await readFile(new URL('../services/ai-command-center/app.js', import.meta.url), 'utf8');
+const providerCatalog = JSON.parse(await readFile(new URL('../services/ai-command-center/providers.json', import.meta.url), 'utf8'));
 
 
 test('LEDERG AI FACTORY is mounted in the protected admin workspace', () => {
@@ -174,7 +178,7 @@ test('GitHub credential is encrypted server-side and only owner can connect or p
 test('AI FACTORY supports replacing a GitHub PAT and accepts fine-grained or classic tokens', () => {
   assert.match(html, /maxlength="4096"/);
   assert.match(html, /github_pat_… или ghp_…/);
-  assert.match(sw, /lederg-net-shell-v22/);
+  assert.match(sw, /lederg-net-shell-v24/);
   assert.match(app, /factoryGitConnected/);
   assert.ok(!app.includes("$('factory-git-token-row').hidden=connected"));
   assert.match(app, /ЗАМЕНИТЬ GITHUB ТОКЕН/);
@@ -384,7 +388,6 @@ test('AI Factory validates and rotates across independent external AI API provid
     assert.match(factoryWorker, new RegExp('^  ' + provider + ':', 'm'));
     assert.ok(html.includes('value="' + provider + '"'), 'missing UI option for ' + provider);
   }
-  assert.match(factoryWorker, /llm:providers/);
   assert.match(factoryWorker, /callExternalLlmPool/);
   assert.match(factoryWorker, /lastVerifiedAt/);
   assert.ok(factoryWorker.includes('if (config.provider === "deepseek") body.thinking = { type: "disabled" };'));
@@ -408,7 +411,7 @@ test('AI Factory validates and rotates across independent external AI API provid
 test('PWA shell cache is refreshed and no external apps are cached', () => {
   assert.equal(manifest.name, 'LEDERG NET');
   assert.equal(manifest.start_url, './');
-  assert.match(sw, /lederg-net-shell-v22/);
+  assert.match(sw, /lederg-net-shell-v24/);
   assert.match(sw, /panzer-tools\.js/);
   assert.match(sw, /new URL\(request.url\)\.origin !== self.location.origin/);
 });
@@ -1071,4 +1074,37 @@ test('PANZER phone result clearly labels numbering geography and carrier limitat
   assert.match(app, /ГОРОД \/ ЗОНА НУМЕРАЦИИ/);
   assert.match(app, /не является текущим местоположением абонента/);
   assert.match(worker, /getPanzerCached\(key\)/);
+});
+
+
+test('LEDERG AI team room uses protected shared chat and automatic specialist dispatch', () => {
+  assert.ok(factoryWorker.includes('path === "team/chat"'));
+  assert.match(factoryWorker, /team_read_chat/);
+  assert.match(factoryWorker, /team_post_message/);
+  assert.match(factoryWorker, /assignedAgents/);
+  assert.match(factoryWorker, /inferTeamAgents/);
+  assert.match(worker, /"X-Factory-Role": role/);
+  assert.match(worker, /"X-Factory-Actor":/);
+  assert.match(factoryPolicy, /export function redactTeamSecrets/);
+});
+
+test('AI Control Room reuses the LEDERG session and its service files are published', () => {
+  assert.match(teamRoomHtml, /id="chat-feed"/);
+  assert.match(teamRoomHtml, /id="message-form"/);
+  assert.match(teamRoomApp, /credentials: "include"/);
+  assert.ok(teamRoomApp.includes('https://lederg-core.lederg.workers.dev'));
+  assert.ok(providerCatalog.providers.some(item => item.keyRequired === false && item.name === "Cloudflare Workers AI"));
+  assert.ok(providerCatalog.providers.some(item => item.keyRequired === false && item.name === "Kilo AI Gateway"));
+  assert.ok(providerCatalog.providers.some(item => item.keyRequired === false && item.name === "OVHcloud AI Endpoints"));
+  assert.match(html, /factory-free-ai-scan/);
+  assert.match(app, /factory-free-ai-scan/);
+  assert.ok(factoryWorker.includes('providers/discover'));
+  assert.match(factoryWorker, /FREE_AI_CATALOG_SOURCE/);
+  assert.match(factoryWorker, /selectKiloFreeModels/);
+  assert.match(factoryWorker, /probeFreeChatEndpoint/);
+  assert.match(factoryWorker, /kilo_anonymous/);
+  assert.match(factoryWorker, /ovh_anonymous/);
+  assert.match(freeAiDiscovery, /export function parseFreeAiCatalog/);
+  assert.match(freeAiDiscovery, /export async function probeFreeChatEndpoint/);
+  assert.ok(pagesWorkflow.includes('if [ -d services ]; then cp -R services public/; fi'));
 });

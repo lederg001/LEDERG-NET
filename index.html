@@ -338,7 +338,13 @@
         <section class="admin-panel factory-panel" data-admin-panel="factory" hidden>
           <div class="admin-section-head"><div><small>AUTONOMOUS DEVELOPMENT TEAM</small><h2>LEDERG <b>AI FACTORY</b></h2><p class="admin-muted">Команда AI-агентов анализирует LEDERG NET, исследует открытый интернет и готовит проверяемые предложения.</p></div><span id="factory-status" class="admin-role-pill">ПРОВЕРКА</span></div>
 
-          <div class="admin-warning"><b>ПОЛИТИКА ВЫПОЛНЕНИЯ:</b> команда читает полный текстовый репозиторий и публичный сайт, работает параллельными группами и использует публичный HTTPS-интернет. В режиме автономной разработки запускаются повторяющиеся циклы анализа, разработки и контроля качества; изменения сохраняются в изолированной папке проекта. Отдельный GitHub Fine-grained PAT хранится зашифрованным; создание ветки и Pull Request выполняется только после подтверждения владельца. Текущий токен LEDERG MUSIC агентам не передаётся. Почта ограничена отдельным mailbox: чтение и обнаружение кодов, без автоматической отправки писем и ввода кодов на сторонних сайтах.</div>
+          <div class="admin-warning"><b>ПОЛИТИКА ВЫПОЛНЕНИЯ:</b> команда читает полный текстовый репозиторий и публичный сайт, работает параллельными группами и использует публичный HTTPS-интернет. Задачи из общей комнаты автоматически распределяются между нужными специалистами. В режиме автономной разработки запускаются повторяющиеся циклы анализа, разработки и контроля качества; изменения сохраняются в изолированной папке проекта. GitHub и Cloudflare записи остаются зашифрованными; создание PR, публикация Worker и production-изменения требуют отдельного подтверждения владельца. Почта ограничена отдельным mailbox: только чтение и обнаружение кодов.</div>
+ 
+          <article class="admin-card factory-room-launch">
+            <div class="admin-card-head"><div><small>SHARED AI TEAM ROOM</small><h3>ЕДИНЫЙ ЧАТ НЕЙРОСЕТЕЙ</h3></div><span class="admin-live-dot">LIVE QUEUE</span></div>
+            <p class="admin-muted">Пиши задачу прямо в общей комнате. Диспетчер автоматически назначит специалистов; агенты увидят общую переписку, будут передавать находки друг другу, читать исходники LEDERG NET и сохранять результаты в общей ленте.</p>
+            <a class="admin-primary-button" href="/services/ai-command-center/">ОТКРЫТЬ ОБЩУЮ КОМНАТУ AI →</a>
+          </article>
 
           <div class="admin-two-col factory-top-grid">
             <article class="admin-card">
@@ -395,7 +401,10 @@
 
           <article class="admin-card factory-llm-card">
             <div class="admin-card-head"><div><small>INFERENCE FAILOVER · INDEPENDENT PROVIDER</small><h3>РЕЗЕРВНЫЙ AI-ПРОВАЙДЕР</h3></div><span id="factory-llm-state" class="admin-role-pill">NOT CONNECTED</span></div>
-            <p id="factory-llm-description" class="admin-muted">Workers AI остаётся основным. При исчерпании квоты или временной ошибке AI Factory автоматически переключится на следующий проверенный внешний API. Можно подключить до шести независимых источников.</p>
+            <p id="factory-llm-description" class="admin-muted">Workers AI остаётся основным. При исчерпании квоты или временной ошибке AI Factory автоматически переключится на следующий проверенный внешний API. Можно подключить до восьми независимых источников.</p>
+            <div class="factory-control-actions"><button id="factory-free-ai-scan" type="button">⌕ АВТОПОИСК БЕСПЛАТНЫХ API</button></div>
+            <p id="factory-free-ai-status" class="admin-form-status" role="status">При открытии AI Factory система автоматически проверяет GitHub-каталоги, бесплатные модели и доступные анонимные API.</p>
+            <div id="factory-free-ai-results" class="admin-muted" aria-live="polite"></div>
             <div class="admin-two-col factory-run-options">
               <label class="admin-field">AI-ПРОВАЙДЕР
                 <select id="factory-llm-provider">
@@ -406,6 +415,7 @@
                   <option value="mistral">Mistral</option>
                   <option value="gemini">Google Gemini API</option>
                   <option value="together">Together AI</option>
+                  <option value="cerebras">Cerebras Cloud</option>
                 </select>
               </label>
               <label class="admin-field">MODEL ID · С FUNCTION CALLING
@@ -418,8 +428,10 @@
             <div class="factory-control-actions"><button id="factory-llm-connect" class="admin-primary-button" type="button">＋ ПРОВЕРИТЬ И ДОБАВИТЬ В ПУЛ</button><button id="factory-llm-disconnect" class="danger" type="button" disabled>ОТКЛЮЧИТЬ ВЫБРАННЫЙ ИСТОЧНИК</button></div>
             <div id="factory-llm-status" class="admin-form-status" role="status"></div>
             <div id="factory-llm-connections" class="admin-muted" aria-live="polite">Пока нет подключённых внешних AI-источников.</div>
-            <p class="admin-muted">Официальные страницы ключей: <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI</a> · <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Groq</a> · <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">OpenRouter</a> · <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer">DeepSeek</a> · <a href="https://console.mistral.ai/api-keys" target="_blank" rel="noopener noreferrer">Mistral</a> · <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Gemini</a>.</p>
-            <p class="admin-muted">Перед сохранением система проверяет ключ, доступность выбранной модели и выполняет реальный тест function calling. Ключи шифруются на сервере. При ошибке одного источника запрос отправляется следующему. Условия тарифов и стоимость токенов устанавливает сам провайдер. Во время failover ему передаются запрос и нужный контекст репозитория.</p>
+            <p class="admin-muted">Официальные страницы ключей: <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI</a> · <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Groq</a> · <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">OpenRouter</a> · <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer">DeepSeek</a> · <a href="https://console.mistral.ai/api-keys" target="_blank" rel="noopener noreferrer">Mistral</a> · <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Gemini</a> · <a href="https://cloud.cerebras.ai/" target="_blank" rel="noopener noreferrer">Cerebras</a>.</p>
+            <p class="admin-muted">Перед сохранением система проверяет ключ, доступность выбранной модели и выполняет реальный тест function calling. Ключи шифруются на сервере. При ошибке одного источника запрос отправляется следующему. Условия тарифов и лимиты меняются у провайдеров; перед каждым использованием сверяй их правила.</p>
+            <p class="admin-muted">КАТАЛОГИ FREE API (публикуют сведения о провайдерах и лимитах, а не чужие ключи): <a href="https://github.com/nejib1/Free-LLM" target="_blank" rel="noopener noreferrer">Free-LLM</a> · <a href="https://github.com/devanasolver/awesome-free-llm-apis" target="_blank" rel="noopener noreferrer">Awesome Free LLM APIs</a> · <a href="https://github.com/AILookup/free-llm-resources" target="_blank" rel="noopener noreferrer">Free LLM Resources</a> · <a href="https://github.com/public-apis/public-apis" target="_blank" rel="noopener noreferrer">Public APIs</a>.</p>
+            <p class="admin-muted">БЕЗ ОТДЕЛЬНОГО API KEY: встроенный Cloudflare Workers AI уже доступен агентам через серверный binding и использует бесплатную квоту 10 000 neurons в сутки на Workers Free. Ключи, найденные открытыми в чужих GitHub-коммитах, не импортируются: это секреты третьих лиц, часто отозванные или скомпрометированные.</p>
           </article>
 
           <article class="admin-card">

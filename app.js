@@ -946,7 +946,7 @@
   let factoryLLMState = { fallbacks: [] };
   const factoryLLMProviderLabels = {
     openai:'OpenAI',groq:'Groq',openrouter:'OpenRouter',
-    deepseek:'DeepSeek',mistral:'Mistral',gemini:'Google Gemini'
+    deepseek:'DeepSeek',mistral:'Mistral',gemini:'Google Gemini',cerebras:'Cerebras Cloud'
   };
   const factoryLLMModelPresets = {
     openai:'gpt-6.3-astra',
@@ -955,8 +955,28 @@
     deepseek:'deepseek-flash',
     mistral:'mistral-small-latest',
     gemini:'',
-    together:'openai/gpt-oss-120b'
+    together:'openai/gpt-oss-120b',
+    cerebras:'gpt-oss-120b'
   };
+  function renderFreeAiDiscovery(discovery) {
+    const statusNode=$('factory-free-ai-status');
+    const listNode=$('factory-free-ai-results');
+    if(!statusNode||!listNode)return;
+    const state=discovery||{};
+    const anonymous=Array.isArray(state.anonymousProviders)?state.anonymousProviders:[];
+    const keyed=Array.isArray(state.keyedFreeModels)?state.keyedFreeModels:[];
+    const total=anonymous.length+keyed.length;
+    const checked=state.completedAt?new Date(state.completedAt).toLocaleString('ru-RU'):'ещё не запускался';
+    const catalog=state.catalogVerified?'GitHub-каталог '+state.catalogVerified:'GitHub-каталог пока недоступен';
+    statusNode.textContent=(state.status==='verified'?'ПРОВЕРЕНО: '+total+' бесплатных моделей':'ПОИСК: '+String(state.status||'не запускался').toUpperCase())+' · '+catalog+' · '+checked+'.';
+    const rows=[
+      ...anonymous.map(item=>({label:item.providerLabel||item.provider,model:item.model,kind:'БЕЗ API KEY',state:item.lastError?'ОЖИДАЕТ ПОВТОРА':'ПРОВЕРЕНО'})),
+      ...keyed.map(item=>({label:item.provider,model:item.model,kind:'ТВОЙ КЛЮЧ · FREE MODEL',state:item.lastError?'ОЖИДАЕТ ПОВТОРА':'ПРОВЕРЕНО'}))
+    ];
+    listNode.innerHTML=rows.length?rows.map(item=>
+      '<div class="factory-llm-connection"><b>'+escapeHtml(String(item.label))+'</b><span>'+escapeHtml(String(item.model||''))+'</span><small>'+escapeHtml(item.kind)+' · '+escapeHtml(item.state)+'</small></div>'
+    ).join(''):'Бесплатные модели с подтверждённым function calling пока не найдены. Проверь доступность источников и повтори сканирование позднее.';
+  }
   function renderFactoryLLM(llm) {
     factoryLLMState=llm||{fallbacks:[]};
     const fallback=factoryLLMState.fallback||{};
@@ -1007,10 +1027,26 @@
           return '<div class="factory-llm-connection"><b>'+label+'</b><span>'+model+'</span><small>'+state+hint+'</small>'+reason+'</div>';
         }).join('')
       : 'Пока нет подключённых внешних AI-источников.';
+    renderFreeAiDiscovery(factoryLLMState.freeAiDiscovery||{});
   }
   function quotaBlockedStatus(llm) {
     return !!llm?.workersAiQuota?.blocked;
   }
+  $('factory-free-ai-scan').addEventListener('click',async()=>{
+    const button=$('factory-free-ai-scan');
+    button.disabled=true;
+    adminSetStatus('factory-free-ai-status','Загружаем GitHub-каталоги, проверяем анонимные endpoints и бесплатные модели с function calling…');
+    try{
+      const data=await factoryApi('providers/discover',{method:'POST',body:JSON.stringify({force:true})});
+      renderFreeAiDiscovery(data.discovery||{});
+      const free=(data.discovery?.anonymousProviders||[]).length+(data.discovery?.keyedFreeModels||[]).length;
+      adminSetStatus('factory-free-ai-status',free?'Найдено и проверено бесплатных источников: '+free+'. Они включены в резервный пул.':'Рабочие бесплатные модели пока не подтверждены. Смотри ошибки ниже. ',free?'ok':'');
+      const status=await factoryApi('llm/status');
+      renderFactoryLLM(status.llm||{});
+    }catch(error){
+      adminSetStatus('factory-free-ai-status',error.message||'Автоматический поиск не завершился.','error');
+    }finally{button.disabled=false;}
+  });
   $('factory-llm-provider').addEventListener('change',()=>{
     const provider=$('factory-llm-provider').value;
     const config=(factoryLLMState.fallbacks||[]).find(item=>item.provider===provider);

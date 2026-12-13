@@ -338,12 +338,18 @@ export function isRetryableFetchError(error) {
 
 export function orderLlmProviderConfigs(configs, preferredProvider = "") {
   const unique = new Map();
+  const anonymousProviders = new Set(["kilo_anonymous", "ovh_anonymous"]);
   for (const config of Array.isArray(configs) ? configs : []) {
     if (!config || typeof config !== "object") continue;
     const provider = String(config.provider || "").trim().toLowerCase();
     const model = String(config.model || "").trim();
-    if (!provider || !model || config.disabledAt || !config.encrypted || typeof config.encrypted !== "object") continue;
-    if (typeof config.encrypted.iv !== "string" || typeof config.encrypted.cipher !== "string") continue;
+    if (!provider || !model || config.disabledAt) continue;
+    if (config.anonymous === true) {
+      if (!anonymousProviders.has(provider)) continue;
+    } else {
+      if (!config.encrypted || typeof config.encrypted !== "object") continue;
+      if (typeof config.encrypted.iv !== "string" || typeof config.encrypted.cipher !== "string") continue;
+    }
     if (!unique.has(provider)) unique.set(provider, config);
   }
   const ordered = Array.from(unique.values());
@@ -351,4 +357,39 @@ export function orderLlmProviderConfigs(configs, preferredProvider = "") {
   if (!preferred || preferred === "workers_ai") return ordered;
   const selected = ordered.find(config => config.provider === preferred);
   return selected ? [selected, ...ordered.filter(config => config.provider !== preferred)] : ordered;
+}
+
+
+const TEAM_AGENT_RULES = [
+  ["frontend", /frontend|front.end|html|css|javascript|layout|responsive|ui|interface|navigation|page|верстк\w*|интерфейс\w*|дизайн\w*|адаптив\w*|фронтенд\w*|страниц\w*/i],
+  ["backend", /backend|back.end|api|worker|endpoint|server|database|auth|session|бэкенд\w*|сервер\w*|баз\w* данных|авторизац\w*/i],
+  ["security", /security|secure|vulnerab\w*|xss|ssrf|csrf|csp|token|secret|безопас\w*|уязвим\w*|защит\w*|секрет\w*|токен\w*/i],
+  ["qa", /test|testing|qa|bug|error|regression|smoke|тест\w*|ошиб\w*|баг\w*|регресс\w*|провер\w*/i],
+  ["performance", /performance|speed|latency|cache|optimi[sz]\w*|производительн\w*|скорост\w*|задержк\w*|кеш\w*|оптимизац\w*/i],
+  ["ux", /ux|accessibility|a11y|keyboard|contrast|доступност\w*|юзабилит\w*|клавиатур\w*|контраст\w*|эргономик\w*/i],
+  ["product", /product|idea|feature|roadmap|mvp|иде\w*|функци\w*|продукт\w*|сервис\w*|возможност\w*/i],
+  ["researcher", /research|documentation|docs|provider|api key|free api|github source|документац\w*|исслед\w*|провайдер\w*|источник\w*|бесплатн\w* api/i],
+  ["devops", /devops|ci.?cd|github actions|workflow|pipeline|deploy|deployment|rollback|сборк\w*|депло\w*|публикац\w*|откат\w*/i],
+  ["infra", /cloudflare|infrastructure|durable object|d1|kv|dns|storage|инфраструктур\w*|хранилищ\w*|облак\w*/i],
+  ["developer", /implement|implementation|develop|developer|code|coding|build|create|fix|refactor|write|реализ\w*|разработ\w*|напис\w* код|исправ\w*|созда\w*|добав\w*|внедр\w*|сдела\w*|собер\w*|почин\w*|пофикс\w*|обнов\w*|улучш\w*|перепиш\w*|измен\w*|передел\w*|настрой\w*/i]
+];
+
+export function inferTeamAgents(prompt) {
+  const value = String(prompt || "").slice(0, 6000);
+  const selected = TEAM_AGENT_RULES.filter(([, pattern]) => pattern.test(value)).map(([agent]) => agent);
+  if (!selected.length) selected.push("frontend", "backend", "qa");
+  selected.push("lead");
+  return Array.from(new Set(selected));
+}
+
+
+export function redactTeamSecrets(value) {
+  return String(value || "")
+    .replace(/\bgithub_pat_[A-Za-z0-9_]{20,}\b/gi, "[REDACTED GITHUB TOKEN]")
+    .replace(/\bgh[pousr]_[A-Za-z0-9]{20,}\b/gi, "[REDACTED GITHUB TOKEN]")
+    .replace(/\bsk-(?:or-v1-)?[A-Za-z0-9_-]{20,}\b/gi, "[REDACTED AI API KEY]")
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/-]{24,}/gi, "Bearer [REDACTED TOKEN]")
+    .replace(/AIza[0-9A-Za-z_-]{30,}/g, "[REDACTED GOOGLE API KEY]")
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[REDACTED PRIVATE KEY]")
+    .replace(/\b(?:api[\s_-]?key|access[\s_-]?token|token|secret|password|client_secret|private_key)\b["']?\s*[:=]\s*["']?[^\s"';,]{8,}/gi, "[REDACTED CREDENTIAL FIELD]");
 }
