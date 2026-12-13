@@ -800,6 +800,7 @@
   }
   let factorySettings = {paused:false,internetEnabled:true,model:'@cf/zai-org/glm-4.7-flash'};
   let factoryGitConnected = false;
+  let factoryGitAuthMethod = null;
   let factoryCloudflareConnected = false;
   let factoryPollTimer = null;
   let factoryActiveTask = '';
@@ -917,16 +918,22 @@
   }
   function renderFactoryGit(git) {
     factoryGitConnected=!!git.connected;
+    factoryGitAuthMethod=factoryGitConnected?(git.authMethod||factoryGitAuthMethod||'personal_access_token'):null;
     const owner=String(authUser.role||'').toLowerCase()==='owner';
-    $('factory-git-state').textContent=factoryGitConnected?'CONNECTED':'NOT CONNECTED';
+    const appConnected=factoryGitConnected&&factoryGitAuthMethod==='github_app';
+    $('factory-git-state').textContent=factoryGitConnected?(appConnected?'CONNECTED · APP':'CONNECTED · PAT'):'NOT CONNECTED';
     $('factory-git-state').classList.toggle('owner',factoryGitConnected);
-    $('factory-git-description').textContent=factoryGitConnected
-      ? 'GitHub подключён: '+(git.login||'')+' → '+(git.repo||'lederg001/LEDERG-NET')+'. Токен зашифрован на сервере. Чтобы заменить его, вставь новый токен и нажми «ЗАМЕНИТЬ GITHUB ТОКЕН».'
-      : 'Добавь Fine-grained или Classic Personal Access Token с доступом к lederg001/LEDERG-NET. Fine-grained: Contents и Pull requests — Read and write; Metadata — Read-only. Для Classic PAT нужен scope repo.';
-    $('factory-git-token-row').hidden=false;
-    $('factory-git-token').placeholder=factoryGitConnected?'Вставь новый токен для замены текущего':'github_pat_… или ghp_…';
-    $('factory-git-connect').textContent=factoryGitConnected?'ЗАМЕНИТЬ GITHUB ТОКЕН':'＋ ПОДКЛЮЧИТЬ GITHUB';
+    $('factory-git-description').textContent=appConnected
+      ? 'GitHub App '+(git.appId||'')+' подключено к '+(git.repo||'lederg001/LEDERG-NET')+'. Installation token с ограниченными правами обновляется автоматически; срок текущего токена: '+(git.tokenExpiresAt||'будет обновлён по запросу')+'.'
+      : factoryGitConnected
+        ? 'GitHub подключён через PAT: '+(git.login||'')+' → '+(git.repo||'lederg001/LEDERG-NET')+'. Токен зашифрован на сервере. Рекомендуется переключиться на GitHub App.'
+        : 'Установи GitHub App только на lederg001/LEDERG-NET. App получит только Contents Read/Write и Pull requests Read/Write; Metadata остаётся Read-only.';
+    $('factory-git-token-row').hidden=appConnected;
+    $('factory-git-token').placeholder=factoryGitConnected?'Вставь PAT для переключения на альтернативный способ':'github_pat_…';
+    $('factory-git-connect').textContent=factoryGitConnected?'ЗАМЕНИТЬ / ПОДКЛЮЧИТЬ PAT':'＋ ПОДКЛЮЧИТЬ PAT';
     $('factory-git-connect').disabled=!owner;
+    $('factory-git-app-connect').textContent=appConnected?'ОБНОВИТЬ GITHUB APP':'ПРОВЕРИТЬ И ПОДКЛЮЧИТЬ GITHUB APP';
+    $('factory-git-app-connect').disabled=!owner;
     $('factory-git-disconnect').disabled=!factoryGitConnected||!owner;
   }
   function renderFactoryCloudflare(cloudflare) {
@@ -1226,14 +1233,39 @@
       renderFactoryGit(data.git||{connected:true});
       adminSetStatus('factory-git-status',data.message||'GitHub подключён.','ok');
     }catch(error){adminSetStatus('factory-git-status',error.message||'Не удалось подключить GitHub. Проверь токен и права репозитория.','error');}
-    finally{renderFactoryGit({connected:factoryGitConnected});}
+    finally{renderFactoryGit({connected:factoryGitConnected,authMethod:factoryGitAuthMethod});}
   });
-  $('factory-git-disconnect').addEventListener('click',async()=>{
+  $('factory-git-app-connect').addEventListener('click',async()=>{
+    const appId=$('factory-git-app-id').value.trim();
+    const installationId=$('factory-git-installation-id').value.trim();
+    const privateKeyPem=$('factory-git-app-private-key').value.trim();
+    if(!appId||!installationId||!privateKeyPem){
+      adminSetStatus('factory-git-status','Заполни App ID, Installation ID и PEM private key.','error');
+      return;
+    }
+    if(!window.confirm('Проверить GitHub App и подключить её только к lederg001/LEDERG-NET с правами Contents и Pull requests?'))return;
+    const button=$('factory-git-app-connect');button.disabled=true;
+    adminSetStatus('factory-git-status','Проверяем App JWT, Installation ID и права только на LEDERG-NET…');
+    try{
+      const data=await factoryApi('git/app/connect',{method:'POST',body:JSON.stringify({appId,installationId,privateKeyPem})});
+      $('factory-git-app-private-key').value='';
+      renderFactoryGit(data.git||{connected:true,authMethod:'github_app',appId});
+      adminSetStatus('factory-git-status',data.message||'GitHub App подключено. Installation token обновляется автоматически.','ok');
+    }catch(error){
+      adminSetStatus('factory-git-status',error.message||'Не удалось подключить GitHub App. Проверь App ID, установку и права.','error');
+    }finally{
+      $('factory-git-app-private-key').value='';
+      button.disabled=false;
+      renderFactoryGit({connected:factoryGitConnected,authMethod:factoryGitAuthMethod});
+    }
+  });
+    $('factory-git-disconnect').addEventListener('click',async()=>{
     if(!window.confirm('Отозвать сохранённый доступ AI FACTORY к GitHub?'))return;
     try{
       const data=await factoryApi('git/disconnect',{method:'POST',body:'{}'});
+      factoryGitAuthMethod=null;
       renderFactoryGit(data.git||{connected:false});
-      adminSetStatus('factory-git-status','GitHub отключён.','ok');
+      adminSetStatus('factory-git-status','GitHub App / PAT отключены.','ok');
     }catch(error){adminSetStatus('factory-git-status',error.message||'Не удалось отключить GitHub.','error');}
   });
   $('factory-mail-connect').addEventListener('click',async()=>{
