@@ -25,7 +25,8 @@ import {
   selectFreeModelsForConfiguredProviders,
   selectKiloFreeModels,
   buildFreeAiToolProbe,
-  probeFreeChatEndpoint
+  probeFreeChatEndpoint,
+  sanitizeFreeAiPayload
 } from "./free-ai-discovery.mjs";
 
 const SITE_URL = "https://lederg-net.cc.cd/";
@@ -796,6 +797,7 @@ async function callExternalLlm(control, config, messages, tools) {
   if (!provider || !config?.model || (!anonymous && !config?.encrypted)) throw new Error("LLM_FALLBACK_NOT_CONFIGURED");
   if (!anonymous && !control.env.FACTORY_VAULT_KEY) throw new Error("LLM_FALLBACK_VAULT_NOT_CONFIGURED");
   const apiKey = anonymous ? "" : await decryptValue(control.env.FACTORY_VAULT_KEY, config.encrypted);
+  const requestMessages = anonymous ? sanitizeFreeAiPayload(messages) : messages;
   const responsesMode = provider.apiMode === "responses";
   const requestTools = Array.isArray(tools) && tools.length ? tools : [];
   let body;
@@ -803,7 +805,7 @@ async function callExternalLlm(control, config, messages, tools) {
   if (responsesMode) {
     body = {
       model: config.model,
-      input: toOpenAiResponsesInput(messages),
+      input: toOpenAiResponsesInput(requestMessages),
       store: false,
       max_output_tokens: 8192,
       reasoning: { effort: "low" }
@@ -817,8 +819,8 @@ async function callExternalLlm(control, config, messages, tools) {
     body = {
       model: config.model,
       messages: config.provider === "gemini"
-        ? toGeminiCompatibleMessages(messages)
-        : normalizeWorkersAiMessages(messages)
+        ? toGeminiCompatibleMessages(requestMessages)
+        : normalizeWorkersAiMessages(requestMessages)
     };
     if (config.provider === "deepseek") body.thinking = { type: "disabled" };
     body[provider.maxTokensField || "max_tokens"] = 2600;
