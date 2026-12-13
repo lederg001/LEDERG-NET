@@ -20,6 +20,29 @@ import {
 } from '../workers/factory-policy.mjs';
 
 
+
+test('AI provider ordering prioritizes a healthy preferred provider', () => {
+  const groq = { provider: 'groq', model: 'gpt-oss-20b', encrypted: { iv: 'a', cipher: 'b' } };
+  const openai = { provider: 'openai', model: 'gpt-6.3-astra', encrypted: { iv: 'c', cipher: 'd' } };
+  const deepseek = { provider: 'deepseek', model: 'deepseek-flash', encrypted: { iv: 'e', cipher: 'f' } };
+  assert.deepEqual(orderLlmProviderConfigs([groq, openai, deepseek], 'openai'), [openai, groq, deepseek]);
+  assert.deepEqual(orderLlmProviderConfigs([groq, openai, deepseek], 'workers_ai'), [groq, openai, deepseek]);
+});
+
+test('AI provider ordering excludes explicitly quarantined keys', () => {
+  const disabled = { provider: 'openai', model: 'gpt-6.3-astra', encrypted: { iv: 'a', cipher: 'b' }, disabledAt: '2026-12-13T10:00:00.000Z' };
+  const groq = { provider: 'groq', model: 'gpt-oss-20b', encrypted: { iv: 'c', cipher: 'd' } };
+  const deepseek = { provider: 'deepseek', model: 'deepseek-flash', encrypted: { iv: 'e', cipher: 'f' } };
+  assert.deepEqual(orderLlmProviderConfigs([disabled, groq, deepseek], 'openai'), [groq, deepseek]);
+});
+
+test('AI provider ordering rejects malformed entries and keeps only one key per provider', () => {
+  const first = { provider: 'groq', model: 'model-a', encrypted: { iv: 'a', cipher: 'a' } };
+  const duplicate = { provider: 'groq', model: 'model-b', encrypted: { iv: 'b', cipher: 'b' } };
+  const openrouter = { provider: 'openrouter', model: 'model-c', encrypted: { iv: 'c', cipher: 'c' } };
+  assert.deepEqual(orderLlmProviderConfigs([null, {}, { provider: 'openai', model: 'bad' }, first, duplicate, openrouter]), [first, openrouter]);
+});
+
 test('Workers AI daily neuron exhaustion is classified as a quota lock, not a model-schema failure', () => {
   assert.equal(classifyWorkersAiError(new Error('4006: you have used up your daily free allocation of 10,000 neurons, please upgrade to Cloudflare\'s Workers Paid plan if you would like to continue usage.')), 'quota_exhausted');
   assert.equal(classifyWorkersAiError({ code: 3036, message: 'Daily free allocation exhausted' }), 'quota_exhausted');
