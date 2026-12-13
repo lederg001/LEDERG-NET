@@ -17,7 +17,8 @@ import {
   normalizeWorkersAiMessages,
   classifyWorkersAiError,
   orderLlmProviderConfigs,
-  inferTeamAgents
+  inferTeamAgents,
+  redactTeamSecrets
 } from '../workers/factory-policy.mjs';
 
 
@@ -267,7 +268,16 @@ test('team task router assigns specialists by task subject and always includes t
 });
 
  
-test('team room secrets are redacted before persistence', async () => {
-  const { redactTeamSecrets } = await import('../workers/lederg-ai-factory.mjs').catch(() => ({ redactTeamSecrets: null }));
-  assert.equal(typeof redactTeamSecrets, 'function');
+test('team room secrets are redacted before persistence', () => {
+  const source = 'github_pat_abcdefghijklmnopqrstuvwxyz123456 sk-or-v1-abcdefghijklmnopqrstuvwxyz123456';
+  const redacted = redactTeamSecrets(source);
+  assert.match(redacted, /REDACTED GITHUB TOKEN/);
+  assert.match(redacted, /REDACTED AI API KEY/);
+  assert.doesNotMatch(redacted, /github_pat_/);
+  assert.doesNotMatch(redacted, /sk-or-v1-/);
+});
+test('team room credential fields and bearer tokens are redacted', () => {
+  const redacted = redactTeamSecrets('api_key=abcdefghijklmno Bearer abcdefghijklmnopqrstuvwxyz123456');
+  assert.match(redacted, /REDACTED CREDENTIAL FIELD/);
+  assert.match(redacted, /Bearer \\[REDACTED TOKEN\\]/);
 });
