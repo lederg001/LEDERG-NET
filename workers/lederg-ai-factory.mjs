@@ -1002,6 +1002,19 @@ export class FactoryControl extends DurableObject {
       if (!settings.paused) await this.ctx.storage.setAlarm(Date.now() + 100);
       return json({ ok: true, settings });
     }
+    if (path === "llm/status" && request.method === "GET") {
+      return json({ ok: true, llm: await this.llmStatus() });
+    }
+    if (path === "llm/connect" && request.method === "POST") {
+      if (role !== "owner") return fail("OWNER_REQUIRED", "Подключить резервный AI-провайдер может только владелец.", 403);
+      return this.connectLlmFallback(request, actor);
+    }
+    if (path === "llm/disconnect" && request.method === "POST") {
+      if (role !== "owner") return fail("OWNER_REQUIRED", "Отключить резервный AI-провайдер может только владелец.", 403);
+      await this.ctx.storage.delete("llm:fallback");
+      await this.addAudit({ actor, action: "llm_fallback_disconnected", target: "AI fallback" });
+      return json({ ok: true, llm: await this.llmStatus(), message: "Резервный AI-провайдер отключён." });
+    }
     if (path === "tasks" && request.method === "GET") {
       const tasks = await this.listTasks(Number(url.searchParams.get("limit") || 20));
       return json({ ok: true, tasks });
@@ -1191,6 +1204,24 @@ export class FactoryControl extends DurableObject {
     await this.addAudit({ actor, action: "task_created", target: task.id, details: { mode, projectPath: task.projectPath, durationMinutes, maxCycles: task.maxCycles } });
     await this.ctx.storage.setAlarm(Date.now() + 100);
     return json({ ok: true, task }, 202);
+  }
+
+  async resumeWaitingAiTasks() {
+    const all = await this.ctx.storage.list({ prefix: "task:" });
+    let resumed = 0;
+    for (const task of all.values()) {
+      if (task.status !== "waiting_for_ai") continue;
+      task.status = "queued";
+      task.aiWaitUntil = null;
+      task.error = null;
+      task.progressLabel = "Резервный AI-провайдер подключён · продолжаю сохранённую задачу";
+      task.updatedAt = now();
+      await this.ctx.storage.put("task:" + task.id, task);
+      await this.addTaskEvent(task.id, { agent: "system", type: "ai_fallback_connected", message: "Резервный AI-провайдер подключён. Задача возвращена в очередь." });
+      resumed += 1;
+    }
+    if (resumed && !(await this.getSettings()).paused) await this.ctx.storage.setAlarm(Date.now() + 100);
+    return resumed;
   }
 
   async listTasks(limit = 20) {
@@ -1693,6 +1724,102 @@ export class FactoryControl extends DurableObject {
       };
       await this.ctx.storage.put("idea:" + item.id, item);
       known.add(title.toLowerCase());
+    }
+  }
+
+  async llmStatus() {
+    const config = await this.ctx.storage.get("llm:fallback");
+    const quota = await this.ctx.storage.get(WORKERS_AI_QUOTA_KEY);
+    const provider = config ? LLM_FALLBACK_PROVIDERS[config.provider] : null;
+    return {
+      fallback: config && provider ? {
+        connected: true,
+        provider: config.provider,
+        providerLabel: provider.label,
+        model: config.model,
+        keyHint: config.keyHint || null,
+        connectedAt: config.connectedAt,
+        tokenStoredEncrypted: true
+      } : {
+        connected: false,
+        provider: null,
+        model: null,
+        tokenStoredEncrypted: false
+      },
+      workersAiQuota: quota ? {
+        blocked: Boolean(quota.exhausted && Number(quota.retryAt) > Date.now()),
+        retryAt: quota.retryAt || null,
+        probeFailures: Number(quota.probeFailures || 0),
+        detectedAt: quota.detectedAt || null
+      } : {
+        blocked: false,
+        retryAt: null,
+        probeFailures: 0,
+        detectedAt: null
+      }
+    };
+  }
+
+  async connectLlmFallback(request, actor) {
+    const body = await readJson(request);
+    const providerId = String(body.provider || "").trim().toLowerCase();
+    const provider = LLM_FALLBACK_PROVIDERS[providerId];
+    const model = String(body.model || "").trim();
+    const token = String(body.token || "").trim();
+    if (!provider) return fail("LLM_PROVIDER_INVALID", "Выбери Groq или OpenRouter.", 422);
+    if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{1,159}$/.test(model)) {
+      return fail("LLM_MODEL_INVALID", "Укажи корректный ID модели из каталога выбранного провайдера.", 422);
+    }
+    if (token.length < 20 || token.length > 4096 || /\\s/.test(token)) {
+      return fail("LLM_TOKEN_FORMAT", "Вставь полный API-ключ провайдера без пробелов.", 422);
+    }
+    if (!this.env.FACTORY_VAULT_KEY) {
+      return fail("LLM_VAULT_NOT_CONFIGURED", "Не настроено шифрование интеграций FACTORY_VAULT_KEY. Ключ не сохранён.", 503);
+    }
+    try {
+      const headers = { "Authorization": "Bearer " + token, "Accept": "application/json" };
+      if (providerId === "openrouter") {
+        headers["HTTP-Referer"] = SITE_URL;
+        headers["X-Title"] = "LEDERG AI FACTORY";
+      }
+      const response = await fetchWithRetry(provider.modelsUrl, {
+        method: "GET",
+        headers,
+        redirect: "error"
+      }, { attempts: 2, timeoutMs: 15000 });
+      const raw = await limitedText(response, 2 * 1024 * 1024);
+      let data = {};
+      try { data = raw ? JSON.parse(raw) : {}; } catch {}
+      if (!response.ok || !Array.isArray(data.data)) {
+        const status = response.status || 502;
+        return fail("LLM_PROVIDER_AUTH_FAILED", provider.label + " не подтвердил API-ключ (HTTP " + status + "). Проверь ключ и состояние аккаунта.", status === 401 ? 401 : 502);
+      }
+      const selected = data.data.find(item => String(item?.id || "").toLowerCase() === model.toLowerCase());
+      if (!selected && !(providerId === "openrouter" && model === "openrouter/free")) {
+        return fail("LLM_MODEL_NOT_FOUND", "Модель " + model + " не найдена в актуальном каталоге " + provider.label + ". Скопируй точный model ID из каталога провайдера.", 422);
+      }
+      if (providerId === "openrouter" && Array.isArray(selected?.supported_parameters) &&
+          !selected.supported_parameters.includes("tools")) {
+        return fail("LLM_MODEL_TOOLS_UNSUPPORTED", "Эта модель OpenRouter не объявляет поддержку tools/function calling. Выбери модель с параметром tools.", 422);
+      }
+      const encrypted = await encryptValue(this.env.FACTORY_VAULT_KEY, token);
+      await this.ctx.storage.put("llm:fallback", {
+        provider: providerId,
+        model,
+        encrypted,
+        keyHint: "••••" + token.slice(-4),
+        connectedAt: now(),
+        connectedBy: actor
+      });
+      await this.addAudit({ actor, action: "llm_fallback_connected", target: providerId + "/" + model });
+      const resumed = await this.resumeWaitingAiTasks();
+      return json({
+        ok: true,
+        llm: await this.llmStatus(),
+        message: "Резервный провайдер " + provider.label + " проверен, ключ зашифрован и сохранён. Возобновлено задач: " + resumed + "."
+      }, 201);
+    } catch (error) {
+      return fail("LLM_PROVIDER_CONNECTION_FAILED", String(error?.message || error).slice(0, 350), 502);
     }
   }
 
