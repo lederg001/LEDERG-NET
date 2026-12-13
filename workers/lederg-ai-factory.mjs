@@ -15,7 +15,8 @@ import {
   normalizeWorkersAiMessages,
   classifyWorkersAiError,
   orderLlmProviderConfigs,
-  inferTeamAgents
+  inferTeamAgents,
+  redactTeamSecrets
 } from "./factory-policy.mjs";
 
 const SITE_URL = "https://lederg-net.cc.cd/";
@@ -243,15 +244,6 @@ function parseModelObject(value) {
   if (start < 0 || end <= start) return { text: text.slice(0, 16000) };
   try { return JSON.parse(text.slice(start, end + 1)); } catch { return { text: text.slice(0, 16000) }; }
 }
-function redactTeamSecrets(value) {
-  return String(value || "")
-    .replace(/\\bgithub_pat_[A-Za-z0-9_]{20,}\\b/gi, "[REDACTED GITHUB TOKEN]")
-    .replace(/\\bgh[pousr]_[A-Za-z0-9]{20,}\\b/gi, "[REDACTED GITHUB TOKEN]")
-    .replace(/\\bsk-(?:or-v1-)?[A-Za-z0-9_-]{20,}\\b/gi, "[REDACTED AI API KEY]")
-    .replace(/\\bBearer\\s+[A-Za-z0-9._~+/-]{24,}/gi, "Bearer [REDACTED TOKEN]")
-    .replace(/\\b(?:api[_-]?key|access[_-]?token|secret|password)\\s*[:=]\\s*["']?[^\\s"'\x60,;]{12,}/gi, "[REDACTED CREDENTIAL FIELD]");
-}
-
 function modelText(result) {
   if (typeof result === "string") return result;
   const content = result?.choices?.[0]?.message?.content ??
