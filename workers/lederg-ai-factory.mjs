@@ -30,7 +30,7 @@ const LLM_FALLBACK_PROVIDERS = Object.freeze({
     label: "OpenAI",
     modelsUrl: "https://api.openai.com/v1/models",
     chatUrl: "https://api.openai.com/v1/chat/completions",
-    defaultModel: "gpt-6.2-astra",
+    defaultModel: "gpt-6.3-astra",
     maxTokensField: "max_completion_tokens"
   },
   groq: {
