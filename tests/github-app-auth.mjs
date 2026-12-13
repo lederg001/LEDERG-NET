@@ -49,7 +49,7 @@ test("GitHub App JWT uses RS256 and a ten-minute maximum expiry", async () => {
   const token = await createGitHubAppJwt({
     appId: "12345",
     privateKeyPem: pem(privateBytes),
-    nowSeconds: 1_800_000_000,
+    nowSeconds: 1_797_174_000,
     cryptoProvider: webcrypto
   });
   const [headerPart, claimsPart, signaturePart] = token.split(".");
@@ -79,7 +79,7 @@ test("installation token is restricted to the LEDERG repo and only Contents and 
     installationId: "67890",
     privateKeyPem: pem(privateBytes),
     repository: "LEDERG-NET",
-    nowSeconds: 1_800_000_000,
+    nowSeconds: 1_797_174_000,
     cryptoProvider: webcrypto,
     fetcher: async (url, init) => {
       seen = { url, init, body: JSON.parse(init.body) };
@@ -111,7 +111,7 @@ test("installation token creation rejects missing write permissions and invalid 
   const privateBytes = new Uint8Array(await webcrypto.subtle.exportKey("pkcs8", pair.privateKey));
   await assert.rejects(() => requestGitHubInstallationToken({
     appId: "12345", installationId: "67890", privateKeyPem: pem(privateBytes),
-    cryptoProvider: webcrypto, nowSeconds: 1_800_000_000,
+    cryptoProvider: webcrypto, nowSeconds: 1_797_174_000,
     fetcher: async () => new Response(JSON.stringify({
       token: "ghs_test", expires_at: "2026-12-13T16:00:00Z",
       permissions: { contents: "write", pull_requests: "read" }
