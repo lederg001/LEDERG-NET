@@ -30,8 +30,9 @@ const LLM_FALLBACK_PROVIDERS = Object.freeze({
     label: "OpenAI",
     modelsUrl: "https://api.openai.com/v1/models",
     chatUrl: "https://api.openai.com/v1/chat/completions",
-    defaultModel: "gpt-6.3-astra",
-    maxTokensField: "max_completion_tokens"
+    responsesUrl: "https://api.openai.com/v1/responses",
+    apiMode: "responses",
+    defaultModel: "gpt-6.3-astra"
   },
   groq: {
     label: "Groq",
@@ -622,21 +623,135 @@ async function registerWorkersAiQuota(storage) {
   return state;
 }
 
+
+function toOpenAiResponsesTools(tools) {
+  return (Array.isArray(tools) ? tools : []).slice(0, 40).map(tool => {
+    const fn = tool?.function || {};
+    const name = String(fn.name || "").trim();
+    if (!name) return null;
+    const parameters = fn.parameters && typeof fn.parameters === "object"
+      ? fn.parameters
+      : { type: "object", properties: {} };
+    return {
+      type: "function",
+      name,
+      description: String(fn.description || "").slice(0, 4000),
+      parameters,
+      strict: false
+    };
+  }).filter(Boolean);
+}
+
+function toOpenAiResponsesInput(messages) {
+  const normalized = normalizeWorkersAiMessages(messages);
+  const sourceMessages = Array.isArray(messages) ? messages : [];
+  const input = [];
+  for (let index = 0; index < normalized.length; index++) {
+    const message = normalized[index];
+    const original = sourceMessages[index] || {};
+    if (message.role === "tool") {
+      input.push({
+        type: "function_call_output",
+        call_id: String(message.tool_call_id || "").slice(0, 64),
+        output: String(message.content || "")
+      });
+      continue;
+    }
+    if (message.role === "assistant" && Array.isArray(message.tool_calls) && message.tool_calls.length) {
+      const reasoningItems = Array.isArray(original.openai_reasoning_items)
+        ? original.openai_reasoning_items.filter(item => item && item.type === "reasoning").slice(0, 8)
+        : [];
+      input.push(...reasoningItems);
+      for (const call of message.tool_calls) {
+        const name = String(call.function?.name || "").trim();
+        if (!name) continue;
+        input.push({
+          type: "function_call",
+          call_id: String(call.id || "").slice(0, 64),
+          name: name.slice(0, 128),
+          arguments: String(call.function?.arguments || "{}").slice(0, 12000)
+        });
+      }
+      continue;
+    }
+    if (message.content) input.push({ role: message.role, content: String(message.content) });
+  }
+  return input;
+}
+
+function parseOpenAiResponsesMessage(data, providerLabel) {
+  const output = Array.isArray(data?.output) ? data.output : [];
+  const toolCalls = output.filter(item => item?.type === "function_call").slice(0, 8).map(item => {
+    const name = String(item.name || "").trim().slice(0, 128);
+    if (!name) return null;
+    let args = item.arguments;
+    if (typeof args !== "string") {
+      try { args = JSON.stringify(args && typeof args === "object" ? args : {}); }
+      catch { args = "{}"; }
+    }
+    const callId = String(item.call_id || item.id || ("call_" + crypto.randomUUID().replace(/-/g, ""))).slice(0, 64);
+    return {
+      id: callId,
+      type: "function",
+      function: { name, arguments: args.slice(0, 12000) }
+    };
+  }).filter(Boolean);
+  const textParts = [];
+  for (const item of output) {
+    if (item?.type !== "message" || !Array.isArray(item.content)) continue;
+    for (const part of item.content) {
+      if (typeof part?.text === "string" && ["output_text", "refusal"].includes(String(part.type || ""))) {
+        textParts.push(part.text);
+      }
+    }
+  }
+  const content = normalizeWorkersAiContent(data?.output_text || textParts.join("\n"));
+  if (!toolCalls.length && !content) {
+    const reason = data?.incomplete_details?.reason || data?.error?.message || data?.status || "empty output";
+    throw new Error(providerLabel + " Responses API вернул пустой или незавершённый ответ: " + String(reason).slice(0, 220));
+  }
+  const message = { role: "assistant", content: toolCalls.length ? null : content };
+  if (toolCalls.length) message.tool_calls = toolCalls;
+  const reasoningItems = output.filter(item => item?.type === "reasoning" && item.encrypted_content).slice(0, 8);
+  if (reasoningItems.length) message.openai_reasoning_items = reasoningItems;
+  return message;
+}
+
 async function callExternalLlm(control, config, messages, tools) {
   const startedAt = Date.now();
   const provider = LLM_FALLBACK_PROVIDERS[config?.provider];
   if (!provider || !config?.encrypted || !config?.model) throw new Error("LLM_FALLBACK_NOT_CONFIGURED");
   if (!control.env.FACTORY_VAULT_KEY) throw new Error("LLM_FALLBACK_VAULT_NOT_CONFIGURED");
   const apiKey = await decryptValue(control.env.FACTORY_VAULT_KEY, config.encrypted);
-  const body = {
-    model: config.model,
-    messages: normalizeWorkersAiMessages(messages)
-  };
-  if (config.provider === "deepseek") body.thinking = { type: "disabled" };
-  body[provider.maxTokensField || "max_tokens"] = 2600;
-  if (Array.isArray(tools) && tools.length) {
-    body.tools = tools;
-    body.tool_choice = "auto";
+  const responsesMode = provider.apiMode === "responses";
+  const requestTools = Array.isArray(tools) && tools.length ? tools : [];
+  let body;
+  let endpoint;
+  if (responsesMode) {
+    body = {
+      model: config.model,
+      input: toOpenAiResponsesInput(messages),
+      store: false,
+      max_output_tokens: 8192,
+      reasoning: { effort: "low" }
+    };
+    endpoint = provider.responsesUrl;
+    if (requestTools.length) {
+      body.tools = toOpenAiResponsesTools(requestTools);
+      body.tool_choice = "auto";
+    }
+  } else {
+    body = {
+      model: config.model,
+      messages: normalizeWorkersAiMessages(messages)
+    };
+    if (config.provider === "deepseek") body.thinking = { type: "disabled" };
+    body[provider.maxTokensField || "max_tokens"] = 2600;
+    endpoint = provider.chatUrl;
+    if (requestTools.length) {
+      body.tools = requestTools;
+      body.tool_choice = "auto";
+    }
   }
   const headers = {
     "Authorization": "Bearer " + apiKey,
@@ -649,7 +764,7 @@ async function callExternalLlm(control, config, messages, tools) {
   }
   let response;
   try {
-    response = await fetchWithRetry(provider.chatUrl, {
+    response = await fetchWithRetry(endpoint, {
       method: "POST",
       headers,
       body: JSON.stringify(body),
@@ -680,32 +795,38 @@ async function callExternalLlm(control, config, messages, tools) {
     error.status = response.status;
     throw error;
   }
-  const source = data?.choices?.[0]?.message;
-  if (!source || typeof source !== "object") {
-    throw new Error(provider.label + " вернул ответ без choices[0].message.");
-  }
-  const toolCalls = Array.isArray(source.tool_calls) ? source.tool_calls.slice(0, 8).map(call => {
-    const fn = call?.function || {};
-    let args = fn.arguments;
-    if (typeof args !== "string") {
-      try { args = JSON.stringify(args && typeof args === "object" ? args : {}); }
-      catch { args = "{}"; }
+
+  let message;
+  if (responsesMode) {
+    message = parseOpenAiResponsesMessage(data, provider.label);
+  } else {
+    const source = data?.choices?.[0]?.message;
+    if (!source || typeof source !== "object") {
+      throw new Error(provider.label + " вернул ответ без choices[0].message.");
     }
-    const name = String(fn.name || "").trim().slice(0, 128);
-    if (!name) return null;
-    return {
-      id: String(call?.id || ("call_" + crypto.randomUUID().replace(/-/g, ""))).slice(0, 160),
-      type: "function",
-      function: { name, arguments: args.slice(0, 12000) }
+    const toolCalls = Array.isArray(source.tool_calls) ? source.tool_calls.slice(0, 8).map(call => {
+      const fn = call?.function || {};
+      let args = fn.arguments;
+      if (typeof args !== "string") {
+        try { args = JSON.stringify(args && typeof args === "object" ? args : {}); }
+        catch { args = "{}"; }
+      }
+      const name = String(fn.name || "").trim().slice(0, 128);
+      if (!name) return null;
+      return {
+        id: String(call?.id || ("call_" + crypto.randomUUID().replace(/-/g, ""))).slice(0, 64),
+        type: "function",
+        function: { name, arguments: args.slice(0, 12000) }
+      };
+    }).filter(Boolean) : [];
+    message = {
+      role: "assistant",
+      content: toolCalls.length ? null : normalizeWorkersAiContent(source.content)
     };
-  }).filter(Boolean) : [];
-  const message = {
-    role: "assistant",
-    content: toolCalls.length ? null : normalizeWorkersAiContent(source.content)
-  };
-  if (toolCalls.length) message.tool_calls = toolCalls;
-  if (!toolCalls.length && !message.content) {
-    throw new Error(provider.label + " вернул пустой ответ.");
+    if (toolCalls.length) message.tool_calls = toolCalls;
+    if (!toolCalls.length && !message.content) {
+      throw new Error(provider.label + " вернул пустой ответ.");
+    }
   }
   return {
     message,
@@ -714,7 +835,6 @@ async function callExternalLlm(control, config, messages, tools) {
     durationMs: Date.now() - startedAt
   };
 }
-
 
 async function getStoredLlmProviderConfigs(storage) {
   const legacy = await storage.get("llm:fallback");
@@ -1041,7 +1161,8 @@ async function runAgent(control, task, settings, agentId) {
       messages.push({
         role: "assistant",
         content: null,
-        tool_calls: toolCalls
+        tool_calls: toolCalls,
+        openai_reasoning_items: Array.isArray(message.openai_reasoning_items) ? message.openai_reasoning_items : []
       });
       const results = await Promise.all(toolCalls.slice(0, 3).map(async call => {
         if (toolCount >= MAX_AGENT_TOOL_CALLS) return { id: call.id, result: { error: "TOOL_CALL_LIMIT_REACHED" } };
