@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090909">
+  <meta name="description" content="LEDERGTUBE — публичная видеоплатформа экосистемы LEDERG NET.">
+  <title>LEDERGTUBE — LEDERG NET</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="tube-shell">
+    <header class="topbar">
+      <a class="brand" href="/"><span class="brand-mark">L.</span><span>LEDERG <b>NET</b><small>MEDIA NETWORK</small></span></a>
+      <div class="top-status"><i></i><span>LEDERGTUBE ONLINE</span></div>
+      <div class="top-actions"><span id="session-label" class="session-label">ГОСТЬ</span><a class="portal-link" href="/">В LEDERG NET ↗</a></div>
+    </header>
+    <main>
+      <section class="hero">
+        <div class="hero-copy"><div class="eyebrow"><span></span> LEDERG MEDIA PLATFORM</div><h1>LEDERG<span>TUBE</span></h1><p>Твоя видеотека. Твоя музыка. Одна медиа-система LEDERG.</p><div class="hero-meta"><span>PUBLIC MEDIA</span><span>GITHUB RELEASE STORAGE</span><span>LEDERG CORE</span></div></div>
+        <div class="hero-emblem"><div class="emblem-ring"><div class="emblem-play">▶</div></div><b>LT / 01</b><small>MEDIA ENGINE</small></div>
+      </section>
+      <section class="toolbar">
+        <div class="tabs" role="tablist" aria-label="Тип медиа"><button class="tab active" type="button" data-kind="video">▶ ВИДЕО</button><button class="tab" type="button" data-kind="audio">♫ МУЗЫКА</button><button class="tab" type="button" data-kind="all">ВСЁ МЕДИА</button></div>
+        <label class="search-wrap"><span>⌕</span><input id="media-search" type="search" placeholder="Найти видео, трек или автора" autocomplete="off"></label>
+        <button id="refresh-media" class="refresh-button" type="button" title="Обновить библиотеку">↻</button>
+      </section>
+      <section class="content-head"><div><small id="section-kicker">PUBLIC VIDEO LIBRARY</small><h2 id="section-title">ПОСЛЕДНИЕ ВИДЕО</h2></div><span id="media-count" class="media-count">0 МАТЕРИАЛОВ</span></section>
+      <div id="media-notice" class="notice" role="status" aria-live="polite">Загрузка медиа-библиотеки…</div>
+      <section id="media-grid" class="media-grid" aria-live="polite"></section>
+      <details id="upload-panel" class="upload-panel">
+        <summary><span class="upload-plus">＋</span><span><b>ЗАГРУЗИТЬ МЕДИА</b><small>ВИДЕО И АУДИО · GITHUB MEDIA POOL</small></span><i>ДОСТУПНО ПОСЛЕ ВХОДА</i></summary>
+        <div class="upload-body">
+          <div class="public-warning"><b>ПУБЛИЧНАЯ ПЛАТФОРМА</b><span>Все загруженные файлы и ссылки будут публичными. Не загружай личные, приватные или защищённые авторским правом материалы без разрешения.</span></div>
+          <form id="media-upload-form">
+            <div class="form-grid">
+              <label>ТИП МЕДИА<select id="media-kind"><option value="video">Видео</option><option value="audio">Музыка / аудио</option></select></label>
+              <label>НАЗВАНИЕ<input id="media-title" type="text" maxlength="120" placeholder="Название публикации" required></label>
+              <label class="wide">ОПИСАНИЕ<textarea id="media-description" rows="3" maxlength="4000" placeholder="Расскажи о видео или треке…"></textarea></label>
+            </div>
+            <label class="file-drop" for="media-file"><span class="file-symbol">⇧</span><b>ВЫБРАТЬ ФАЙЛ</b><small id="file-rules">MP4 или WEBM · до 90 MiB</small><span id="selected-file">Файл не выбран</span></label>
+            <input id="media-file" type="file" accept=".mp4,.webm,video/mp4,video/webm" hidden>
+            <div class="upload-progress" id="upload-progress" hidden><div><span id="upload-state">ЗАГРУЗКА</span><b id="upload-percent">0%</b></div><progress id="upload-bar" max="100" value="0"></progress></div>
+            <div class="upload-actions"><button id="upload-submit" class="primary-button" type="submit" disabled>ОПУБЛИКОВАТЬ</button><span id="upload-status" role="status"></span></div>
+          </form>
+        </div>
+      </details>
+      <div id="login-prompt" class="login-prompt" hidden><span>Для загрузки войди в LEDERG NET.</span><a href="/">ОТКРЫТЬ ВХОД →</a></div>
+    </main>
+    <footer><span>LEDERG NET / LEDERGTUBE</span><span>MEDIA WITHOUT BORDERS · v1.0</span></footer>
+  </div>
+  <dialog id="player-dialog" class="player-dialog">
+    <div class="player-dialog-head"><div><small id="player-kind">LEDERGTUBE PLAYER</small><h2 id="player-title">—</h2></div><button id="player-close" type="button" aria-label="Закрыть">×</button></div>
+    <video id="media-video" controls playsinline preload="metadata" hidden></video>
+    <audio id="media-audio" controls preload="metadata" hidden></audio>
+    <div class="player-details"><p id="player-description"></p><span id="player-meta"></span></div>
+  </dialog>
+  <script src="./app.js" defer></script>
+</body>
+</html>

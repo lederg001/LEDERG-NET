@@ -87,3 +87,8 @@ Restart Chrome or Yandex Browser after enabling. This PAC setting is intended fo
 - The local toolkit includes a cryptographically random password generator, Base64/URL encoder-decoder, SHA-256/SHA-512 checksums (including local-file SHA-256), JSON formatter/minifier, JWT header/payload decoder and IPv4 CIDR calculator. Those operations execute in the browser; content is not sent to LEDERG CORE. JWT decoding does not verify a token signature.
 - Official external tool references include OWASP ZAP, Burp Suite Community, Nmap, testssl.sh, Semgrep, Trivy, CyberChef and OWASP WSTG. Active testing must be confined to authorized assets and agreed scope.
 - Selecting PANZER switches the workspace to a black security theme and changes the shared AI widget to a separate LEDERG PANZER NEIRO conversation. LEDERG NEIRO keeps its independent history. PANZER NEIRO is routed to a separate Workers AI model, `@cf/zai-org/glm-5.2`, on the primary `dns` edge node.
+
+
+## LEDERGTUBE
+
+Public video and audio platform at `/services/ledergtube/`. Media is stored as public GitHub Release assets in repositories created and rotated from owner-connected GitHub tokens. See [the service guide](services/ledergtube/README.md).
