@@ -22,6 +22,15 @@ LEDERG NET is a single-domain digital portal at `https://lederg-net.cc.cd`. Its 
 ### Main data flow
 Browser -> `https://lederg-core.lederg.workers.dev` -> scoped service Worker APIs. AI Factory calls its own Worker and stores task checkpoints in Durable Object storage. The browser is a control panel, not the execution host: long-running work must continue through Durable Object alarms after the user closes the tab.
 
+## Automatic free AI provider discovery
+
+- AI Factory reads the machine-readable free inference catalog from the fixed GitHub source `surendranb/free-inference/data/providers.json`; a stale catalog (older than 14 days) is rejected.
+- It filters active, recently verified, $0 chat/code/reasoning models. Only provider adapters already implemented in `workers/lederg-ai-factory.mjs` can be used; never execute arbitrary URLs or code obtained from a catalog.
+- Anonymous adapters are allowlisted to `kilo_anonymous` and `ovh_anonymous`. Kilo model IDs are discovered from its unauthenticated live `/models` endpoint and must pass a real function-call probe. OVH anonymous mode is separately probed with the documented tool-calling endpoint.
+- Free models for the owner's existing Groq, OpenRouter, Gemini, Cerebras and Mistral keys are probed with function calling before being added. Never search GitHub for exposed credentials or store third-party secrets.
+- Workers AI remains the primary path. Verified free providers are fallback sources after a Workers AI quota/provider failure; no paid model is automatically selected. Provider usage is rate-limited and health state is persisted in Durable Object storage.
+- Anonymous Kilo traffic is throttled locally and OVH traffic is limited to at most one request per model every 30 seconds. Provider limits may change; live errors cause temporary backoff.
+
 ## Shared AI team room
 
 - The owner/admin room is published at `/services/ai-command-center/` and uses the same LEDERG NET identity.
