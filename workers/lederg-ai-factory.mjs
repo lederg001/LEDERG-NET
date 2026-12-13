@@ -18,6 +18,15 @@ import {
   inferTeamAgents,
   redactTeamSecrets
 } from "./factory-policy.mjs";
+import {
+  FREE_AI_CATALOG_SOURCE,
+  FREE_AI_ANONYMOUS_ADAPTERS,
+  parseFreeAiCatalog,
+  selectFreeModelsForConfiguredProviders,
+  selectKiloFreeModels,
+  buildFreeAiToolProbe,
+  probeFreeChatEndpoint
+} from "./free-ai-discovery.mjs";
 
 const SITE_URL = "https://lederg-net.cc.cd/";
 const REPO_API = "https://api.github.com/repos/lederg001/LEDERG-NET";
@@ -84,6 +93,22 @@ const LLM_FALLBACK_PROVIDERS = Object.freeze({
     chatUrl: "https://api.cerebras.ai/v1/chat/completions",
     defaultModel: "zai-glm-4.7",
     maxTokensField: "max_completion_tokens"
+  },
+  kilo_anonymous: {
+    label: FREE_AI_ANONYMOUS_ADAPTERS.kilo_anonymous.label,
+    modelsUrl: FREE_AI_ANONYMOUS_ADAPTERS.kilo_anonymous.modelsUrl,
+    chatUrl: FREE_AI_ANONYMOUS_ADAPTERS.kilo_anonymous.chatUrl,
+    defaultModel: "",
+    maxTokensField: "max_tokens",
+    anonymous: true
+  },
+  ovh_anonymous: {
+    label: FREE_AI_ANONYMOUS_ADAPTERS.ovh_anonymous.label,
+    modelsUrl: null,
+    chatUrl: FREE_AI_ANONYMOUS_ADAPTERS.ovh_anonymous.chatUrl,
+    defaultModel: "Qwen3.5-397B-A17B",
+    maxTokensField: "max_tokens",
+    anonymous: true
   }
 });
 const MAX_TASKS_PER_DAY = 16;
@@ -766,9 +791,11 @@ function toGeminiCompatibleMessages(messages) {
 async function callExternalLlm(control, config, messages, tools) {
   const startedAt = Date.now();
   const provider = LLM_FALLBACK_PROVIDERS[config?.provider];
-  if (!provider || !config?.encrypted || !config?.model) throw new Error("LLM_FALLBACK_NOT_CONFIGURED");
-  if (!control.env.FACTORY_VAULT_KEY) throw new Error("LLM_FALLBACK_VAULT_NOT_CONFIGURED");
-  const apiKey = await decryptValue(control.env.FACTORY_VAULT_KEY, config.encrypted);
+  const anonymous = provider?.anonymous === true && config?.anonymous === true &&
+    ["kilo_anonymous", "ovh_anonymous"].includes(String(config?.provider || ""));
+  if (!provider || !config?.model || (!anonymous && !config?.encrypted)) throw new Error("LLM_FALLBACK_NOT_CONFIGURED");
+  if (!anonymous && !control.env.FACTORY_VAULT_KEY) throw new Error("LLM_FALLBACK_VAULT_NOT_CONFIGURED");
+  const apiKey = anonymous ? "" : await decryptValue(control.env.FACTORY_VAULT_KEY, config.encrypted);
   const responsesMode = provider.apiMode === "responses";
   const requestTools = Array.isArray(tools) && tools.length ? tools : [];
   let body;
@@ -802,10 +829,10 @@ async function callExternalLlm(control, config, messages, tools) {
     }
   }
   const headers = {
-    "Authorization": "Bearer " + apiKey,
     "Content-Type": "application/json",
     "Accept": "application/json"
   };
+  if (apiKey) headers.Authorization = "Bearer " + apiKey;
   if (config.provider === "openrouter") {
     headers["HTTP-Referer"] = SITE_URL;
     headers["X-Title"] = "LEDERG AI FACTORY";
@@ -925,15 +952,25 @@ async function callExternalLlmPool(control, configs, messages, tools, preferredP
   for (const config of ordered) {
     try {
       const result = await callExternalLlm(control, config, messages, tools);
-      const stored = await getStoredLlmProviderConfigs(storage);
-      const refreshed = stored.map(item => item.provider === config.provider ? config : item);
-      if (!refreshed.some(item => item.provider === config.provider)) refreshed.unshift(config);
-      await saveLlmProviderConfigs(storage, refreshed, config.provider);
+      if (config.anonymous === true) {
+        await control.recordAutoFreeAiResult(config.provider, true, config.model, null);
+      } else {
+        const stored = await getStoredLlmProviderConfigs(storage);
+        const refreshed = stored.map(item => item.provider === config.provider ? config : item);
+        if (!refreshed.some(item => item.provider === config.provider)) refreshed.unshift(config);
+        await saveLlmProviderConfigs(storage, refreshed, config.provider);
+      }
       return result;
     } catch (error) {
       lastError = error;
       const status = Number(error?.status || 0);
-      if ([401, 402, 403, 404].includes(status)) {
+      if (config.anonymous === true) {
+        await control.recordAutoFreeAiResult(
+          config.provider, false, config.model,
+          String(error?.message || error).slice(0, 220),
+          status
+        );
+      } else if ([401, 402, 403, 404].includes(status)) {
         const stored = await getStoredLlmProviderConfigs(storage);
         const reason = String(error?.message || error).slice(0, 220);
         const disabled = stored.map(item => item.provider === config.provider
@@ -951,8 +988,13 @@ async function callExternalLlmPool(control, configs, messages, tools, preferredP
 
 async function callAgentModel(control, model, messages, tools, preferredProvider = "workers_ai") {
   const storage = control.ctx.storage;
+  await control.ensureFreeAiDiscovery().catch(() => null);
   const storedConfigs = await getStoredLlmProviderConfigs(storage);
-  const fallbackConfigs = orderLlmProviderConfigs(storedConfigs, preferredProvider);
+  const automaticFreeConfigs = await control.getAutoFreeAiProviderConfigs();
+  const fallbackConfigs = orderLlmProviderConfigs(
+    [...automaticFreeConfigs, ...storedConfigs],
+    preferredProvider
+  );
   const hasFallback = fallbackConfigs.length > 0;
   const quotaState = await storage.get(WORKERS_AI_QUOTA_KEY);
   const quotaBlocked = Boolean(quotaState?.exhausted && Number(quotaState.retryAt) > Date.now());
