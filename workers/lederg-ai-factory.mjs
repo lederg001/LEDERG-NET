@@ -887,16 +887,19 @@ async function runAgent(control, task, settings, agentId) {
     const tools = toolSchemasForAgent(agentId, task.mode);
     let finalText = "";
     let selectedModel = settings.model || DEFAULT_MODEL;
+    let selectedProvider = "workers_ai";
     let toolCount = 0;
     for (let round = 0; round < MAX_AGENT_TOOL_ROUNDS; round++) {
-      state = { ...state, updatedAt: now(), currentAction: "Модель " + selectedModel + " анализирует контекст (этап " + (round + 1) + "/" + MAX_AGENT_TOOL_ROUNDS + ")", progress: Math.min(92, 12 + round * 12), toolCalls: toolCount };
+      state = { ...state, updatedAt: now(), currentAction: "AI " + selectedProvider + " · " + selectedModel + " · этап " + (round + 1) + "/" + MAX_AGENT_TOOL_ROUNDS, progress: Math.min(92, 12 + round * 12), toolCalls: toolCount };
       await storage.put(stateKey, state);
       await control.addTaskEvent(task.id, { agent: agentId, type: "model_started", message: "Модель анализирует материалы, этап " + (round + 1) + "." });
-      const generated = await callAgentModel(control.env, selectedModel, messages, tools);
+      const generated = await callAgentModel(control, selectedModel, messages, tools, selectedProvider);
       selectedModel = generated.model;
+      selectedProvider = generated.provider || "workers_ai";
       const message = generated.message;
       state.lastModelLatencyMs = Number(generated.durationMs || 0);
       state.lastModel = selectedModel;
+      state.lastProvider = selectedProvider;
       const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls.slice(0, 3) : [];
       if (!toolCalls.length) {
         finalText = normalizeWorkersAiContent(message.content) || modelText(message) || "";
@@ -936,8 +939,9 @@ async function runAgent(control, task, settings, agentId) {
       if (toolCount >= MAX_AGENT_TOOL_CALLS) break;
     }
     if (!finalText) {
-      const final = await callAgentModel(control.env, selectedModel, messages, []);
+      const final = await callAgentModel(control, selectedModel, messages, [], selectedProvider);
       selectedModel = final.model;
+      selectedProvider = final.provider || selectedProvider;
       finalText = String(final.message?.content || modelText(final.message) || "");
     }
     const output = parseModelObject(finalText);
@@ -945,6 +949,7 @@ async function runAgent(control, task, settings, agentId) {
       agent: agentId,
       label: AGENTS.find(agent => agent.id === agentId)?.name || agentId,
       model: selectedModel,
+      provider: selectedProvider,
       output,
       toolCalls: toolCount,
       at: now()
@@ -956,6 +961,12 @@ async function runAgent(control, task, settings, agentId) {
     await control.addTaskEvent(task.id, { agent: agentId, type: "agent_completed", message: "Специалист завершил работу." });
     return result;
   } catch (error) {
+    if (error?.code === WORKERS_AI_QUOTA_ERROR) {
+      state = { ...state, status: "waiting_for_ai", progress: Math.max(5, Number(state.progress || 0)), currentAction: "Ожидаю восстановления AI-провайдера", updatedAt: now(), error: String(error?.message || error).slice(0, 500), retryAt: Number(error.retryAt) || null };
+      await storage.put(stateKey, state);
+      await control.addTaskEvent(task.id, { agent: agentId, type: "agent_waiting_for_ai", message: "Дневная квота Workers AI исчерпана. Состояние этапа сохранено; задача будет возобновлена автоматически." });
+      throw error;
+    }
     state = { ...state, status: "failed", progress: 100, currentAction: "Ошибка", updatedAt: now(), error: String(error?.message || error).slice(0, 500) };
     await storage.put(stateKey, state);
     await control.addTaskEvent(task.id, { agent: agentId, type: "agent_failed", message: state.error });
