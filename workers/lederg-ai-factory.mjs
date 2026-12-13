@@ -2618,14 +2618,29 @@ export class FactoryControl extends DurableObject {
 
   async claimAutoFreeAiProvider(providerId, model) {
     if (!["kilo_anonymous", "ovh_anonymous"].includes(String(providerId))) return { allowed: false, retryAt: Date.now() + 60 * 1000 };
+    const currentTime = Date.now();
     const cooldown = providerId === "ovh_anonymous" ? 30 * 1000 : 3 * 1000;
     this.autoFreeProviderClaims = this.autoFreeProviderClaims || new Map();
     const key = String(providerId) + ":" + String(model || "");
     const memoryNext = Number(this.autoFreeProviderClaims.get(key) || 0);
     const storedNext = Number(await this.ctx.storage.get("free-ai:next:" + key) || 0);
     const nextAt = Math.max(memoryNext, storedNext);
-    if (Date.now() < nextAt) return { allowed: false, retryAt: nextAt };
-    const reservedUntil = Date.now() + cooldown;
+    if (currentTime < nextAt) return { allowed: false, retryAt: nextAt };
+    if (providerId === "kilo_anonymous") {
+      const hourStart = Math.floor(currentTime / 3600000) * 3600000;
+      const bucket = await this.ctx.storage.get("free-ai:hourly:kilo_anonymous") || {};
+      const count = Number(bucket.hourStart) === hourStart ? Number(bucket.count || 0) : 0;
+      const hourlySafetyLimit = 180;
+      if (count >= hourlySafetyLimit) {
+        return { allowed: false, retryAt: hourStart + 3600000 };
+      }
+      await this.ctx.storage.put("free-ai:hourly:kilo_anonymous", {
+        hourStart,
+        count: count + 1,
+        updatedAt: now()
+      });
+    }
+    const reservedUntil = currentTime + cooldown;
     this.autoFreeProviderClaims.set(key, reservedUntil);
     await this.ctx.storage.put("free-ai:next:" + key, reservedUntil);
     return { allowed: true, retryAt: reservedUntil };
