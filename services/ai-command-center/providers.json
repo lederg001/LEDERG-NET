@@ -2,24 +2,24 @@
   "updatedAt": "2026-12-13",
   "sources": [
     {
-      "name": "Free-LLM",
-      "url": "https://github.com/nejib1/Free-LLM",
-      "description": "Список 82 провайдеров и 470+ моделей, с отметками о бесплатных квотах и типе регистрации."
+      "name": "Free Inference · GitHub",
+      "url": "https://github.com/surendranb/free-inference",
+      "description": "Ежедневно обновляемый машинно-читаемый каталог активных бесплатных API, лимитов и моделей; используется для автоматического поиска."
     },
     {
       "name": "Awesome Free LLM APIs",
-      "url": "https://github.com/devanasolver/awesome-free-llm-apis",
-      "description": "Каталог бесплатных постоянных, freemium и пробных LLM API."
+      "url": "https://github.com/mnfst/awesome-free-llm-apis",
+      "description": "Каталог постоянных бесплатных моделей и официальных страниц провайдеров."
     },
     {
-      "name": "Free LLM Resources",
-      "url": "https://github.com/AILookup/free-llm-resources",
-      "description": "Сравнение бесплатных лимитов с ссылками на документацию провайдеров."
+      "name": "Free-LLM",
+      "url": "https://github.com/ilPez00/Free-LLM",
+      "description": "Сравнение бесплатных API провайдеров и готовые конфигурации."
     },
     {
       "name": "Public APIs",
       "url": "https://github.com/public-apis/public-apis",
-      "description": "Большой каталог публичных API, в том числе без авторизации."
+      "description": "Каталог открытых API, в том числе без авторизации."
     }
   ],
   "providers": [
@@ -27,37 +27,55 @@
       "name": "Cloudflare Workers AI",
       "keyRequired": false,
       "url": "https://developers.cloudflare.com/workers-ai/",
-      "description": "Встроенный источник по серверному binding; отдельный ключ пользователя не нужен. Free allowance ограничен."
+      "description": "Встроенный источник по серверному binding. Отдельный пользовательский API key не нужен; бесплатная квота ограничена."
+    },
+    {
+      "name": "Kilo AI Gateway",
+      "keyRequired": false,
+      "url": "https://kilo.ai/docs/gateway/authentication",
+      "description": "Анонимный доступ только к моделям с нулевой ценой. До 200 запросов в час на IP; система получает live /models и проверяет function calling."
+    },
+    {
+      "name": "OVHcloud AI Endpoints",
+      "keyRequired": false,
+      "url": "https://docs.ovhcloud.com/en/guides/public-cloud/ai-machine-learning/ai-endpoints-function-calling",
+      "description": "Документирован анонимный режим, лимит 2 запроса в минуту на IP и модель. Система проводит отдельную проверку function calling."
     },
     {
       "name": "Google Gemini API",
       "keyRequired": true,
       "url": "https://aistudio.google.com/apikey",
-      "description": "Бесплатный тариф для поддерживаемых моделей; лимиты и доступность зависят от проекта."
+      "description": "Free tier для поддерживаемых моделей; система выбирает модели с нулевой ценой из каталога, если личный ключ уже подключён."
     },
     {
       "name": "Groq",
       "keyRequired": true,
       "url": "https://console.groq.com/keys",
-      "description": "Есть бесплатный план с лимитами RPM/RPD/TPM/TPD."
+      "description": "Бесплатный тариф с лимитами; автоматически проверяются модели с нулевой ценой при наличии личного ключа."
     },
     {
       "name": "OpenRouter",
       "keyRequired": true,
       "url": "https://openrouter.ai/keys",
-      "description": "Бесплатные модели помечаются :free; есть ограничения количества запросов."
+      "description": "Free-модели с ограничениями; личный ключ требуется для использования."
     },
     {
       "name": "Cerebras Cloud",
       "keyRequired": true,
       "url": "https://cloud.cerebras.ai/",
-      "description": "Быстрый inference и модели с function calling; тарифные лимиты проверяются по аккаунту."
+      "description": "Тарифы и бесплатные лимиты проверяются по аккаунту; личный ключ требуется."
+    },
+    {
+      "name": "Mistral La Plateforme",
+      "keyRequired": true,
+      "url": "https://console.mistral.ai/api-keys",
+      "description": "Бесплатный план для поддерживаемых моделей; нужен личный ключ."
     },
     {
       "name": "Ollama Local",
       "keyRequired": false,
       "url": "https://ollama.com/",
-      "description": "Локальная модель на своём компьютере без API-ключа. Самостоятельная связь с удалённой Durable Queue требует отдельного безопасного сетевого подключения."
+      "description": "Локальные модели без API-ключа. Для удалённой Durable Queue необходим отдельный защищённый сетевой мост."
     }
   ]
 }
