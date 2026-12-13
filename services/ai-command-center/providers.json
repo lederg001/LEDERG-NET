@@ -1,0 +1,63 @@
+{
+  "updatedAt": "2026-12-13",
+  "sources": [
+    {
+      "name": "Free-LLM",
+      "url": "https://github.com/nejib1/Free-LLM",
+      "description": "Список 82 провайдеров и 470+ моделей, с отметками о бесплатных квотах и типе регистрации."
+    },
+    {
+      "name": "Awesome Free LLM APIs",
+      "url": "https://github.com/devanasolver/awesome-free-llm-apis",
+      "description": "Каталог бесплатных постоянных, freemium и пробных LLM API."
+    },
+    {
+      "name": "Free LLM Resources",
+      "url": "https://github.com/AILookup/free-llm-resources",
+      "description": "Сравнение бесплатных лимитов с ссылками на документацию провайдеров."
+    },
+    {
+      "name": "Public APIs",
+      "url": "https://github.com/public-apis/public-apis",
+      "description": "Большой каталог публичных API, в том числе без авторизации."
+    }
+  ],
+  "providers": [
+    {
+      "name": "Cloudflare Workers AI",
+      "keyRequired": false,
+      "url": "https://developers.cloudflare.com/workers-ai/",
+      "description": "Встроенный источник по серверному binding; отдельный ключ пользователя не нужен. Free allowance ограничен."
+    },
+    {
+      "name": "Google Gemini API",
+      "keyRequired": true,
+      "url": "https://aistudio.google.com/apikey",
+      "description": "Бесплатный тариф для поддерживаемых моделей; лимиты и доступность зависят от проекта."
+    },
+    {
+      "name": "Groq",
+      "keyRequired": true,
+      "url": "https://console.groq.com/keys",
+      "description": "Есть бесплатный план с лимитами RPM/RPD/TPM/TPD."
+    },
+    {
+      "name": "OpenRouter",
+      "keyRequired": true,
+      "url": "https://openrouter.ai/keys",
+      "description": "Бесплатные модели помечаются :free; есть ограничения количества запросов."
+    },
+    {
+      "name": "Cerebras Cloud",
+      "keyRequired": true,
+      "url": "https://cloud.cerebras.ai/",
+      "description": "Быстрый inference и модели с function calling; тарифные лимиты проверяются по аккаунту."
+    },
+    {
+      "name": "Ollama Local",
+      "keyRequired": false,
+      "url": "https://ollama.com/",
+      "description": "Локальная модель на своём компьютере без API-ключа. Самостоятельная связь с удалённой Durable Queue требует отдельного безопасного сетевого подключения."
+    }
+  ]
+}
