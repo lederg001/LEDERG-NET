@@ -8,7 +8,8 @@ import {
   parseFreeAiCatalog,
   probeFreeChatEndpoint,
   selectFreeModelsForConfiguredProviders,
-  selectKiloFreeModels
+  selectKiloFreeModels,
+  sanitizeFreeAiPayload
 } from "../workers/free-ai-discovery.mjs";
 
 const NOW = Date.parse("2026-12-13T00:00:00Z");
@@ -122,4 +123,17 @@ test("anonymous API probe sends no Authorization header and accepts only tool-ca
   assert.equal(result.ok, true);
   assert.equal(request.init.headers.Authorization, undefined);
   assert.equal(request.init.method, "POST");
+});
+
+test("anonymous-provider payloads redact credential values recursively", () => {
+  const cleaned = sanitizeFreeAiPayload({
+    role: "user",
+    content: "api_key=abcdefghijklmno Google key AIza12345678901234567890123456789012",
+    tool_calls: [{ function: { arguments: '{"token":"secret_token_1234567890"}' } }]
+  });
+  const serialized = JSON.stringify(cleaned);
+  assert.doesNotMatch(serialized, /AIza123456/);
+  assert.doesNotMatch(serialized, /abcdefghijklmno/);
+  assert.doesNotMatch(serialized, /secret_token_1234567890/);
+  assert.match(serialized, /REDACTED/);
 });
