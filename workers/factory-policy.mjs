@@ -383,5 +383,5 @@ export function redactTeamSecrets(value) {
     .replace(/\bgh[pousr]_[A-Za-z0-9]{20,}\b/gi, "[REDACTED GITHUB TOKEN]")
     .replace(/\bsk-(?:or-v1-)?[A-Za-z0-9_-]{20,}\b/gi, "[REDACTED AI API KEY]")
     .replace(/\bBearer\s+[A-Za-z0-9._~+/-]{24,}/gi, "Bearer [REDACTED TOKEN]")
-    .replace(/\b(?:api[_-]?key|access[_-]?token|secret|password)\s*[:=]\s*["']?[^\s"';,]{12,}/gi, "[REDACTED CREDENTIAL FIELD]");
+    .replace(/\b(?:api[\s_-]?key|access[\s_-]?token|token|secret|password)\s*[:=]\s*["']?[^\s"';,]{8,}/gi, "[REDACTED CREDENTIAL FIELD]");
 }
