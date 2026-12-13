@@ -1838,8 +1838,11 @@ export class FactoryControl extends DurableObject {
       const suffix = Number(task.cycleIndex) ? ":cycle:" + Number(task.cycleIndex) : "";
       const resultEntries = await this.ctx.storage.list({ prefix: "agent-result:" + task.id + suffix + ":" });
       const failedResults = Array.from(resultEntries.entries()).filter(([, result]) => result?.failed);
+      const states = await this.getAgentStates(task.id, Number(task.cycleIndex || 0));
+      const failedStates = states.filter(state => state.status === "failed");
       const hasQuotaFailure = quotaPattern.test(taskError) ||
-        failedResults.some(([, result]) => quotaPattern.test(String(result?.output?.error || result?.error || "")));
+        failedResults.some(([, result]) => quotaPattern.test(String(result?.output?.error || result?.error || ""))) ||
+        failedStates.some(state => quotaPattern.test(String(state.error || "")));
       if (!hasQuotaFailure) continue;
 
       for (const [key] of failedResults) await this.ctx.storage.delete(key);
