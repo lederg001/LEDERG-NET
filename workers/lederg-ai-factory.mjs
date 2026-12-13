@@ -1662,7 +1662,7 @@ export class FactoryControl extends DurableObject {
     const body = await readJson(request);
     const content = String(body.message || body.content || "").trim();
     if (!content || content.length > 3000) return fail("TEAM_MESSAGE_INVALID", "Сообщение должно содержать от 1 до 3000 символов.", 422);
-    const buildRequest = /\b(?:implement|implementation|develop|code|coding|build|create|fix|refactor|write)\b|разработ|реализ|напиш|исправ|созда\w*|добав\w*|внедр|сдела\w*|собер\w*|почин\w*|пофикс\w*/i.test(content);
+    const buildRequest = /\b(?:implement|implementation|develop|code|coding|build|create|fix|refactor|write)\b|разработ|реализ|напиш|исправ|созда\w*|добав\w*|внедр|сдела\w*|собер\w*|почин\w*|пофикс\w*|обнов\w*|улучш\w*|перепиш\w*|измен\w*|передел\w*|настрой\w*/i.test(content);
     const mode = buildRequest ? "build_feature" : "custom";
     const assignedAgents = inferTeamAgents(content);
     if (mode === "build_feature" && !assignedAgents.includes("developer")) assignedAgents.push("developer");
