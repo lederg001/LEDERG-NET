@@ -334,3 +334,21 @@ export function isRetryableFetchError(error) {
   return name === 'TimeoutError' || name === 'AbortError' ||
     (name === 'TypeError' && /fetch|network|connection|socket|timeout|dns/.test(message));
 }
+
+
+export function orderLlmProviderConfigs(configs, preferredProvider = "") {
+  const unique = new Map();
+  for (const config of Array.isArray(configs) ? configs : []) {
+    if (!config || typeof config !== "object") continue;
+    const provider = String(config.provider || "").trim().toLowerCase();
+    const model = String(config.model || "").trim();
+    if (!provider || !model || !config.encrypted || typeof config.encrypted !== "object") continue;
+    if (typeof config.encrypted.iv !== "string" || typeof config.encrypted.cipher !== "string") continue;
+    if (!unique.has(provider)) unique.set(provider, config);
+  }
+  const ordered = Array.from(unique.values());
+  const preferred = String(preferredProvider || "").trim().toLowerCase();
+  if (!preferred || preferred === "workers_ai") return ordered;
+  const selected = ordered.find(config => config.provider === preferred);
+  return selected ? [selected, ...ordered.filter(config => config.provider !== preferred)] : ordered;
+}
