@@ -114,7 +114,9 @@ export function parseFreeAiCatalog(input, options = {}) {
     if (!models.length) continue;
 
     const name = String(provider.name || "").slice(0, 100);
-    const accessMethod = String(provider.access_method || "unknown").toLowerCase().slice(0, 24);
+    const accessMethod = name === "OVHcloud AI Endpoints"
+      ? "anonymous"
+      : String(provider.access_method || "unknown").toLowerCase().slice(0, 24);
     const freeType = String(provider.free_type || "Unknown").slice(0, 80);
     providers.push({
       name,
