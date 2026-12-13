@@ -14,6 +14,7 @@ const sw = await readFile(new URL('../sw.js', import.meta.url), 'utf8');
 const worker = await readFile(new URL('../workers/lederg-core.js', import.meta.url), 'utf8');
 const factoryWorker = await readFile(new URL('../workers/lederg-ai-factory.mjs', import.meta.url), 'utf8');
 const factoryPolicy = await readFile(new URL('../workers/factory-policy.mjs', import.meta.url), 'utf8');
+const freeAiDiscovery = await readFile(new URL('../workers/free-ai-discovery.mjs', import.meta.url), 'utf8');
 const manifest = JSON.parse(await readFile(new URL('../manifest.webmanifest', import.meta.url), 'utf8'));
 const cname = (await readFile(new URL('../CNAME', import.meta.url), 'utf8')).trim();
 const agentsGuide = await readFile(new URL('../AGENTS.md', import.meta.url), 'utf8');
@@ -1083,8 +1084,8 @@ test('LEDERG AI team room uses protected shared chat and automatic specialist di
   assert.match(factoryWorker, /team_post_message/);
   assert.match(factoryWorker, /assignedAgents/);
   assert.match(factoryWorker, /inferTeamAgents/);
-  assert.match(factoryCore, /"X-Factory-Role": role/);
-  assert.match(factoryCore, /"X-Factory-Actor":/);
+  assert.match(worker, /"X-Factory-Role": role/);
+  assert.match(worker, /"X-Factory-Actor":/);
   assert.match(factoryPolicy, /export function redactTeamSecrets/);
 });
 
@@ -1094,5 +1095,17 @@ test('AI Control Room reuses the LEDERG session and its service files are publis
   assert.match(teamRoomApp, /credentials: "include"/);
   assert.ok(teamRoomApp.includes('https://lederg-core.lederg.workers.dev'));
   assert.ok(providerCatalog.providers.some(item => item.keyRequired === false && item.name === "Cloudflare Workers AI"));
+  assert.ok(providerCatalog.providers.some(item => item.keyRequired === false && item.name === "Kilo AI Gateway"));
+  assert.ok(providerCatalog.providers.some(item => item.keyRequired === false && item.name === "OVHcloud AI Endpoints"));
+  assert.match(teamRoomHtml, /factory-free-ai-scan/);
+  assert.match(app, /factory-free-ai-scan/);
+  assert.match(factoryWorker, /providers\\/discover/);
+  assert.match(factoryWorker, /FREE_AI_CATALOG_SOURCE/);
+  assert.match(factoryWorker, /selectKiloFreeModels/);
+  assert.match(factoryWorker, /probeFreeChatEndpoint/);
+  assert.match(factoryWorker, /kilo_anonymous/);
+  assert.match(factoryWorker, /ovh_anonymous/);
+  assert.match(freeAiDiscovery, /export function parseFreeAiCatalog/);
+  assert.match(freeAiDiscovery, /export async function probeFreeChatEndpoint/);
   assert.ok(pagesWorkflow.includes('if [ -d services ]; then cp -R services public/; fi'));
 });
