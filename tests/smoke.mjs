@@ -365,6 +365,11 @@ test('secrets never appear in the browser bundle', () => {
   assert.ok(!/gh[pousr]_[A-Za-z0-9_]{20,}/.test(app));
   assert.ok(!app.includes('Authorization: Bearer'));
 });
+test('AI Factory contains durable recovery for previously failed Workers AI quota tasks', () => {
+  assert.match(factoryWorker, /recoverQuotaFailedTasks/);
+  assert.match(factoryWorker, /legacy_ai_quota_recovered/);
+  assert.match(factoryWorker, /WORKERS_AI_QUOTA_EXHAUSTED/);
+});
 test('PWA shell cache is refreshed and no external apps are cached', () => {
   assert.equal(manifest.name, 'LEDERG NET');
   assert.equal(manifest.start_url, './');
