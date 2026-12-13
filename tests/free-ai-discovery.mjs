@@ -54,13 +54,18 @@ test("zero-cost detector rejects paid and unknown prices", () => {
   assert.equal(isZeroCostModel(""), false);
 });
 
-test("catalog parser keeps only recently verified active free chat models", () => {
+test("catalog parser keeps the full recently verified zero-cost inventory including non-chat modalities and trial labels", () => {
   const catalog = parseFreeAiCatalog(baseCatalog, { nowMs: NOW, maxAgeDays: 14 });
   const groq = catalog.providers.find(item => item.providerId === "groq");
   assert.ok(groq);
-  assert.deepEqual(groq.models.map(item => item.id), ["openai/gpt-oss-20b"]);
-  assert.equal(catalog.providerCount, 2);
-  assert.equal(catalog.modelCount, 2);
+  assert.deepEqual(groq.models.map(item => item.id), ["openai/gpt-oss-20b", "free-whisper"]);
+  assert.equal(catalog.providerCount, 3);
+  assert.equal(catalog.modelCount, 4);
+  assert.equal(groq.keyRequired, true);
+  assert.equal(groq.accessMethod, "api_key");
+  assert.equal(groq.models[1].modality, "stt");
+  assert.equal(groq.models[1].agentCompatible, false);
+  assert.equal(catalog.providers.find(item => item.name === "Cerebras").freeType, "Trial credits");
 });
 
 test("catalog parser rejects stale upstream data", () => {
