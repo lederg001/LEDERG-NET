@@ -137,3 +137,93 @@ test("anonymous-provider payloads redact credential values recursively", () => {
   assert.doesNotMatch(serialized, /secret_token_1234567890/);
   assert.match(serialized, /REDACTED/);
 });
+
+
+test("provider catalog exposes the full free-source inventory, not only directly wired adapters", () => {
+  const full = {
+    verified: "2026-12-12",
+    providers: [
+      {
+        name: "Synap by Linkrra", status: "active", verified: "2026-12-12",
+        free_type: "Rate-limited free", access_method: "api_key",
+        base_url: "https://synap402.com/v1", docs_url: "https://synap402.com/api",
+        card_required: false, notes: "Free code model allowance.",
+        models: [{ name: "qwen3-coder-30b", cost: "$0 (100,000 tokens/day account allowance)", modality: "code", context_tokens: 98300, context: "98.3K", rpm: "10", rpd: "50", verified: "2026-12-12" }]
+      },
+      {
+        name: "OpenCode Zen", status: "active", verified: "2026-12-12",
+        free_type: "Promo free (limited time)", access_method: "api_key",
+        base_url: "https://opencode.ai/inference/openai/v1", card_required: false,
+        models: [{ name: "Tidepool Alpha Free", cost: "$0", modality: "vision", verified: "2026-12-12" }]
+      },
+      {
+        name: "Cerebras", status: "active", verified: "2026-12-12",
+        free_type: "Trial credits", access_method: "api_key",
+        base_url: "https://api.cerebras.ai/v1", card_required: true,
+        models: [{ name: "trial-model", cost: "$0 (trial credits)", modality: "chat", verified: "2026-12-12" }]
+      },
+      {
+        name: "GitHub Copilot (Free)", status: "active", verified: "2026-12-12",
+        free_type: "Rate-limited free", access_method: "login", card_required: false,
+        models: [{ name: "copilot-auto", cost: "$0", modality: "code", verified: "2026-12-12" }]
+      }
+    ]
+  };
+  const catalog = parseFreeAiCatalog(full, { nowMs: NOW, maxAgeDays: 14 });
+  assert.equal(catalog.providerCount, 4);
+  assert.equal(catalog.modelCount, 4);
+  const synap = catalog.providers.find(item => item.name === "Synap by Linkrra");
+  assert.equal(synap.providerId, "synap");
+  assert.equal(synap.keyRequired, true);
+  assert.equal(synap.accessMethod, "api_key");
+  assert.equal(synap.models[0].modality, "code");
+  assert.equal(synap.models[0].rpm, "10");
+  const opencode = catalog.providers.find(item => item.name === "OpenCode Zen");
+  assert.equal(opencode.freeType, "Promo free (limited time)");
+  assert.equal(opencode.models[0].modality, "vision");
+  const cerebras = catalog.providers.find(item => item.name === "Cerebras");
+  assert.equal(cerebras.cardRequired, true);
+  const copilot = catalog.providers.find(item => item.name === "GitHub Copilot (Free)");
+  assert.equal(copilot.keyRequired, false);
+  assert.equal(copilot.accessMethod, "login");
+});
+
+test("free model selector returns several zero-cost models per configured provider and excludes card/trial tiers", () => {
+  const catalog = {
+    source: "free-inference",
+    providers: [
+      {
+        name: "Groq", providerId: "groq", status: "active",
+        freeType: "Rate-limited free", cardRequired: false,
+        models: [
+          { id: "openai/gpt-oss-20b", cost: "$0", modality: "chat", verified: "2026-12-12", contextTokens: 131072 },
+          { id: "qwen/qwen3-coder", cost: "$0", modality: "code", verified: "2026-12-12", contextTokens: 65536 }
+        ]
+      },
+      {
+        name: "Cerebras", providerId: "cerebras", status: "active",
+        freeType: "Trial credits", cardRequired: true,
+        models: [{ id: "trial-model", cost: "$0 (trial credits)", modality: "chat", verified: "2026-12-12" }]
+      }
+    ]
+  };
+  const configs = [
+    { provider: "groq", encrypted: { iv: "iv", cipher: "cipher" } },
+    { provider: "cerebras", encrypted: { iv: "iv", cipher: "cipher" } }
+  ];
+  const chosen = selectFreeModelsForConfiguredProviders(catalog, configs, { perProvider: 4, limit: 8 });
+  assert.deepEqual(chosen.map(item => [item.provider, item.model]), [
+    ["groq", "qwen/qwen3-coder"],
+    ["groq", "openai/gpt-oss-20b"]
+  ]);
+});
+
+test("Kilo free-model selector can inventory a larger pool for multi-model routing", () => {
+  const records = Array.from({ length: 8 }, (_, index) => ({
+    id: "provider/model-" + index + ":free",
+    supported_parameters: ["tools", "tool_choice"]
+  }));
+  const models = selectKiloFreeModels({ data: records }, { limit: 6 });
+  assert.equal(models.length, 6);
+  assert.equal(new Set(models.map(item => item.id)).size, 6);
+});
