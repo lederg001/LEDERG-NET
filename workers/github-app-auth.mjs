@@ -149,7 +149,8 @@ export async function requestGitHubInstallationToken(options = {}) {
         pull_requests: "write"
       }
     }),
-    redirect: "error"
+    redirect: "error",
+    signal: AbortSignal.timeout(15000)
   });
   let data = {};
   try { data = await response.json(); } catch {}
@@ -166,7 +167,8 @@ export async function requestGitHubInstallationToken(options = {}) {
   const permissions = data?.permissions && typeof data.permissions === "object" ? data.permissions : {};
   const allowedPermissions = { contents: "write", pull_requests: "write", metadata: "read" };
   const permissionEntries = Object.entries(permissions);
-  if (!/^ghs_[A-Za-z0-9_]{20,}$/.test(token) || !Number.isFinite(expiryMs) || expiryMs <= nowMs ||
+  if (!/^ghs_[A-Za-z0-9_]{20,}$/.test(token) || !Number.isFinite(expiryMs) ||
+      expiryMs <= nowMs || expiryMs > nowMs + 62 * 60 * 1000 ||
       permissions.contents !== "write" || permissions.pull_requests !== "write" ||
       permissionEntries.some(([name, level]) => allowedPermissions[name] !== level)) {
     throw new Error("GITHUB_APP_PERMISSION_SCOPE_INVALID");
