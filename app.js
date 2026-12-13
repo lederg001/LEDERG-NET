@@ -954,7 +954,7 @@
     openrouter:'',
     deepseek:'deepseek-flash',
     mistral:'mistral-small-latest',
-    gemini:'gemini-4-hydrogen'
+    gemini:''
   };
   function renderFactoryLLM(llm) {
     factoryLLMState=llm||{fallbacks:[]};
