@@ -20,6 +20,7 @@ import {
   redactTeamSecrets
 } from "./factory-policy.mjs";
 import { parseGitHubAppCredentials, requestGitHubInstallationToken } from "./github-app-auth.mjs";
+import { MAX_MEDIA_UPLOAD_BYTES, MAX_MEDIA_STORAGE_TOKENS, normalizeMediaUpload, createMediaRepositoryName, buildMediaRepositoryPayload, chooseMediaStorage, sanitizeMediaItem, resolveReleaseUploadUrl } from "./ledergtube-media.mjs";
 import {
   FREE_AI_CATALOG_SOURCE,
   FREE_AI_ANONYMOUS_ADAPTERS,
@@ -1568,6 +1569,33 @@ export class FactoryControl extends DurableObject {
       await this.addAudit({ actor, action: "git_disconnected", target: "lederg001/LEDERG-NET" });
       return json({ ok: true, git: await this.gitStatus() });
     }
+    if (path === "media-storage/tokens" && request.method === "GET") {
+      if (role !== "owner") return fail("OWNER_REQUIRED", "Управлять GitHub-хранилищами медиа может только владелец.", 403);
+      return json({ ok: true, maxTokens: MAX_MEDIA_STORAGE_TOKENS, storages: await this.listMediaStorageTokens() });
+    }
+    if (path === "media-storage/tokens" && request.method === "POST") {
+      if (role !== "owner") return fail("OWNER_REQUIRED", "Добавлять GitHub-хранилища медиа может только владелец.", 403);
+      return this.connectMediaStorageToken(request, actor);
+    }
+    const mediaTokenStateMatch = path.match(/^media-storage\/tokens\/([a-f0-9-]{36})\/state$/i);
+    if (mediaTokenStateMatch && request.method === "POST") {
+      if (role !== "owner") return fail("OWNER_REQUIRED", "Изменять пул GitHub-хранилищ медиа может только владелец.", 403);
+      const body = await readJson(request);
+      return this.setMediaStorageTokenState(mediaTokenStateMatch[1], Boolean(body.enabled), actor);
+    }
+    if (path === "media/list" && request.method === "GET") {
+      const records = await this.getMediaStorageRecords();
+      return json({ ok: true, configured: records.some(item => item.status === "active"), items: await this.listPublicMedia(url.searchParams.get("kind")) });
+    }
+    if (path === "media/upload" && request.method === "POST") {
+      if (!sessionToken || !role || role === "guest") return fail("AUTH_REQUIRED", "Войди в LEDERG NET, чтобы загружать медиа.", 401);
+      return this.uploadMedia(request, actor);
+    }
+    const mediaDeleteMatch = path.match(/^media\/([a-f0-9-]{36})$/i);
+    if (mediaDeleteMatch && request.method === "DELETE") {
+      if (!["owner", "admin"].includes(role)) return fail("ADMIN_REQUIRED", "Удалять опубликованные медиа могут только администраторы LEDERG.", 403);
+      return this.deleteMediaItem(mediaDeleteMatch[1], actor);
+    }
     const cancelMatch = path.match(/^tasks\/([a-f0-9-]+)\/cancel$/i);
     if (cancelMatch && request.method === "POST") {
       const task = await this.ctx.storage.get("task:" + cancelMatch[1]);
@@ -1895,6 +1923,170 @@ export class FactoryControl extends DurableObject {
       preview: String(change.content || "").slice(0, 2600),
       pullRequestUrl: change.pullRequestUrl || null
     }));
+  }
+
+  async getMediaStorageRecords() {
+    const values = await this.ctx.storage.list({ prefix: "media:token:" });
+    return Array.from(values.values()).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  }
+
+  mediaStorageView(record) {
+    return { id: record.id, label: record.label, login: record.login, repo: record.repo, repoUrl: record.repoUrl, status: record.status, createdAt: record.createdAt, lastUsedAt: record.lastUsedAt || null, uploadCount: Number(record.uploadCount || 0), lastError: record.lastError || null };
+  }
+
+  async listMediaStorageTokens() {
+    return (await this.getMediaStorageRecords()).map(record => this.mediaStorageView(record));
+  }
+
+  async connectMediaStorageToken(request, actor) {
+    if (!this.env.FACTORY_VAULT_KEY) return fail("MEDIA_VAULT_NOT_CONFIGURED", "Не настроен защищённый сейф токенов FACTORY_VAULT_KEY.", 503);
+    const current = await this.getMediaStorageRecords();
+    if (current.length >= MAX_MEDIA_STORAGE_TOKENS) return fail("MEDIA_STORAGE_LIMIT", "Достигнут лимит " + MAX_MEDIA_STORAGE_TOKENS + " GitHub-хранилищ.", 409);
+    const body = await readJson(request);
+    const token = String(body.token || "").trim();
+    const label = String(body.label || "").trim().slice(0, 60) || "GitHub media storage";
+    if (token.length < 20 || token.length > 4096 || /\s/.test(token)) return fail("GITHUB_TOKEN_INVALID", "Вставь полный GitHub Personal Access Token без пробелов.", 422);
+
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
+    const fingerprint = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+    if (current.some(item => item.fingerprint === fingerprint)) return fail("GITHUB_TOKEN_DUPLICATE", "Этот токен уже добавлен в пул LEDERGTUBE.", 409);
+
+    let profile;
+    try { profile = await this.gitRequest(token, "/user"); }
+    catch (error) { return fail("GITHUB_TOKEN_INVALID", "GitHub не принял токен: " + String(error?.message || error).slice(0, 220), 422); }
+    const login = String(profile.login || "").trim();
+    if (!login || !/^[A-Za-z0-9-]{1,39}$/.test(login)) return fail("GITHUB_PROFILE_INVALID", "GitHub не вернул корректный логин владельца токена.", 422);
+
+    const suffix = id().replace(/-/g, "").slice(0, 8);
+    const repositoryName = createMediaRepositoryName(new Date().toISOString().slice(0, 10).replace(/-/g, ""), suffix);
+    let repository;
+    try {
+      repository = await this.gitRequest(token, "/user/repos", { method: "POST", body: buildMediaRepositoryPayload(repositoryName) });
+    } catch (error) {
+      return fail("GITHUB_REPOSITORY_CREATE_FAILED", "Не удалось создать публичный репозиторий. Проверь Repository creation: write и Contents: write: " + String(error?.message || error).slice(0, 260), 422);
+    }
+    if (!repository.full_name || repository.private !== false || !repository.html_url) return fail("GITHUB_REPOSITORY_VERIFY_FAILED", "GitHub создал репозиторий, но его публичные параметры не удалось подтвердить.", 502);
+
+    const record = {
+      id: id(), label, login, repo: String(repository.full_name), repoUrl: String(repository.html_url), status: "active", fingerprint,
+      encryptedToken: await encryptValue(this.env.FACTORY_VAULT_KEY, token), createdAt: now(), createdBy: actor,
+      lastUsedAt: null, uploadCount: 0, lastError: null
+    };
+    await this.ctx.storage.put("media:token:" + record.id, record);
+    await this.addAudit({ actor, action: "ledergtube_storage_created", target: record.repo, details: { login, label } });
+    return json({ ok: true, storage: this.mediaStorageView(record), message: "Токен проверен, публичный репозиторий создан и добавлен в пул медиа-хранилищ." }, 201);
+  }
+
+  async setMediaStorageTokenState(storageId, enabled, actor) {
+    const key = "media:token:" + storageId;
+    const record = await this.ctx.storage.get(key);
+    if (!record) return fail("MEDIA_STORAGE_NOT_FOUND", "GitHub-хранилище не найдено.", 404);
+    record.status = enabled ? "active" : "paused";
+    record.lastError = null;
+    record.updatedAt = now();
+    await this.ctx.storage.put(key, record);
+    await this.addAudit({ actor, action: enabled ? "ledergtube_storage_resumed" : "ledergtube_storage_paused", target: record.repo });
+    return json({ ok: true, storage: this.mediaStorageView(record), storages: await this.listMediaStorageTokens() });
+  }
+
+  async listPublicMedia(kind) {
+    const values = await this.ctx.storage.list({ prefix: "media:item:" });
+    const requestedKind = ["video", "audio"].includes(String(kind || "").toLowerCase()) ? String(kind).toLowerCase() : "";
+    return Array.from(values.values())
+      .filter(item => !requestedKind || item.kind === requestedKind)
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+      .slice(0, 500)
+      .map(item => ({ ...sanitizeMediaItem(item), artist: String(item.artist || ""), album: String(item.album || ""), duration: Number(item.duration || 0), coverUrl: String(item.coverUrl || "") }));
+  }
+
+  async uploadMedia(request, actor) {
+    if (!request.body) return fail("MEDIA_BODY_REQUIRED", "Файл загрузки пустой.", 400);
+    const url = new URL(request.url);
+    const declaredHeader = request.headers.get("X-Media-Size") || request.headers.get("Content-Length") || "";
+    const declaredSize = declaredHeader ? Number(declaredHeader) : 1;
+    if (declaredHeader && (!Number.isSafeInteger(declaredSize) || declaredSize <= 0)) return fail("MEDIA_SIZE_INVALID", "Не удалось определить размер файла.", 422);
+    if (declaredSize > MAX_MEDIA_UPLOAD_BYTES) return fail("MEDIA_TOO_LARGE", "Лимит одного видео или аудиофайла — 90 MiB.", 413);
+
+    let media;
+    try {
+      media = normalizeMediaUpload({ filename: url.searchParams.get("filename"), title: url.searchParams.get("title"), description: url.searchParams.get("description"), kind: url.searchParams.get("kind"), contentType: request.headers.get("Content-Type"), size: declaredSize });
+    } catch (error) {
+      const code = String(error?.message || error);
+      return fail(code, code === "MEDIA_TOO_LARGE" ? "Лимит одного видео или аудиофайла — 90 MiB." : "Недопустимый формат, MIME-тип или метаданные медиа (" + code + ").", code === "MEDIA_TOO_LARGE" ? 413 : 422);
+    }
+
+    const selected = chooseMediaStorage(await this.getMediaStorageRecords());
+    if (!selected) return fail("MEDIA_STORAGE_NOT_CONFIGURED", "Владелец ещё не подключил активный GitHub media storage в админ-панели LEDERG NET.", 503);
+    const token = await decryptValue(this.env.FACTORY_VAULT_KEY, selected.encryptedToken);
+    const parts = String(selected.repo || "").split("/");
+    if (parts.length !== 2 || parts.some(part => !/^[A-Za-z0-9-]{1,100}$/.test(part))) return fail("MEDIA_STORAGE_CONFIG_INVALID", "У GitHub-хранилища некорректный адрес репозитория.", 503);
+    const owner = parts[0], repo = parts[1];
+    const mediaId = id(), tagName = "ledergtube-" + mediaId;
+    let release = null;
+
+    try {
+      release = await this.gitRequest(token, "/repos/" + encodeURIComponent(owner) + "/" + encodeURIComponent(repo) + "/releases", {
+        method: "POST", body: { tag_name: tagName, name: media.title, body: media.description || "Опубликовано через LEDERG NET.", draft: false, prerelease: false }
+      });
+      const uploadUrl = resolveReleaseUploadUrl(release.upload_url, media.filename, owner, repo);
+      let measuredSize = 0;
+      const boundedBody = request.body.pipeThrough(new TransformStream({
+        transform(chunk, controller) {
+          measuredSize += chunk.byteLength;
+          if (measuredSize > MAX_MEDIA_UPLOAD_BYTES) throw new Error("MEDIA_TOO_LARGE");
+          controller.enqueue(chunk);
+        }
+      }));
+      const uploadResponse = await fetch(uploadUrl, {
+        method: "POST",
+        headers: { "Authorization": "Bearer " + token, "Accept": "application/vnd.github+json", "Content-Type": media.contentType, "User-Agent": "LEDERG-NET-LEDERGTUBE" },
+        body: boundedBody, redirect: "manual", signal: AbortSignal.timeout(120000)
+      });
+      const uploadText = await limitedText(uploadResponse, 12000);
+      let asset = {};
+      try { asset = uploadText ? JSON.parse(uploadText) : {}; } catch {}
+      if (!uploadResponse.ok || !asset.id || !asset.browser_download_url) throw new Error("GITHUB_ASSET_UPLOAD_FAILED_" + uploadResponse.status + ": " + String(asset.message || uploadText || "GitHub upload failed").slice(0, 260));
+      if (!measuredSize || (declaredHeader && measuredSize !== declaredSize)) throw new Error("MEDIA_SIZE_MISMATCH");
+      const download = new URL(asset.browser_download_url);
+      if (download.protocol !== "https:" || download.hostname !== "github.com" || !download.pathname.startsWith("/" + owner + "/" + repo + "/releases/download/")) throw new Error("MEDIA_DOWNLOAD_URL_REJECTED");
+
+      const record = {
+        id: mediaId, tokenId: selected.id, owner, repo, repository: selected.repo, repositoryUrl: selected.repoUrl,
+        releaseId: Number(release.id), assetId: Number(asset.id), tagName, kind: media.kind,
+        filename: media.filename, title: media.title, description: media.description,
+        artist: String(url.searchParams.get("artist") || "").slice(0, 100),
+        album: String(url.searchParams.get("album") || "").slice(0, 100),
+        duration: Math.max(0, Math.min(86400, Number(url.searchParams.get("duration") || 0) || 0)),
+        coverUrl: "", contentType: media.contentType, size: measuredSize, downloadUrl: download.href,
+        createdAt: now(), uploadedBy: String(actor || "LEDERG user").slice(0, 100)
+      };
+      await this.ctx.storage.put("media:item:" + mediaId, record);
+      selected.lastUsedAt = now();
+      selected.uploadCount = Number(selected.uploadCount || 0) + 1;
+      selected.lastError = null;
+      await this.ctx.storage.put("media:token:" + selected.id, selected);
+      await this.addAudit({ actor, action: "ledergtube_media_uploaded", target: record.title, details: { kind: record.kind, size: record.size, repository: selected.repo } });
+      return json({ ok: true, item: { ...sanitizeMediaItem(record), artist: record.artist, album: record.album, duration: record.duration, coverUrl: record.coverUrl } }, 201);
+    } catch (error) {
+      if (release?.id) await this.gitRequest(token, "/repos/" + encodeURIComponent(owner) + "/" + encodeURIComponent(repo) + "/releases/" + release.id, { method: "DELETE" }).catch(() => {});
+      const message = String(error?.message || error);
+      const tooLarge = message.includes("MEDIA_TOO_LARGE");
+      return fail(tooLarge ? "MEDIA_TOO_LARGE" : "MEDIA_UPLOAD_FAILED", tooLarge ? "Лимит одного видео или аудиофайла — 90 MiB." : message.slice(0, 420), tooLarge ? 413 : 502);
+    }
+  }
+
+  async deleteMediaItem(mediaId, actor) {
+    const key = "media:item:" + mediaId;
+    const item = await this.ctx.storage.get(key);
+    if (!item) return fail("MEDIA_NOT_FOUND", "Публикация не найдена.", 404);
+    const storage = await this.ctx.storage.get("media:token:" + item.tokenId);
+    if (!storage?.encryptedToken) return fail("MEDIA_STORAGE_TOKEN_MISSING", "Токен GitHub-хранилища отсутствует. Запись не удалена.", 409);
+    const token = await decryptValue(this.env.FACTORY_VAULT_KEY, storage.encryptedToken);
+    await this.gitRequest(token, "/repos/" + encodeURIComponent(item.owner) + "/" + encodeURIComponent(item.repo) + "/releases/" + Number(item.releaseId), { method: "DELETE" });
+    if (item.tagName) await this.gitRequest(token, "/repos/" + encodeURIComponent(item.owner) + "/" + encodeURIComponent(item.repo) + "/git/refs/tags/" + encodeURIComponent(item.tagName), { method: "DELETE" }).catch(() => {});
+    await this.ctx.storage.delete(key);
+    await this.addAudit({ actor, action: "ledergtube_media_deleted", target: item.title, details: { repository: item.repository, kind: item.kind } });
+    return json({ ok: true, deleted: mediaId });
   }
 
   async gitRequest(token, path, options = {}) {
@@ -3654,9 +3846,9 @@ export class FactoryControl extends DurableObject {
   }
 }
 
-async function verifyAdmin(request) {
+async function verifyNetSession(request) {
   const authorization = request.headers.get("Authorization") || "";
-  const match = authorization.match(/^Bearer\s+(.+)$/i);
+  const match = authorization.match(/^Bearer\\s+(.+)$/i);
   if (!match) return { error: fail("AUTH_REQUIRED", "Требуется авторизация LEDERG.") };
   const response = await fetch(MAIL_ORIGIN + "/internal/net-auth/verify", {
     headers: { "Authorization": "Bearer " + match[1], "Accept": "application/json" },
@@ -3664,15 +3856,35 @@ async function verifyAdmin(request) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.user) return { error: fail("AUTH_REQUIRED", "Сессия LEDERG недействительна.", 401) };
-  const role = String(data.user.role || "").toLowerCase();
-  if (!["owner", "admin"].includes(role)) return { error: fail("ADMIN_REQUIRED", "LEDERG AI FACTORY доступна только владельцу и администраторам.", 403) };
   return { token: match[1], user: data.user };
+}
+
+async function verifyAdmin(request) {
+  const auth = await verifyNetSession(request);
+  if (auth.error) return auth;
+  const role = String(auth.user.role || "").toLowerCase();
+  if (!["owner", "admin"].includes(role)) return { error: fail("ADMIN_REQUIRED", "LEDERG AI FACTORY доступна только владельцу и администраторам.", 403) };
+  return auth;
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": "https://lederg-net.cc.cd", "Access-Control-Allow-Methods": "GET,POST,OPTIONS", "Access-Control-Allow-Headers": "Authorization,Content-Type", "Vary": "Origin" } });
+    if (url.pathname.startsWith("/media/")) {
+      if (!["GET", "POST", "DELETE"].includes(request.method)) return fail("METHOD_NOT_ALLOWED", "Метод не поддерживается.", 405);
+      const isPublicList = url.pathname === "/media/list" && request.method === "GET";
+      const auth = isPublicList ? { user: { role: "guest", login: "public" }, token: "" } : await verifyNetSession(request);
+      if (auth.error) return auth.error;
+      if (!isPublicList && request.method === "DELETE" && !["owner", "admin"].includes(String(auth.user.role || "").toLowerCase())) return fail("ADMIN_REQUIRED", "Удалять опубликованные медиа могут только администраторы LEDERG.", 403);
+      const stub = env.FACTORY_CONTROL.get(env.FACTORY_CONTROL.idFromName("lederg-ai-factory-control"));
+      const headers = new Headers(request.headers);
+      headers.set("X-Factory-Role", String(auth.user.role || "guest"));
+      headers.set("X-Factory-Actor", String(auth.user.login || auth.user.first_name || "public"));
+      headers.set("X-Factory-Session", auth.token || "");
+      const proxied = new Request(request.url, { method: request.method, headers, body: ["GET", "HEAD"].includes(request.method) ? undefined : request.body, redirect: "manual" });
+      return stub.fetch(proxied);
+    }
     if (!url.pathname.startsWith("/factory/")) return fail("NOT_FOUND", "LEDERG AI FACTORY endpoint not found.", 404);
     const auth = await verifyAdmin(request);
     if (auth.error) return auth.error;
