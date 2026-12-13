@@ -365,7 +365,7 @@ const TEAM_AGENT_RULES = [
   ["researcher", /research|documentation|docs|provider|api key|free api|github source|документац\w*|исслед\w*|провайдер\w*|источник\w*|бесплатн\w* api/i],
   ["devops", /devops|ci.?cd|github actions|workflow|pipeline|deploy|deployment|rollback|сборк\w*|депло\w*|публикац\w*|откат\w*/i],
   ["infra", /cloudflare|infrastructure|durable object|d1|kv|dns|storage|инфраструктур\w*|хранилищ\w*|облак\w*/i],
-  ["developer", /implement|implementation|develop|developer|code|coding|build|create|fix|refactor|write|реализ\w*|разработ\w*|напис\w* код|исправ\w*|созда\w*|добав\w*|внедр\w*|сдела\w*|собер\w*|почин\w*|пофикс\w*/i]
+  ["developer", /implement|implementation|develop|developer|code|coding|build|create|fix|refactor|write|реализ\w*|разработ\w*|напис\w* код|исправ\w*|созда\w*|добав\w*|внедр\w*|сдела\w*|собер\w*|почин\w*|пофикс\w*|обнов\w*|улучш\w*|перепиш\w*|измен\w*|передел\w*|настрой\w*/i]
 ];
 
 export function inferTeamAgents(prompt) {
