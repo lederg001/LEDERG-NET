@@ -1827,6 +1827,8 @@ export class FactoryControl extends DurableObject {
   }
 
   async recoverQuotaFailedTasks() {
+    const recoveryScanKey = "workers-ai:quota-recovery-scan:v1";
+    if (await this.ctx.storage.get(recoveryScanKey)) return 0;
     const tasks = await this.ctx.storage.list({ prefix: "task:" });
     const quotaPattern = /\b(?:4006|3036)\b|daily free allocation|10,?000\s+neurons/i;
     const quota = await this.ctx.storage.get(WORKERS_AI_QUOTA_KEY);
@@ -1854,6 +1856,8 @@ export class FactoryControl extends DurableObject {
       task.agentCursor = 0;
       task.completedAt = null;
       task.error = null;
+      task.cycleHistory = (Array.isArray(task.cycleHistory) ? task.cycleHistory : [])
+        .filter(item => Number(item.cycle) !== Number(task.cycleIndex || 0) + 1);
       task.aiWaitUntil = fallback?.encrypted ? null : new Date(Number(lock.retryAt)).toISOString();
       task.alarmAttempts = 0;
       task.progress = Math.min(95, Math.max(10, Number(task.progress || 0)));
@@ -1869,6 +1873,7 @@ export class FactoryControl extends DurableObject {
       });
       recovered += 1;
     }
+    await this.ctx.storage.put(recoveryScanKey, now());
     if (recovered && !(await this.getSettings()).paused) {
       const queued = Array.from((await this.ctx.storage.list({ prefix: "task:" })).values())
         .some(task => task.status === "queued");
