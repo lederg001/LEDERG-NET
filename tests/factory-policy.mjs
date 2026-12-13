@@ -15,7 +15,8 @@ import {
   isPathWithinProject,
   normalizeWorkersAiContent,
   normalizeWorkersAiMessages,
-  classifyWorkersAiError
+  classifyWorkersAiError,
+  orderLlmProviderConfigs
 } from '../workers/factory-policy.mjs';
 
 
