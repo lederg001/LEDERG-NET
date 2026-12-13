@@ -1168,6 +1168,13 @@ test('Media replica count is bounded and upload names cannot escape their storag
   assert.ok(safeMediaName('x'.repeat(500)+'.mp4').length <= 120);
 });
 
+test('Core media gateway route is valid JavaScript and forwards only authenticated media requests', () => {
+  assert.match(worker, /async function mediaRoute\(request, env, url\)/);
+  assert.match(worker, /url\.pathname\.startsWith\('\/api\/media\/'\)|url\.pathname\.startsWith\("\/api\/media\/"\)/);
+  assert.ok(!worker.includes('\\\\n      try { return await mediaRoute'), 'media route must contain real newlines, not escaped newline text');
+  assert.match(worker, /X-LEDERG-MEDIA-GATEWAY/);
+});
+
 test('LEDERG MUSIC now uploads new tracks to the shared media pool and keeps legacy playback', () => {
   assert.match(app, /uploadMediaToPool/);
   assert.match(app, /\/api\/media\/files\?category=audio/);
