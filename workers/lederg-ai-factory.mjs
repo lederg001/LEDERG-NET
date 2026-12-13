@@ -687,6 +687,10 @@ function toOpenAiResponsesInput(messages) {
 }
 
 function parseOpenAiResponsesMessage(data, providerLabel) {
+  if (data?.status && data.status !== "completed") {
+    const reason = data?.incomplete_details?.reason || data?.error?.message || data.status;
+    throw new Error(providerLabel + " Responses API не завершил генерацию: " + String(reason).slice(0, 220));
+  }
   const output = Array.isArray(data?.output) ? data.output : [];
   const toolCalls = output.filter(item => item?.type === "function_call").slice(0, 8).map(item => {
     const name = String(item.name || "").trim().slice(0, 128);
@@ -2248,7 +2252,7 @@ export class FactoryControl extends DurableObject {
           tools: toOpenAiResponsesTools(probeTools),
           tool_choice: "required",
           store: false,
-          max_output_tokens: 96,
+          max_output_tokens: 512,
           reasoning: { effort: "low" }
         };
         probeUrl = provider.responsesUrl;
