@@ -13,7 +13,8 @@ import {
   isPathWithinProject,
   normalizeWorkersAiContent,
   normalizeWorkersAiMessages,
-  classifyWorkersAiError
+  classifyWorkersAiError,
+  orderLlmProviderConfigs
 } from "./factory-policy.mjs";
 
 const SITE_URL = "https://lederg-net.cc.cd/";
@@ -25,17 +26,47 @@ const WORKERS_AI_QUOTA_KEY = "workers-ai:quota";
 const WORKERS_AI_QUOTA_ERROR = "WORKERS_AI_QUOTA_EXHAUSTED";
 const AI_PROVIDER_RETRY_ERROR = "AI_PROVIDER_TEMPORARILY_UNAVAILABLE";
 const LLM_FALLBACK_PROVIDERS = Object.freeze({
+  openai: {
+    label: "OpenAI",
+    modelsUrl: "https://api.openai.com/v1/models",
+    chatUrl: "https://api.openai.com/v1/chat/completions",
+    defaultModel: "gpt-6.2-astra",
+    maxTokensField: "max_completion_tokens"
+  },
   groq: {
     label: "Groq",
     modelsUrl: "https://api.groq.com/openai/v1/models",
     chatUrl: "https://api.groq.com/openai/v1/chat/completions",
-    defaultModel: "openai/gpt-oss-20b"
+    defaultModel: "openai/gpt-oss-20b",
+    maxTokensField: "max_completion_tokens"
   },
   openrouter: {
     label: "OpenRouter",
     modelsUrl: "https://openrouter.ai/api/v1/models?supported_parameters=tools",
     chatUrl: "https://openrouter.ai/api/v1/chat/completions",
-    defaultModel: "openrouter/free"
+    defaultModel: "",
+    maxTokensField: "max_tokens"
+  },
+  deepseek: {
+    label: "DeepSeek",
+    modelsUrl: "https://api.deepseek.com/models",
+    chatUrl: "https://api.deepseek.com/chat/completions",
+    defaultModel: "deepseek-flash",
+    maxTokensField: "max_tokens"
+  },
+  mistral: {
+    label: "Mistral",
+    modelsUrl: "https://api.mistral.ai/v1/models",
+    chatUrl: "https://api.mistral.ai/openai/v1/chat/completions",
+    defaultModel: "mistral-small-latest",
+    maxTokensField: "max_tokens"
+  },
+  gemini: {
+    label: "Google Gemini",
+    modelsUrl: "https://generativelanguage.googleapis.com/v1beta/openai/models",
+    chatUrl: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    defaultModel: "gemini-4-hydrogen",
+    maxTokensField: "max_tokens"
   }
 });
 const MAX_TASKS_PER_DAY = 16;
@@ -602,8 +633,7 @@ async function callExternalLlm(control, config, messages, tools) {
     messages: normalizeWorkersAiMessages(messages),
     temperature: 0.2
   };
-  if (config.provider === "groq") body.max_completion_tokens = 2600;
-  else body.max_tokens = 2600;
+  body[provider.maxTokensField || "max_tokens"] = 2600;
   if (Array.isArray(tools) && tools.length) {
     body.tools = tools;
     body.tool_choice = "auto";
@@ -685,26 +715,91 @@ async function callExternalLlm(control, config, messages, tools) {
   };
 }
 
+
+async function getStoredLlmProviderConfigs(storage) {
+  const legacy = await storage.get("llm:fallback");
+  const saved = await storage.get("llm:providers");
+  const unique = new Map();
+  for (const config of [legacy, ...(Array.isArray(saved) ? saved : [])]) {
+    const provider = String(config?.provider || "").trim().toLowerCase();
+    if (!provider || !LLM_FALLBACK_PROVIDERS[provider] || !config?.model || !config?.encrypted) continue;
+    if (!unique.has(provider)) unique.set(provider, config);
+  }
+  return Array.from(unique.values()).slice(0, 6);
+}
+
+async function saveLlmProviderConfigs(storage, configs, preferredProvider = "") {
+  const unique = new Map();
+  for (const config of Array.isArray(configs) ? configs : []) {
+    const provider = String(config?.provider || "").trim().toLowerCase();
+    if (!provider || !LLM_FALLBACK_PROVIDERS[provider] || !config?.model || !config?.encrypted) continue;
+    unique.set(provider, config);
+  }
+  const raw = Array.from(unique.values());
+  const active = orderLlmProviderConfigs(raw, preferredProvider || raw[0]?.provider);
+  const inactive = raw.filter(config => config.disabledAt);
+  const ordered = [...active, ...inactive.filter(config => !active.some(item => item.provider === config.provider))].slice(0, 6);
+  if (ordered.length) await storage.put("llm:providers", ordered);
+  else await storage.delete("llm:providers");
+  if (active.length) await storage.put("llm:fallback", active[0]);
+  else await storage.delete("llm:fallback");
+  return ordered;
+}
+
+async function callExternalLlmPool(control, configs, messages, tools, preferredProvider = "") {
+  const storage = control.ctx.storage;
+  const ordered = orderLlmProviderConfigs(configs, preferredProvider);
+  let lastError = null;
+  let retryableError = null;
+  for (const config of ordered) {
+    try {
+      const result = await callExternalLlm(control, config, messages, tools);
+      const stored = await getStoredLlmProviderConfigs(storage);
+      const refreshed = stored.map(item => item.provider === config.provider ? config : item);
+      if (!refreshed.some(item => item.provider === config.provider)) refreshed.unshift(config);
+      await saveLlmProviderConfigs(storage, refreshed, config.provider);
+      return result;
+    } catch (error) {
+      lastError = error;
+      const status = Number(error?.status || 0);
+      if ([401, 402, 403, 404].includes(status)) {
+        const stored = await getStoredLlmProviderConfigs(storage);
+        const reason = String(error?.message || error).slice(0, 220);
+        const disabled = stored.map(item => item.provider === config.provider
+          ? { ...item, disabledAt: now(), disabledReason: reason }
+          : item);
+        await saveLlmProviderConfigs(storage, disabled, preferredProvider);
+      }
+      if (error?.code === AI_PROVIDER_RETRY_ERROR) retryableError = error;
+    }
+  }
+  if (retryableError) throw retryableError;
+  if (lastError) throw lastError;
+  throw new Error("Нет подключённых и работоспособных внешних AI-провайдеров.");
+}
+
 async function callAgentModel(control, model, messages, tools, preferredProvider = "workers_ai") {
   const storage = control.ctx.storage;
-  const fallbackConfig = await storage.get("llm:fallback");
+  const storedConfigs = await getStoredLlmProviderConfigs(storage);
+  const fallbackConfigs = orderLlmProviderConfigs(storedConfigs, preferredProvider);
+  const hasFallback = fallbackConfigs.length > 0;
   const quotaState = await storage.get(WORKERS_AI_QUOTA_KEY);
   const quotaBlocked = Boolean(quotaState?.exhausted && Number(quotaState.retryAt) > Date.now());
   const normalizedMessages = normalizeWorkersAiMessages(messages);
 
-  if (preferredProvider !== "workers_ai" && fallbackConfig?.encrypted) {
-    return callExternalLlm(control, fallbackConfig, normalizedMessages, tools);
+  if (preferredProvider !== "workers_ai" && hasFallback) {
+    return callExternalLlmPool(control, fallbackConfigs, normalizedMessages, tools, preferredProvider);
   }
   if (quotaBlocked) {
-    if (fallbackConfig?.encrypted) {
-      return callExternalLlm(control, fallbackConfig, normalizedMessages, tools);
+    if (hasFallback) {
+      return callExternalLlmPool(control, fallbackConfigs, normalizedMessages, tools, preferredProvider);
     }
     throw makeWorkersAiQuotaError(Number(quotaState.retryAt), Number(quotaState.probeFailures || 1));
   }
 
   const env = control.env;
   if (!env.AI || typeof env.AI.run !== "function") {
-    if (fallbackConfig?.encrypted) return callExternalLlm(control, fallbackConfig, normalizedMessages, tools);
+    if (hasFallback) return callExternalLlmPool(control, fallbackConfigs, normalizedMessages, tools, preferredProvider);
     throw new Error("WORKERS_AI_BINDING_MISSING");
   }
 
@@ -759,13 +854,13 @@ async function callAgentModel(control, model, messages, tools, preferredProvider
 
   if (quotaFailure) {
     const quota = await registerWorkersAiQuota(storage);
-    if (fallbackConfig?.encrypted) {
-      return callExternalLlm(control, fallbackConfig, normalizedMessages, tools);
+    if (hasFallback) {
+      return callExternalLlmPool(control, fallbackConfigs, normalizedMessages, tools, preferredProvider);
     }
     throw makeWorkersAiQuotaError(quota.retryAt, quota.probeFailures);
   }
-  if (fallbackConfig?.encrypted) {
-    return callExternalLlm(control, fallbackConfig, normalizedMessages, tools);
+  if (hasFallback) {
+    return callExternalLlmPool(control, fallbackConfigs, normalizedMessages, tools, preferredProvider);
   }
   if (retryableFailure) throw makeAiProviderRetryError(Date.now() + 5 * 60 * 1000, lastError);
   throw new Error("Workers AI не смог выполнить запрос: " + lastError);
@@ -1052,9 +1147,15 @@ export class FactoryControl extends DurableObject {
     }
     if (path === "llm/disconnect" && request.method === "POST") {
       if (role !== "owner") return fail("OWNER_REQUIRED", "Отключить резервный AI-провайдер может только владелец.", 403);
-      await this.ctx.storage.delete("llm:fallback");
-      await this.addAudit({ actor, action: "llm_fallback_disconnected", target: "AI fallback" });
-      return json({ ok: true, llm: await this.llmStatus(), message: "Резервный AI-провайдер отключён." });
+      const body = await readJson(request);
+      const configs = await getStoredLlmProviderConfigs(this.ctx.storage);
+      const providerId = String(body.provider || configs[0]?.provider || "").trim().toLowerCase();
+      if (!providerId) return fail("LLM_PROVIDER_NOT_CONNECTED", "Нет подключённых внешних AI-провайдеров.", 404);
+      const remaining = configs.filter(config => config.provider !== providerId);
+      if (remaining.length === configs.length) return fail("LLM_PROVIDER_NOT_CONNECTED", "Этот AI-провайдер не подключён.", 404);
+      await saveLlmProviderConfigs(this.ctx.storage, remaining);
+      await this.addAudit({ actor, action: "llm_fallback_disconnected", target: providerId });
+      return json({ ok: true, llm: await this.llmStatus(), message: "Источник " + (LLM_FALLBACK_PROVIDERS[providerId]?.label || providerId) + " отключён. Осталось источников: " + remaining.filter(item => !item.disabledAt).length + "." });
     }
     if (path === "tasks" && request.method === "GET") {
       const tasks = await this.listTasks(Number(url.searchParams.get("limit") || 20));
@@ -1891,25 +1992,33 @@ export class FactoryControl extends DurableObject {
 
   async llmStatus() {
     const recoveredTasks = await this.recoverQuotaFailedTasks();
-    const config = await this.ctx.storage.get("llm:fallback");
+    const configs = await getStoredLlmProviderConfigs(this.ctx.storage);
+    const activeConfigs = orderLlmProviderConfigs(configs);
     const quota = await this.ctx.storage.get(WORKERS_AI_QUOTA_KEY);
-    const provider = config ? LLM_FALLBACK_PROVIDERS[config.provider] : null;
-    return {
-      recoveredTasks,
-      fallback: config && provider ? {
-        connected: true,
+    const describe = config => {
+      const provider = LLM_FALLBACK_PROVIDERS[config.provider];
+      return {
+        connected: !config.disabledAt,
         provider: config.provider,
-        providerLabel: provider.label,
+        providerLabel: provider?.label || config.provider,
         model: config.model,
         keyHint: config.keyHint || null,
         connectedAt: config.connectedAt,
+        disabledAt: config.disabledAt || null,
+        disabledReason: config.disabledReason || null,
         tokenStoredEncrypted: true
-      } : {
+      };
+    };
+    const active = activeConfigs[0];
+    return {
+      recoveredTasks,
+      fallback: active ? describe(active) : {
         connected: false,
         provider: null,
         model: null,
         tokenStoredEncrypted: false
       },
+      fallbacks: configs.map(describe),
       workersAiQuota: quota ? {
         blocked: Boolean(quota.exhausted && Number(quota.retryAt) > Date.now()),
         retryAt: quota.retryAt || null,
@@ -1930,9 +2039,9 @@ export class FactoryControl extends DurableObject {
     const provider = LLM_FALLBACK_PROVIDERS[providerId];
     const model = String(body.model || "").trim();
     const token = String(body.token || "").trim();
-    if (!provider) return fail("LLM_PROVIDER_INVALID", "Выбери Groq или OpenRouter.", 422);
+    if (!provider) return fail("LLM_PROVIDER_INVALID", "Выбери поддерживаемого AI-провайдера.", 422);
     if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{1,159}$/.test(model)) {
-      return fail("LLM_MODEL_INVALID", "Укажи корректный ID модели из каталога выбранного провайдера.", 422);
+      return fail("LLM_MODEL_INVALID", "Укажи точный model ID из каталога выбранного провайдера.", 422);
     }
     if (token.length < 20 || token.length > 4096 || /\s/.test(token)) {
       return fail("LLM_TOKEN_FORMAT", "Вставь полный API-ключ провайдера без пробелов.", 422);
@@ -1946,42 +2055,116 @@ export class FactoryControl extends DurableObject {
         headers["HTTP-Referer"] = SITE_URL;
         headers["X-Title"] = "LEDERG AI FACTORY";
       }
-      const response = await fetchWithRetry(provider.modelsUrl, {
+      const catalogResponse = await fetchWithRetry(provider.modelsUrl, {
         method: "GET",
         headers,
         redirect: "error"
       }, { attempts: 2, timeoutMs: 15000 });
-      const raw = await limitedText(response, 8 * 1024 * 1024);
-      let data = {};
-      try { data = raw ? JSON.parse(raw) : {}; } catch {}
-      if (!response.ok || !Array.isArray(data.data)) {
-        const status = response.status || 502;
-        return fail("LLM_PROVIDER_AUTH_FAILED", provider.label + " не подтвердил API-ключ (HTTP " + status + "). Проверь ключ и состояние аккаунта.", status === 401 ? 401 : 502);
+      const catalogRaw = await limitedText(catalogResponse, 8 * 1024 * 1024);
+      let catalog = {};
+      try { catalog = catalogRaw ? JSON.parse(catalogRaw) : {}; } catch {}
+      if (!catalogResponse.ok) {
+        const detail = String(catalog?.error?.message || catalog?.message || "").slice(0, 220);
+        const status = catalogResponse.status || 502;
+        const reason = status === 401 ? "API-ключ неверный или отозван."
+          : status === 402 ? "У аккаунта нет доступного баланса или оплаты."
+          : status === 403 ? "У API-ключа нет доступа к каталогу моделей."
+          : status === 429 ? "Провайдер ограничил частоту проверки. Попробуй позже."
+          : "Провайдер не подтвердил ключ.";
+        return fail("LLM_PROVIDER_AUTH_FAILED", provider.label + ": " + reason + (detail ? " " + detail : ""), [401, 402, 403, 429].includes(status) ? status : 502);
       }
-      const selected = data.data.find(item => String(item?.id || "").toLowerCase() === model.toLowerCase());
+      const rows = Array.isArray(catalog?.data) ? catalog.data
+        : Array.isArray(catalog?.models) ? catalog.models
+          : Array.isArray(catalog) ? catalog : [];
+      if (!rows.length) {
+        return fail("LLM_PROVIDER_CATALOG_INVALID", provider.label + " вернул пустой или неизвестный каталог моделей. Ключ не сохранён.", 502);
+      }
+      const selected = rows.find(item => {
+        const candidate = String(item?.id || item?.name || "").replace(/^models\//i, "");
+        return candidate.toLowerCase() === model.toLowerCase();
+      });
       if (!selected) {
-        return fail("LLM_MODEL_NOT_FOUND", "Модель " + model + " не найдена в актуальном каталоге " + provider.label + ". Скопируй точный model ID из каталога провайдера.", 422);
+        return fail("LLM_MODEL_NOT_FOUND", "Модель " + model + " не найдена в доступном каталоге " + provider.label + ". Проверь точный model ID.", 422);
       }
       if (providerId === "openrouter" && Array.isArray(selected?.supported_parameters) &&
           !selected.supported_parameters.includes("tools")) {
-        return fail("LLM_MODEL_TOOLS_UNSUPPORTED", "Эта модель OpenRouter не объявляет поддержку tools/function calling. Выбери модель с параметром tools.", 422);
+        return fail("LLM_MODEL_TOOLS_UNSUPPORTED", "Эта модель OpenRouter не объявляет поддержку tools/function calling.", 422);
       }
+      if (providerId === "mistral" && selected?.capabilities?.function_calling === false) {
+        return fail("LLM_MODEL_TOOLS_UNSUPPORTED", "Mistral сообщает, что выбранная модель не поддерживает function calling.", 422);
+      }
+
+      const probeBody = {
+        model,
+        messages: [
+          { role: "system", content: "LEDERG AI FACTORY integration test. You MUST call the provided function exactly once with {\"ok\":true}. Do not answer in prose." },
+          { role: "user", content: "Run the function-calling integration test now." }
+        ],
+        tools: [{
+          type: "function",
+          function: {
+            name: "lederg_key_check",
+            description: "Internal connectivity test. Call once with ok=true.",
+            parameters: {
+              type: "object",
+              properties: { ok: { type: "boolean" } },
+              required: ["ok"],
+              additionalProperties: false
+            }
+          }
+        }],
+        tool_choice: "auto"
+      };
+      probeBody[provider.maxTokensField || "max_tokens"] = 96;
+      const probeResponse = await fetchWithRetry(provider.chatUrl, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify(probeBody),
+        redirect: "error"
+      }, { attempts: 2, timeoutMs: 30000 });
+      const probeRaw = await limitedText(probeResponse, 1024 * 1024);
+      let probe = {};
+      try { probe = probeRaw ? JSON.parse(probeRaw) : {}; } catch {}
+      if (!probeResponse.ok) {
+        const detail = String(probe?.error?.message || probe?.message || "").slice(0, 260);
+        const status = probeResponse.status || 502;
+        const reason = status === 401 ? "API-ключ не прошёл авторизацию."
+          : status === 402 ? "Недостаточно средств или не активирована оплата."
+          : status === 403 ? "Доступ к inference API запрещён."
+          : status === 404 ? "Модель или endpoint не найдены."
+          : status === 429 ? "Достигнут лимит запросов или токенов."
+          : status === 400 ? "Провайдер отклонил параметры модели или tools."
+          : "Тестовый запрос не выполнен.";
+        return fail("LLM_PROVIDER_INFERENCE_FAILED", provider.label + ": " + reason + " HTTP " + status + (detail ? " · " + detail : ""), [401, 402, 403, 404, 429].includes(status) ? status : 502);
+      }
+      const assistant = probe?.choices?.[0]?.message;
+      const testedCall = Array.isArray(assistant?.tool_calls) && assistant.tool_calls.some(call =>
+        String(call?.function?.name || "") === "lederg_key_check"
+      );
+      if (!testedCall) {
+        return fail("LLM_MODEL_TOOLS_UNSUPPORTED", provider.label + " доступен, но выбранная модель не подтвердила function/tool calling. AI Factory не подключила её, так как агенты используют инструменты.", 422);
+      }
+
       const encrypted = await encryptValue(this.env.FACTORY_VAULT_KEY, token);
-      await this.ctx.storage.put("llm:fallback", {
+      const connectedConfig = {
         provider: providerId,
         model,
         encrypted,
         keyHint: "••••" + token.slice(-4),
         connectedAt: now(),
-        connectedBy: actor
-      });
+        connectedBy: actor,
+        lastVerifiedAt: now()
+      };
+      const existing = await getStoredLlmProviderConfigs(this.ctx.storage);
+      const next = [connectedConfig, ...existing.filter(item => item.provider !== providerId)];
+      await saveLlmProviderConfigs(this.ctx.storage, next, providerId);
       await this.addAudit({ actor, action: "llm_fallback_connected", target: providerId + "/" + model });
       await this.recoverQuotaFailedTasks();
       const resumed = await this.resumeWaitingAiTasks();
       return json({
         ok: true,
         llm: await this.llmStatus(),
-        message: "Резервный провайдер " + provider.label + " проверен, ключ зашифрован и сохранён. Возобновлено задач: " + resumed + "."
+        message: provider.label + ": ключ, доступ к модели и function calling проверены реальным запросом. Ключ сохранён зашифрованным. Источников в пуле: " + (await getStoredLlmProviderConfigs(this.ctx.storage)).length + ". Возобновлено задач: " + resumed + "."
       }, 201);
     } catch (error) {
       return fail("LLM_PROVIDER_CONNECTION_FAILED", String(error?.message || error).slice(0, 350), 502);
