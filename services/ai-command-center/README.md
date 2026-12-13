@@ -1,39 +1,51 @@
 # LEDERG NET AI Control Room
 
-The AI Control Room is a same-origin administration view for the existing LEDERG AI Factory Durable Object.
+The AI Control Room is the owner/admin interface for the LEDERG AI Factory Durable Object. It uses the existing LEDERG NET session; it does not introduce another login.
 
-## Features
+## Shared agent room
 
 - Shared durable team chat at `/api/factory/team/chat`.
-- Posting a message creates a task automatically.
-- Specialist roles are selected by deterministic keyword routing; the lead agent is always included.
+- Posting a message creates a durable task and automatically assigns relevant specialist roles.
 - Agents can read the shared transcript and post findings with `team_read_chat` and `team_post_message`.
-- Tasks still run through the existing scanner, bounded Durable Object alarms, checkpoints and agent waves.
-- The panel polls the API; it does not require the page to remain open for task execution.
+- Tasks run through bounded Durable Object alarms, checkpoints and agent waves. Execution continues after the browser tab closes.
 
-## Automatic free-provider discovery
+## FREE AI LAB
 
-AI Factory checks the GitHub-hosted machine catalog at `surendranb/free-inference/data/providers.json`, rejects data older than 14 days, and filters to active $0 chat/code/reasoning models.
+The FREE AI LAB is a live inventory and connection screen.
 
-Two fixed anonymous adapters are live-probed without an API key:
+- It reads `surendranb/free-inference/data/providers.json` from the fixed GitHub source and rejects snapshots older than 14 days.
+- It displays recent $0 model rows across modalities, provider access type (`api_key`, `login`, `bundled`), source status, free-tier category, card requirement, model ID, modality, context and published rate-limit fields.
+- Search filters cover access, permanent/rate-limited free vs promo vs trial, modality, provider status and agent suitability. A separate live badge shows models that passed the tool-call probe.
+- The provider catalogue is source metadata, not an execution manifest. Arbitrary URLs or code from GitHub records are never executed.
 
-- Kilo AI Gateway: public `GET /api/v1/models`; only models listed as zero-price/free are tested. Anonymous free models are subject to Kilo's IP rate limits.
-- OVHcloud AI Endpoints: documented anonymous mode, tested against the official tool-calling route and throttled to no more than one request per model every 30 seconds.
+### What gets used by agents
 
-For already configured Groq, OpenRouter, Gemini, Cerebras and Mistral keys, the discovery flow selects a $0 model from the catalog and verifies that it can return a function call. Only verified models are added as free fallback candidates.
+Workers AI remains the primary model path when its binding is available. The system only uses a third-party model as an automatic fallback after an appropriate Workers AI quota/provider failure.
 
-Workers AI remains primary. Free providers are used as fallback sources when Workers AI is unavailable or its quota is exhausted. Model/API availability is rechecked periodically, and no paid model is automatically selected. Do not scrape exposed secrets from public GitHub repositories.
+- Anonymous routes are fixed adapters only: Kilo AI Gateway and OVHcloud AI Endpoints. Models are discovered live and must pass a real `test_probe` function call.
+- For providers requiring a key, the owner first connects their own key in FREE AI LAB. The server verifies the key, model availability and function calling, then stores the key encrypted using `FACTORY_VAULT_KEY`.
+- The catalogue selector only proposes active, no-card, rate-limited-free models with suitable chat/code/reasoning/text modalities. Trial credits and temporary promos remain visible but are not automatically treated as unlimited free routes.
+- Multiple verified model IDs may share one provider key. The fallback pool rotates among provider/model pairs. Live failures create backoff and quarantine states.
+- Current supported keyed adapters include Groq, OpenRouter, Gemini, Cerebras, Mistral, Synap, SambaNova and Z.AI. The actual free eligibility of a model depends on the provider's current account tier and rate limits.
 
-## AI provider access
+### Credential handling
 
-Workers AI remains the default provider and does not require each agent to have a separate user API key. Its quota is controlled by Cloudflare. Optional external providers must be connected by the owner through the AI Factory vault; keys are encrypted server-side and are never placed in this static service.
+The UI never shows a raw API key. It returns only a masked last-four hint and the encrypted-storage status. Keys accidentally committed to public GitHub repositories are not harvested, collected or used. The owner must supply their own provider key directly through the protected form. Key values are cleared from the browser input after the connection attempt.
 
-The static provider catalog links to public GitHub directories of provider documentation. It deliberately does not collect or reuse keys accidentally published in GitHub repositories.
+Anonymous third-party providers may log requests under their own privacy policies. Recognized secrets are scrubbed before prompts are sent to anonymous inference endpoints; do not send confidential user data to public free endpoints.
 
-Ollama's local API can run without an API key on the same machine, but it is not automatically reachable from the cloud Durable Object. Bridging it into the remote agent runtime requires a separately secured network path.
+## Autonomous LEDERG NET maintenance
+
+The task composer defaults to `autonomous_maintenance` and supports a configurable duration and cycle count.
+
+- Default run: 60 minutes and up to 12 bounded cycles.
+- Every cycle reuses the saved repository snapshot/workspace, task notes and previous findings.
+- The full-repository target is used when no service folder is supplied. When a service path is specified, edits stay inside that service.
+- The team can plan, inspect, implement source edits in its isolated task workspace, run CI-backed checks, review and iterate.
+- Proposed edits remain reviewable. The agents cannot merge to `main`, change Cloudflare production settings, overwrite production Workers or publish production deployments automatically.
 
 ## Access and boundaries
 
-The service uses the existing LEDERG NET account and same-origin authenticated `/api/factory` routes. The Factory Worker checks owner/admin roles. No second login is introduced.
+The service uses authenticated same-origin `/api/factory` routes. Provider status/discovery is owner/admin gated; connecting or disconnecting keys is owner-only. Long-running tasks use Durable Object alarms and do not depend on an open browser tab.
 
-Agents may inspect the public repository and prepare reviewable workspace changes. GitHub publishing, Cloudflare Worker deployments and all production mutations remain owner-approved.
+Agents may inspect public project source and prepare changes. GitHub publishing, Cloudflare Worker deployments and all production mutations remain owner-approved.
