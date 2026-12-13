@@ -919,18 +919,18 @@ async function callAgentModel(control, model, messages, tools, preferredProvider
   const normalizedMessages = normalizeWorkersAiMessages(messages);
 
   if (preferredProvider !== "workers_ai" && hasFallback) {
-    return callExternalLlmPool(control, fallbackConfigs, normalizedMessages, tools, preferredProvider);
+    return callExternalLlmPool(control, fallbackConfigs, messages, tools, preferredProvider);
   }
   if (quotaBlocked) {
     if (hasFallback) {
-      return callExternalLlmPool(control, fallbackConfigs, normalizedMessages, tools, preferredProvider);
+      return callExternalLlmPool(control, fallbackConfigs, messages, tools, preferredProvider);
     }
     throw makeWorkersAiQuotaError(Number(quotaState.retryAt), Number(quotaState.probeFailures || 1));
   }
 
   const env = control.env;
   if (!env.AI || typeof env.AI.run !== "function") {
-    if (hasFallback) return callExternalLlmPool(control, fallbackConfigs, normalizedMessages, tools, preferredProvider);
+    if (hasFallback) return callExternalLlmPool(control, fallbackConfigs, messages, tools, preferredProvider);
     throw new Error("WORKERS_AI_BINDING_MISSING");
   }
 
@@ -986,12 +986,12 @@ async function callAgentModel(control, model, messages, tools, preferredProvider
   if (quotaFailure) {
     const quota = await registerWorkersAiQuota(storage);
     if (hasFallback) {
-      return callExternalLlmPool(control, fallbackConfigs, normalizedMessages, tools, preferredProvider);
+      return callExternalLlmPool(control, fallbackConfigs, messages, tools, preferredProvider);
     }
     throw makeWorkersAiQuotaError(quota.retryAt, quota.probeFailures);
   }
   if (hasFallback) {
-    return callExternalLlmPool(control, fallbackConfigs, normalizedMessages, tools, preferredProvider);
+    return callExternalLlmPool(control, fallbackConfigs, messages, tools, preferredProvider);
   }
   if (retryableFailure) throw makeAiProviderRetryError(Date.now() + 5 * 60 * 1000, lastError);
   throw new Error("Workers AI не смог выполнить запрос: " + lastError);
