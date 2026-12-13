@@ -178,7 +178,7 @@ test('GitHub credential is encrypted server-side and only owner can connect or p
 test('AI FACTORY supports replacing a GitHub PAT and accepts fine-grained or classic tokens', () => {
   assert.match(html, /maxlength="4096"/);
   assert.match(html, /github_pat_… или ghp_…/);
-  assert.match(sw, /lederg-net-shell-v22/);
+  assert.match(sw, /lederg-net-shell-v24/);
   assert.match(app, /factoryGitConnected/);
   assert.ok(!app.includes("$('factory-git-token-row').hidden=connected"));
   assert.match(app, /ЗАМЕНИТЬ GITHUB ТОКЕН/);
@@ -411,7 +411,7 @@ test('AI Factory validates and rotates across independent external AI API provid
 test('PWA shell cache is refreshed and no external apps are cached', () => {
   assert.equal(manifest.name, 'LEDERG NET');
   assert.equal(manifest.start_url, './');
-  assert.match(sw, /lederg-net-shell-v22/);
+  assert.match(sw, /lederg-net-shell-v24/);
   assert.match(sw, /panzer-tools\.js/);
   assert.match(sw, /new URL\(request.url\)\.origin !== self.location.origin/);
 });
@@ -1096,7 +1096,7 @@ test('AI Control Room reuses the LEDERG session and its service files are publis
   assert.ok(providerCatalog.providers.some(item => item.keyRequired === false && item.name === "Cloudflare Workers AI"));
   assert.ok(providerCatalog.providers.some(item => item.keyRequired === false && item.name === "Kilo AI Gateway"));
   assert.ok(providerCatalog.providers.some(item => item.keyRequired === false && item.name === "OVHcloud AI Endpoints"));
-  assert.match(teamRoomHtml, /factory-free-ai-scan/);
+  assert.match(html, /factory-free-ai-scan/);
   assert.match(app, /factory-free-ai-scan/);
   assert.ok(factoryWorker.includes('providers/discover'));
   assert.match(factoryWorker, /FREE_AI_CATALOG_SOURCE/);
