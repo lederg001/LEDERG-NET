@@ -342,7 +342,7 @@ export function orderLlmProviderConfigs(configs, preferredProvider = "") {
     if (!config || typeof config !== "object") continue;
     const provider = String(config.provider || "").trim().toLowerCase();
     const model = String(config.model || "").trim();
-    if (!provider || !model || !config.encrypted || typeof config.encrypted !== "object") continue;
+    if (!provider || !model || config.disabledAt || !config.encrypted || typeof config.encrypted !== "object") continue;
     if (typeof config.encrypted.iv !== "string" || typeof config.encrypted.cipher !== "string") continue;
     if (!unique.has(provider)) unique.set(provider, config);
   }
