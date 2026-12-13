@@ -355,17 +355,17 @@ export function orderLlmProviderConfigs(configs, preferredProvider = "") {
 
 
 const TEAM_AGENT_RULES = [
-  ["frontend", /\b(?:frontend|front.end|html|css|javascript|layout|responsive|ui|interface|navigation|page|верстк\w*|интерфейс\w*|дизайн\w*|адаптив\w*|фронтенд\w*|страниц\w*)\b/i],
-  ["backend", /\b(?:backend|back.end|api|worker|endpoint|server|database|auth|session|бэкенд\w*|сервер\w*|баз\w* данных|авторизац\w*)\b/i],
-  ["security", /\b(?:security|secure|vulnerab\w*|xss|ssrf|csrf|csp|token|secret|безопас\w*|уязвим\w*|защит\w*|секрет\w*|токен\w*)\b/i],
-  ["qa", /\b(?:test|testing|qa|bug|error|regression|smoke|тест\w*|ошиб\w*|баг\w*|регресс\w*|провер\w*)\b/i],
-  ["performance", /\b(?:performance|speed|latency|cache|optimi[sz]\w*|производительн\w*|скорост\w*|задержк\w*|кеш\w*|оптимизац\w*)\b/i],
-  ["ux", /\b(?:ux|accessibility|a11y|keyboard|contrast|доступност\w*|юзабилит\w*|клавиатур\w*|контраст\w*|эргономик\w*)\b/i],
-  ["product", /\b(?:product|idea|feature|roadmap|mvp|иде\w*|функци\w*|продукт\w*|сервис\w*|возможност\w*)\b/i],
-  ["researcher", /\b(?:research|documentation|docs|provider|api key|free api|github source|документац\w*|исслед\w*|провайдер\w*|источник\w*|бесплатн\w* api)\b/i],
-  ["devops", /\b(?:devops|ci.?cd|github actions|workflow|pipeline|deploy|deployment|rollback|сборк\w*|депло\w*|публикац\w*|откат\w*)\b/i],
-  ["infra", /\b(?:cloudflare|infrastructure|durable object|d1|kv|dns|storage|инфраструктур\w*|хранилищ\w*|облак\w*)\b/i],
-  ["developer", /\b(?:implement|implementation|develop|developer|code|coding|build|create|fix|refactor|write|реализ\w*|разработ\w*|напис\w* код|исправ\w*|созда\w* код|добав\w* код|внедр\w*)\b/i]
+  ["frontend", /frontend|front.end|html|css|javascript|layout|responsive|ui|interface|navigation|page|верстк\w*|интерфейс\w*|дизайн\w*|адаптив\w*|фронтенд\w*|страниц\w*/i],
+  ["backend", /backend|back.end|api|worker|endpoint|server|database|auth|session|бэкенд\w*|сервер\w*|баз\w* данных|авторизац\w*/i],
+  ["security", /security|secure|vulnerab\w*|xss|ssrf|csrf|csp|token|secret|безопас\w*|уязвим\w*|защит\w*|секрет\w*|токен\w*/i],
+  ["qa", /test|testing|qa|bug|error|regression|smoke|тест\w*|ошиб\w*|баг\w*|регресс\w*|провер\w*/i],
+  ["performance", /performance|speed|latency|cache|optimi[sz]\w*|производительн\w*|скорост\w*|задержк\w*|кеш\w*|оптимизац\w*/i],
+  ["ux", /ux|accessibility|a11y|keyboard|contrast|доступност\w*|юзабилит\w*|клавиатур\w*|контраст\w*|эргономик\w*/i],
+  ["product", /product|idea|feature|roadmap|mvp|иде\w*|функци\w*|продукт\w*|сервис\w*|возможност\w*/i],
+  ["researcher", /research|documentation|docs|provider|api key|free api|github source|документац\w*|исслед\w*|провайдер\w*|источник\w*|бесплатн\w* api/i],
+  ["devops", /devops|ci.?cd|github actions|workflow|pipeline|deploy|deployment|rollback|сборк\w*|депло\w*|публикац\w*|откат\w*/i],
+  ["infra", /cloudflare|infrastructure|durable object|d1|kv|dns|storage|инфраструктур\w*|хранилищ\w*|облак\w*/i],
+  ["developer", /implement|implementation|develop|developer|code|coding|build|create|fix|refactor|write|реализ\w*|разработ\w*|напис\w* код|исправ\w*|созда\w*|добав\w*|внедр\w*|сдела\w*|собер\w*|почин\w*|пофикс\w*/i]
 ];
 
 export function inferTeamAgents(prompt) {
