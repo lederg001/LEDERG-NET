@@ -378,6 +378,7 @@ test('AI Factory validates and rotates across independent external AI API provid
   assert.match(factoryWorker, /llm:providers/);
   assert.match(factoryWorker, /callExternalLlmPool/);
   assert.match(factoryWorker, /lastVerifiedAt/);
+  assert.ok(factoryWorker.includes('if (config.provider === "deepseek") body.thinking = { type: "disabled" };'));
   assert.match(factoryWorker, /tool_choice: "auto"/);
   assert.match(factoryWorker, /LLM_MODEL_TOOLS_UNSUPPORTED/);
   assert.match(factoryWorker, /disabledReason/);
