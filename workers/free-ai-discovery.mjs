@@ -158,7 +158,7 @@ export function selectFreeModelsForConfiguredProviders(catalog, configs, options
     const ranked = [...provider.models]
       .filter(item => AGENT_MODALITIES.has(String(item.modality || "").toLowerCase()))
       .sort((a, b) => {
-        const score = item => (/coder|coding|code|gpt-oss|qwen|llama|glm|codestral/i.test(item.id) ? 0 : 1);
+        const score = item => item.modality === "code" ? 0 : (/coder|coding|gpt-oss|qwen|llama|glm|codestral/i.test(item.id) ? 1 : 2);
         return score(a) - score(b) || (b.contextTokens || 0) - (a.contextTokens || 0);
       })
       .slice(0, perProvider);
