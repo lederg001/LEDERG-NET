@@ -191,6 +191,17 @@ test("provider catalog exposes the full free-source inventory, not only directly
   const copilot = catalog.providers.find(item => item.name === "GitHub Copilot (Free)");
   assert.equal(copilot.keyRequired, false);
   assert.equal(copilot.accessMethod, "login");
+
+  const ovh = parseFreeAiCatalog({
+    verified: "2026-12-12",
+    providers: [{
+      name: "OVHcloud AI Endpoints", status: "active", verified: "2026-12-12",
+      free_type: "Rate-limited free", access_method: "api_key",
+      models: [{ name: "Qwen3", cost: "$0", modality: "chat", verified: "2026-12-12" }]
+    }]
+  }, { nowMs: NOW });
+  assert.equal(ovh.providers[0].accessMethod, "anonymous");
+  assert.equal(ovh.providers[0].keyRequired, false);
 });
 
 test("free model selector returns several zero-cost models per configured provider and excludes card/trial tiers", () => {
