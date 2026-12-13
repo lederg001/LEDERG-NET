@@ -66,7 +66,7 @@ const LLM_FALLBACK_PROVIDERS = Object.freeze({
     label: "Google Gemini",
     modelsUrl: "https://generativelanguage.googleapis.com/v1beta/openai/models",
     chatUrl: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-    defaultModel: "gemini-4-hydrogen",
+    defaultModel: "",
     maxTokensField: "max_tokens"
   }
 });
