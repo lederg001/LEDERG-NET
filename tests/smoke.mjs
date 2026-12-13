@@ -21,6 +21,9 @@ const cname = (await readFile(new URL('../CNAME', import.meta.url), 'utf8')).tri
 const agentsGuide = await readFile(new URL('../AGENTS.md', import.meta.url), 'utf8');
 const servicesGuide = await readFile(new URL('../services/README.md', import.meta.url), 'utf8');
 const pagesWorkflow = await readFile(new URL('../.github/workflows/deploy-pages.yml', import.meta.url), 'utf8');
+const tubeHtml = await readFile(new URL('../services/ledergtube/index.html', import.meta.url), 'utf8');
+const tubeApp = await readFile(new URL('../services/ledergtube/app.js', import.meta.url), 'utf8');
+const mediaPolicy = await readFile(new URL('../workers/ledergtube-media.mjs', import.meta.url), 'utf8');
 const teamRoomHtml = await readFile(new URL('../services/ai-command-center/index.html', import.meta.url), 'utf8');
 const teamRoomApp = await readFile(new URL('../services/ai-command-center/app.js', import.meta.url), 'utf8');
 const providerCatalog = JSON.parse(await readFile(new URL('../services/ai-command-center/providers.json', import.meta.url), 'utf8'));
@@ -1213,4 +1216,32 @@ test('GitHub App private credentials are never included in the public Git status
   assert.doesNotMatch(statusSource, /privateKeyPem|encryptedPrivateKey|encrypted:/);
   assert.match(factoryWorker, /role !== "owner".*Подключить GitHub App/s);
   assert.match(factoryWorker, /await this\.ctx\.storage\.delete\("git:app:token"\)/);
+});
+
+test('LEDERGTUBE is wired to the public NET route and shared release-based media pool', () => {
+  assert.match(worker, /async function ledertubeRoute\(/);
+  assert.match(worker, /\/api\/ledergtube\/upload/);
+  assert.match(worker, /factoryMediaFetch\(env, \"\/upload\"/);
+  assert.match(worker, /loadFactoryMedia\(env, \"audio\"\)/);
+  assert.match(app, /track\.playUrl \|\|/);
+  assert.match(factoryWorker, /media-storage\/tokens/);
+  assert.match(factoryWorker, /Repository creation/);
+  assert.match(factoryWorker, /encryptedToken: await encryptValue/);
+  assert.match(factoryWorker, /resolveReleaseUploadUrl\(release\.upload_url/);
+  assert.match(factoryWorker, /new FixedLengthStream\(declaredSize\)/);
+  assert.match(factoryWorker, /body: fixedLength\.readable/);
+  assert.match(factoryWorker, /pipeTo\(fixedLength\.writable\)/);
+  assert.match(factoryWorker, /uploadCount/);
+  assert.match(tubeHtml, /id=\"media-upload-form\"/);
+  assert.match(tubeApp, /\/api\/ledergtube\/upload/);
+  assert.match(tubeApp, /withCredentials = true/);
+  assert.match(html, /\/services\/ledergtube\//);
+  assert.match(app, /loadMediaStoragePool/);
+  assert.match(html, /media-storage-owner-only/);
+  assert.match(mediaPolicy, /MAX_MEDIA_STORAGE_TOKENS = 8/);
+  assert.match(mediaPolicy, /resolveReleaseUploadUrl/);
+  assert.match(worker, /function normalizeNeiroHistory\(/);
+  assert.doesNotMatch(worker, /async function normalizeNeiroHistory\(/);
+  assert.match(factoryWorker, /authorization\.match\(\/\^Bearer\\s\+/);
+  assert.doesNotMatch(factoryWorker, /authorization\.match\(\/\^Bearer\\\\s\+/);
 });

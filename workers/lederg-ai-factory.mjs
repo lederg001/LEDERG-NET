@@ -2030,18 +2030,22 @@ export class FactoryControl extends DurableObject {
       });
       const uploadUrl = resolveReleaseUploadUrl(release.upload_url, media.filename, owner, repo);
       let measuredSize = 0;
+      const fixedLength = new FixedLengthStream(declaredSize);
       const boundedBody = request.body.pipeThrough(new TransformStream({
         transform(chunk, controller) {
           measuredSize += chunk.byteLength;
-          if (measuredSize > MAX_MEDIA_UPLOAD_BYTES) throw new Error("MEDIA_TOO_LARGE");
+          if (measuredSize > MAX_MEDIA_UPLOAD_BYTES || measuredSize > declaredSize) throw new Error("MEDIA_TOO_LARGE");
           controller.enqueue(chunk);
         }
       }));
-      const uploadResponse = await fetch(uploadUrl, {
+      const streamPipeline = boundedBody.pipeTo(fixedLength.writable);
+      const uploadPromise = fetch(uploadUrl, {
         method: "POST",
         headers: { "Authorization": "Bearer " + token, "Accept": "application/vnd.github+json", "Content-Type": media.contentType, "User-Agent": "LEDERG-NET-LEDERGTUBE" },
-        body: boundedBody, redirect: "manual", signal: AbortSignal.timeout(120000)
+        body: fixedLength.readable, redirect: "manual", signal: AbortSignal.timeout(120000)
       });
+      await streamPipeline;
+      const uploadResponse = await uploadPromise;
       const uploadText = await limitedText(uploadResponse, 12000);
       let asset = {};
       try { asset = uploadText ? JSON.parse(uploadText) : {}; } catch {}
@@ -3848,7 +3852,7 @@ export class FactoryControl extends DurableObject {
 
 async function verifyNetSession(request) {
   const authorization = request.headers.get("Authorization") || "";
-  const match = authorization.match(/^Bearer\\s+(.+)$/i);
+  const match = authorization.match(/^Bearer\s+(.+)$/i);
   if (!match) return { error: fail("AUTH_REQUIRED", "Требуется авторизация LEDERG.") };
   const response = await fetch(MAIL_ORIGIN + "/internal/net-auth/verify", {
     headers: { "Authorization": "Bearer " + match[1], "Accept": "application/json" },

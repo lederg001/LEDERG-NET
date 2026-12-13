@@ -7,7 +7,7 @@
   function escapeHtml(value) { return String(value == null ? "" : value).replace(/[&<>"']/g, ch => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[ch])); }
   function sizeText(bytes) { const n=Math.max(0,Number(bytes||0));return n>=1048576?(n/1048576).toFixed(1)+" MiB":n>=1024?(n/1024).toFixed(0)+" KiB":n+" B"; }
   function dateText(value) { const date=new Date(value);return Number.isNaN(date.getTime())?"":date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short",year:"numeric"}); }
-  function mimeFor(file) { const ext=String(file.name||"").split(".").pop().toLowerCase();return file.type||mimeByExtension[ext]||""; }
+  function mimeFor(file) { const ext=String(file.name||"").split(".").pop().toLowerCase();return mimeByExtension[ext]||file.type||""; }
   async function api(path,options={}) {
     const response=await fetch(CORE+path,{method:options.method||"GET",credentials:"include",cache:"no-store",headers:{Accept:"application/json",...(options.headers||{})},body:options.body});
     let data={};try{data=await response.json();}catch{}

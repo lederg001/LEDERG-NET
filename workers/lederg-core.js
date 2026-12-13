@@ -907,7 +907,7 @@ async function ledertubeRoute(request, env, url) {
   return fail("NOT_FOUND", "LEDERGTUBE API route not found.", 404, PORTAL_ORIGIN);
 }
 
-async function normalizeNeiroHistory(value) {
+function normalizeNeiroHistory(value) {
   if (!Array.isArray(value) || value.length < 1 || value.length > 16) throw new Error("INVALID_HISTORY");
   let total = 0;
   const messages = value.map(item => {
@@ -1285,10 +1285,10 @@ async function uploadMusicToMedia(request, env, session) {
   const form = await request.formData();
   const file = form.get("file");
   if (!file || typeof file.stream !== "function" || !file.name) return fail("FILE_REQUIRED", "Выберите аудиофайл.", 400, PORTAL_ORIGIN);
-  if (file.size < 1 || file.size > 90 * 1024 * 1024) return fail("FILE_TOO_LARGE", "Лимит одного аудиофайла — 90 MiB.", 413, PORTAL_ORIGIN);
+  if (file.size < 1 || file.size > MAX_TRACK_BYTES) return fail("FILE_TOO_LARGE", "Лимит одного аудиофайла LEDERG MUSIC — 15 MiB. Для больших аудиофайлов используй LEDERGTUBE.", 413, PORTAL_ORIGIN);
   const mimeByExtension = { mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", ogg: "audio/ogg", opus: "audio/ogg", wav: "audio/wav", flac: "audio/flac" };
   const extension = String(file.name).split(".").pop().toLowerCase();
-  const contentType = file.type || mimeByExtension[extension] || "";
+  const contentType = mimeByExtension[extension] || file.type || "";
   const params = new URLSearchParams({
     filename: file.name,
     title: String(form.get("title") || file.name.replace(/\.[^.]+$/, "")).slice(0, 120),
