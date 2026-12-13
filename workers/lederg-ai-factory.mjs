@@ -819,7 +819,7 @@ async function callExternalLlm(control, config, messages, tools) {
     body = {
       model: config.model,
       messages: config.provider === "gemini"
-        ? toGeminiCompatibleMessages(requestMessages)
+        ? toGeminiCompatibleMessages(messages)
         : normalizeWorkersAiMessages(requestMessages)
     };
     if (config.provider === "deepseek") body.thinking = { type: "disabled" };
