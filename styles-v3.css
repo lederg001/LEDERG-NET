@@ -600,3 +600,10 @@ body.panzer-mode .panzer-pagespeed-scores>div{background:linear-gradient(145deg,
 .factory-panel .factory-cf-action>small{font-size:9px;color:#8f8995;overflow-wrap:anywhere}
 .factory-panel .factory-cf-action pre{max-height:300px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .factory-panel .factory-cf-action .factory-control-actions button{flex:1}
+
+/* AI Factory multi-provider status */
+.factory-llm-connections{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:9px;margin:12px 0}
+.factory-llm-connection{display:grid;gap:4px;padding:11px 13px;border:1px solid #39212c;border-radius:12px;background:linear-gradient(135deg,#1b1118,#0f0d12)}
+.factory-llm-connection b{color:#f7f3f6;font-size:12px;letter-spacing:.06em}
+.factory-llm-connection span{overflow-wrap:anywhere;color:#f0a3b6;font-size:11px}
+.factory-llm-connection small{color:#93848d;font-size:10px;line-height:1.45}
