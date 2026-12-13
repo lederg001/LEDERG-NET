@@ -355,6 +355,8 @@ async function startUpload(request, env, actor) {
   if (!mediaTypeAllowed(mime, category)) return fail("UNSUPPORTED_MEDIA_TYPE", "Формат файла не поддерживается.", 415);
   const filename = safeMediaName(body.fileName);
   const title = text(body.title || filename.replace(/\.[^.]+$/, ""), 160) || filename;
+  const artist = text(body.artist, 120);
+  const album = text(body.album, 120);
   const nodes = await activeNodes(env);
   const settings = await dbFirst(env, "SELECT value FROM media_settings WHERE key='replication_factor'");
   const factor = Number(settings && settings.value || 2);
@@ -372,8 +374,8 @@ async function startUpload(request, env, actor) {
   const id = randomId();
   const now = new Date().toISOString();
   await env.MEDIA_DB.prepare(
-    "INSERT INTO upload_sessions (id,file_name,title,mime_type,category,size_bytes,chunk_size,chunk_count,uploaded_by,state,created_at) VALUES (?,?,?,?,?,?,?,?,?,'uploading',?)"
-  ).bind(id, filename, title, mime, category, size, CHUNK_SIZE, chunkCount, actor, now).run();
+    "INSERT INTO upload_sessions (id,file_name,title,mime_type,category,size_bytes,chunk_size,chunk_count,uploaded_by,artist,album,state,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,'uploading',?)"
+  ).bind(id, filename, title, mime, category, size, CHUNK_SIZE, chunkCount, actor, artist, album, now).run();
   for (const node of selected) {
     await env.MEDIA_DB.prepare("INSERT INTO upload_targets(upload_id,node_id,state,uploaded_chunks) VALUES (?,?, 'uploading',0)")
       .bind(id, node.id).run();
@@ -448,9 +450,9 @@ async function completeUpload(env, uploadId) {
   if (!completeNodes.length) return fail("UPLOAD_NOT_REPLICATED", "Ни один узел не получил все части файла. Загрузка не опубликована.", 409);
   const replicas = completeNodes.length;
   await env.MEDIA_DB.prepare(
-    "INSERT INTO media_files (id,file_name,title,mime_type,category,size_bytes,chunk_size,chunk_count,uploaded_by,uploaded_at,replica_count,state) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"
+    "INSERT INTO media_files (id,file_name,title,mime_type,category,size_bytes,chunk_size,chunk_count,uploaded_by,artist,album,uploaded_at,replica_count,state) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
   ).bind(upload.id, upload.file_name, upload.title, upload.mime_type, upload.category, upload.size_bytes,
-    upload.chunk_size, upload.chunk_count, upload.uploaded_by, new Date().toISOString(), replicas, replicas >= 2 ? "available" : "degraded").run();
+    upload.chunk_size, upload.chunk_count, upload.uploaded_by, upload.artist, upload.album, new Date().toISOString(), replicas, replicas >= 2 ? "available" : "degraded").run();
   for (const node of completeNodes) {
     await env.MEDIA_DB.prepare(
       "INSERT INTO media_chunks(file_id,node_id,chunk_index,asset_id,asset_name,size_bytes) SELECT ?,node_id,chunk_index,asset_id,asset_name,size_bytes FROM upload_chunks WHERE upload_id=? AND node_id=?"
@@ -472,7 +474,7 @@ async function listFiles(env, url) {
     : await dbAll(env, "SELECT * FROM media_files WHERE category=? ORDER BY uploaded_at DESC LIMIT ?", category, limit);
   return json({ ok: true, files: rows.map(row => ({
     id: row.id, fileName: row.file_name, title: row.title, mimeType: row.mime_type, category: row.category,
-    sizeBytes: Number(row.size_bytes), uploadedBy: row.uploaded_by, uploadedAt: row.uploaded_at,
+    sizeBytes: Number(row.size_bytes), uploadedBy: row.uploaded_by, uploadedAt: row.uploaded_at, artist: row.artist || "", album: row.album || "", storage: "github-pool",
     replicaCount: Number(row.replica_count), state: row.state
   })) });
 }
