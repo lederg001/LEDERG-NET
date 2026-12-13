@@ -402,6 +402,9 @@
           <article class="admin-card factory-llm-card">
             <div class="admin-card-head"><div><small>INFERENCE FAILOVER · INDEPENDENT PROVIDER</small><h3>РЕЗЕРВНЫЙ AI-ПРОВАЙДЕР</h3></div><span id="factory-llm-state" class="admin-role-pill">NOT CONNECTED</span></div>
             <p id="factory-llm-description" class="admin-muted">Workers AI остаётся основным. При исчерпании квоты или временной ошибке AI Factory автоматически переключится на следующий проверенный внешний API. Можно подключить до восьми независимых источников.</p>
+            <div class="factory-control-actions"><button id="factory-free-ai-scan" type="button">⌕ АВТОПОИСК БЕСПЛАТНЫХ API</button></div>
+            <p id="factory-free-ai-status" class="admin-form-status" role="status">При открытии AI Factory система автоматически проверяет GitHub-каталоги, бесплатные модели и доступные анонимные API.</p>
+            <div id="factory-free-ai-results" class="admin-muted" aria-live="polite"></div>
             <div class="admin-two-col factory-run-options">
               <label class="admin-field">AI-ПРОВАЙДЕР
                 <select id="factory-llm-provider">
