@@ -1035,6 +1035,16 @@ async function callAgentModel(control, model, messages, tools, preferredProvider
   throw new Error("Workers AI не смог выполнить запрос: " + lastError);
 }
 async function callAgentTool(control, task, agentId, toolName, args) {
+  if (toolName === "team_read_chat") {
+    return { messages: await control.listTeamMessages(Number(args.limit || 60)) };
+  }
+  if (toolName === "team_post_message") {
+    return await control.addTeamMessage({
+      role: "agent", author: agentId, agent: agentId,
+      taskId: task.id, kind: String(args.kind || "agent_note"),
+      content: String(args.message || "")
+    });
+  }
   if (toolName === "repo_list_files") {
     const files = await listRepositoryFiles(control.ctx.storage, task.id, args.filter || "");
     return { repo: "lederg001/LEDERG-NET", branch: "main", count: files.length, files };
@@ -1179,6 +1189,7 @@ async function runAgent(control, task, settings, agentId) {
       deadlineAt: task.deadlineAt || null,
       loadedFiles: manifest,
       previousFindings: previous.map(item => ({ agent: item.agent, output: item.output })),
+      teamChat: (await control.listTeamMessages(80)).map(item => ({ at: item.at, author: item.author, agent: item.agent, taskId: item.taskId, kind: item.kind, content: item.content })),
       rules: "Цитируй точные пути и номера строк из repo_read_file. Сначала repo_list_files, затем обязательно прочитай AGENTS.md; для выбранного сервиса прочитай его README. В autonomous_maintenance сначала проверь все файлы projectPath и последние изменения предыдущего цикла. Все новые файлы и правки проверяй повторным repo_read_file после сохранения в workspace. Используй web_search только при необходимости."
     };
     const messages = [
@@ -1258,6 +1269,11 @@ async function runAgent(control, task, settings, agentId) {
       at: now()
     };
     await storage.put(resultKey, result);
+    await control.addTeamMessage({
+      role: "agent", author: result.label, agent: agentId, taskId: task.id,
+      kind: "report",
+      content: String(output.summary || "Подготовлен отчёт специалиста.").slice(0, 1800)
+    });
     state = { ...state, status: "completed", progress: 100, currentAction: "Отчёт готов", updatedAt: now(), completedAt: now(), toolCalls: toolCount, model: selectedModel, summary: String(output.summary || "").slice(0, 500) };
     await storage.put(stateKey, state);
     await control.saveIdeas(task, agentId, output);
@@ -1326,6 +1342,14 @@ export class FactoryControl extends DurableObject {
       await saveLlmProviderConfigs(this.ctx.storage, remaining);
       await this.addAudit({ actor, action: "llm_fallback_disconnected", target: providerId });
       return json({ ok: true, llm: await this.llmStatus(), message: "Источник " + (LLM_FALLBACK_PROVIDERS[providerId]?.label || providerId) + " отключён. Осталось источников: " + remaining.filter(item => !item.disabledAt).length + "." });
+    }
+    if (path === "team/chat" && request.method === "GET") {
+      if (!["owner", "admin"].includes(role)) return fail("ADMIN_REQUIRED", "Общая комната AI-команды доступна только владельцу и администраторам.", 403);
+      return json({ ok: true, messages: await this.listTeamMessages(Number(url.searchParams.get("limit") || 120)) });
+    }
+    if (path === "team/chat" && request.method === "POST") {
+      if (!["owner", "admin"].includes(role)) return fail("ADMIN_REQUIRED", "Поставить задачу AI-команде могут только владелец и администраторы.", 403);
+      return this.postTeamChat(request, actor);
     }
     if (path === "tasks" && request.method === "GET") {
       const tasks = await this.listTasks(Number(url.searchParams.get("limit") || 20));
@@ -1480,6 +1504,17 @@ export class FactoryControl extends DurableObject {
     const projectName = String(body.projectName || "").trim().slice(0, 100);
     const projectPath = String(body.projectPath || "").trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
     if (projectPath && !isPathWithinProject(projectPath + "/README.md", projectPath)) return fail("INVALID_PROJECT_PATH", "Путь проекта содержит недопустимые сегменты.", 422);
+    const validAgentIds = new Set(AGENTS.map(agent => agent.id).filter(agentId => agentId !== "scanner"));
+    let assignedAgents = Array.isArray(body.assignedAgents)
+      ? body.assignedAgents.map(value => String(value || "").trim()).filter(value => validAgentIds.has(value))
+      : null;
+    if (!assignedAgents?.length) {
+      assignedAgents = ["site_audit", "idea_scan"].includes(mode) ? AGENT_WAVES.flat() : inferTeamAgents(prompt);
+      if (mode === "build_feature" && !assignedAgents.includes("developer")) assignedAgents.push("developer");
+    }
+    assignedAgents = Array.from(new Set(assignedAgents));
+    if (!assignedAgents.includes("lead")) assignedAgents.push("lead");
+    if (projectPath && !isPathWithinProject(projectPath + "/README.md", projectPath)) return fail("INVALID_PROJECT_PATH", "Путь проекта содержит недопустимые сегменты.", 422);
     if (mode === "autonomous_build" && !/^services\/[a-z0-9][a-z0-9._-]{1,48}$/i.test(projectPath)) {
       return fail("PROJECT_FOLDER_REQUIRED", "Для нового сервиса укажи отдельную папку services/название-сервиса.", 422);
     }
@@ -1497,6 +1532,7 @@ export class FactoryControl extends DurableObject {
       phase: "scan",
       projectName,
       projectPath: projectPath ? projectPath + "/" : null,
+      assignedAgents,
       durationMinutes,
       maxCycles: isDevelopmentMode(mode) ? maxCycles : 1,
       cycleIndex: 0,
@@ -1547,7 +1583,80 @@ export class FactoryControl extends DurableObject {
   }
   async addTaskEvent(taskId, event) {
     const key = "task-event:" + taskId + ":" + String(Date.now()).padStart(13, "0") + ":" + id();
-    await this.ctx.storage.put(key, { ...event, at: event.at || now() });
+    const saved = { ...event, at: event.at || now() };
+    await this.ctx.storage.put(key, saved);
+    if (["agent_started", "agent_failed", "git_change_proposed", "git_file_created", "task_cancelled"].includes(String(event.type || ""))) {
+      const prefix = event.type === "agent_started" ? "НАЧАЛ РАБОТУ" :
+        event.type === "agent_failed" ? "ОШИБКА АГЕНТА" :
+        event.type === "git_change_proposed" || event.type === "git_file_created" ? "ИЗМЕНЕНИЕ ПОДГОТОВЛЕНО" : "ЗАДАЧА ОСТАНОВЛЕНА";
+      await this.addTeamMessage({
+        role: "system", author: event.agent || "SYSTEM", agent: event.agent || null,
+        taskId, kind: event.type || "event",
+        content: prefix + " · " + String(event.agent || "system") + ": " + String(event.message || "").slice(0, 900)
+      });
+    }
+  }
+
+  async addTeamMessage(message) {
+    const content = String(message?.content || "").trim().slice(0, 3000);
+    if (!content) throw new Error("TEAM_MESSAGE_EMPTY");
+    const item = {
+      id: id(),
+      role: ["owner", "agent", "system"].includes(message?.role) ? message.role : "system",
+      author: String(message?.author || message?.agent || message?.role || "system").slice(0, 80),
+      agent: String(message?.agent || "").slice(0, 40) || null,
+      taskId: String(message?.taskId || "").slice(0, 64) || null,
+      kind: String(message?.kind || "message").slice(0, 32),
+      content,
+      at: now()
+    };
+    const key = "team-message:" + String(Date.now()).padStart(13, "0") + ":" + item.id;
+    await this.ctx.storage.put(key, item);
+    const all = await this.ctx.storage.list({ prefix: "team-message:" });
+    if (all.size > 400) {
+      const oldest = Array.from(all.entries()).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+      for (const [oldKey] of oldest.slice(0, all.size - 400)) await this.ctx.storage.delete(oldKey);
+    }
+    return item;
+  }
+
+  async listTeamMessages(limit = 120) {
+    const all = await this.ctx.storage.list({ prefix: "team-message:" });
+    return Array.from(all.values())
+      .sort((a, b) => String(a.at).localeCompare(String(b.at)))
+      .slice(-Math.max(1, Math.min(250, Number(limit) || 120)));
+  }
+
+  async postTeamChat(request, actor) {
+    const body = await readJson(request);
+    const content = String(body.message || body.content || "").trim();
+    if (!content || content.length > 3000) return fail("TEAM_MESSAGE_INVALID", "Сообщение должно содержать от 1 до 3000 символов.", 422);
+    const buildRequest = /\b(?:implement|implementation|develop|code|coding|build|create|fix|refactor|write)\b|разработ|реализ|напиш|исправ|созда\w* сервис|добав\w* функцию|внедр/i.test(content);
+    const mode = buildRequest ? "build_feature" : "custom";
+    const assignedAgents = inferTeamAgents(content);
+    if (mode === "build_feature" && !assignedAgents.includes("developer")) assignedAgents.push("developer");
+    const taskRequest = new Request("https://factory.internal/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode, prompt: content, assignedAgents })
+    });
+    const taskResponse = await this.createTask(taskRequest, actor);
+    const taskData = await taskResponse.json();
+    if (!taskResponse.ok || taskData?.ok === false) return json(taskData, taskResponse.status || 400);
+    const task = taskData.task;
+    const ownerMessage = await this.addTeamMessage({
+      role: "owner", author: actor, taskId: task.id, kind: "task", content
+    });
+    await this.addTeamMessage({
+      role: "system", author: "AUTO DISPATCHER", taskId: task.id, kind: "assignment",
+      content: "Задача принята. Автоматически назначены: " + assignedAgents.join(", ") + ". Сначала сканер подготовит снимок репозитория, затем специалисты начнут работу."
+    });
+    await this.addAudit({ actor, action: "team_chat_task_created", target: task.id, details: { assignedAgents, mode } });
+    return json({
+      ok: true,
+      message: ownerMessage,
+      task: { id: task.id, mode: task.mode, status: task.status, assignedAgents: task.assignedAgents }
+    }, 202);
   }
 
   async listTaskEvents(taskId) {
@@ -1927,7 +2036,13 @@ export class FactoryControl extends DurableObject {
           task.warnings = (task.warnings || []).concat(["Не удалось загрузить " + meta.failedCount + " файлов после повторов. Остальные файлы доступны агентам."]);
           await this.addTaskEvent(task.id, { agent: "scanner", type: "repository_scan_warning", message: "Некоторые файлы не загрузились: " + meta.failedCount });
         }
-        task.agentQueue = AGENT_WAVES.flat().filter(agentId => agentId !== "developer" || isDevelopmentMode(task.mode));
+        const requestedAgents = Array.isArray(task.assignedAgents) && task.assignedAgents.length
+          ? new Set(task.assignedAgents)
+          : new Set(AGENT_WAVES.flat());
+        task.agentQueue = AGENT_WAVES.flat().filter(agentId =>
+          requestedAgents.has(agentId) && (agentId !== "developer" || isDevelopmentMode(task.mode))
+        );
+        if (!task.agentQueue.includes("lead")) task.agentQueue.push("lead");
         task.agentCursor = 0;
         task.phase = "agents";
         task.events.push({ at: now(), agent: "system", message: "Полный индекс репозитория сохранён. Запускаю " + task.agentQueue.length + " специалистов параллельными группами." });
@@ -1957,7 +2072,13 @@ export class FactoryControl extends DurableObject {
           if (isDevelopmentMode(task.mode) && cyclesRemain && !deadlineReached && !task.cancelRequested) {
             task.cycleIndex = cycleIndex + 1;
             task.agentCursor = 0;
-            task.agentQueue = AGENT_WAVES.flat().filter(agentId => agentId !== "developer" || isDevelopmentMode(task.mode));
+            const requestedAgents = Array.isArray(task.assignedAgents) && task.assignedAgents.length
+          ? new Set(task.assignedAgents)
+          : new Set(AGENT_WAVES.flat());
+        task.agentQueue = AGENT_WAVES.flat().filter(agentId =>
+          requestedAgents.has(agentId) && (agentId !== "developer" || isDevelopmentMode(task.mode))
+        );
+        if (!task.agentQueue.includes("lead")) task.agentQueue.push("lead");
             const durationMs = Math.max(5, Number(task.durationMinutes || 60)) * 60000;
             const cycleSlots = Math.max(1, Number(task.maxCycles || 1) - 1);
             const cycleIntervalMs = Math.max(30000, Math.floor(durationMs / cycleSlots));
