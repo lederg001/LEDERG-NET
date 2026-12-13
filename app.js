@@ -954,7 +954,8 @@
     openrouter:'',
     deepseek:'deepseek-flash',
     mistral:'mistral-small-latest',
-    gemini:''
+    gemini:'',
+    together:'openai/gpt-oss-120b'
   };
   function renderFactoryLLM(llm) {
     factoryLLMState=llm||{fallbacks:[]};
