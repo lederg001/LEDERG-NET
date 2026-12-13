@@ -20,7 +20,7 @@ The FREE AI LAB is a live inventory and connection screen.
 
 ### What gets used by agents
 
-Workers AI remains the primary model path when its binding is available. The system only uses a third-party model as an automatic fallback after an appropriate Workers AI quota/provider failure.
+The shared scheduler distributes independent agent inference calls in a bounded 1:1 round-robin between Workers AI and the verified free-provider/model pool. The external pool rotates across multiple provider/model pairs; unavailable or rate-limited routes fall back to Workers AI, while a Workers AI quota lock uses the verified external pool when one is available.
 
 - Anonymous routes are fixed adapters only: Kilo AI Gateway and OVHcloud AI Endpoints. Models are discovered live and must pass a real `test_probe` function call.
 - For providers requiring a key, the owner first connects their own key in FREE AI LAB. The server verifies the key, model availability and function calling, then stores the key encrypted using `FACTORY_VAULT_KEY`.
