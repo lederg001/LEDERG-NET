@@ -1,3 +1,16 @@
+import { redactTeamSecrets } from "./factory-policy.mjs";
+
+export function sanitizeFreeAiPayload(value) {
+  if (typeof value === "string") return redactTeamSecrets(value);
+  if (Array.isArray(value)) return value.map(sanitizeFreeAiPayload);
+  if (value && typeof value === "object") {
+    const output = {};
+    for (const [key, child] of Object.entries(value)) output[key] = sanitizeFreeAiPayload(child);
+    return output;
+  }
+  return value;
+}
+
 export const FREE_AI_CATALOG_SOURCE = Object.freeze({
   repository: "surendranb/free-inference",
   path: "data/providers.json",
