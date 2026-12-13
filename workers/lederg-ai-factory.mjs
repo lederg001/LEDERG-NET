@@ -728,6 +728,29 @@ function parseOpenAiResponsesMessage(data, providerLabel) {
   return message;
 }
 
+
+function toGeminiCompatibleMessages(messages) {
+  const normalized = normalizeWorkersAiMessages(messages);
+  const sourceMessages = Array.isArray(messages) ? messages : [];
+  return normalized.map((message, index) => {
+    const source = sourceMessages[index] || {};
+    if (message.role !== "assistant") return message;
+    if (source.extra_content && typeof source.extra_content === "object") {
+      message.extra_content = source.extra_content;
+    }
+    if (Array.isArray(message.tool_calls)) {
+      const sourceCalls = Array.isArray(source.tool_calls) ? source.tool_calls : [];
+      message.tool_calls = message.tool_calls.map((call, callIndex) => {
+        const original = sourceCalls.find(item => String(item?.id || "") === String(call.id || "")) || sourceCalls[callIndex];
+        return original?.extra_content && typeof original.extra_content === "object"
+          ? { ...call, extra_content: original.extra_content }
+          : call;
+      });
+    }
+    return message;
+  });
+}
+
 async function callExternalLlm(control, config, messages, tools) {
   const startedAt = Date.now();
   const provider = LLM_FALLBACK_PROVIDERS[config?.provider];
@@ -754,7 +777,9 @@ async function callExternalLlm(control, config, messages, tools) {
   } else {
     body = {
       model: config.model,
-      messages: normalizeWorkersAiMessages(messages)
+      messages: config.provider === "gemini"
+        ? toGeminiCompatibleMessages(messages)
+        : normalizeWorkersAiMessages(messages)
     };
     if (config.provider === "deepseek") body.thinking = { type: "disabled" };
     body[provider.maxTokensField || "max_tokens"] = 2600;
@@ -827,7 +852,10 @@ async function callExternalLlm(control, config, messages, tools) {
       return {
         id: String(call?.id || ("call_" + crypto.randomUUID().replace(/-/g, ""))).slice(0, 64),
         type: "function",
-        function: { name, arguments: args.slice(0, 12000) }
+        function: { name, arguments: args.slice(0, 12000) },
+        ...(call?.extra_content && typeof call.extra_content === "object"
+          ? { extra_content: call.extra_content }
+          : {})
       };
     }).filter(Boolean) : [];
     message = {
@@ -2301,6 +2329,59 @@ export class FactoryControl extends DurableObject {
           );
       if (!testedCall) {
         return fail("LLM_MODEL_TOOLS_UNSUPPORTED", provider.label + " доступен, но выбранная модель не подтвердила function/tool calling. AI Factory не подключила её, так как агенты используют инструменты.", 422);
+      }
+
+      if (providerId === "gemini") {
+        const returnedCalls = Array.isArray(assistant?.tool_calls) ? assistant.tool_calls.filter(call =>
+          String(call?.function?.name || "") === "lederg_key_check"
+        ).slice(0, 1) : [];
+        const completedCalls = returnedCalls.map(call => ({
+          id: String(call.id || "").slice(0, 64),
+          type: "function",
+          function: {
+            name: "lederg_key_check",
+            arguments: String(call?.function?.arguments || "{\"ok\":true}")
+          },
+          ...(call?.extra_content && typeof call.extra_content === "object"
+            ? { extra_content: call.extra_content }
+            : {})
+        }));
+        if (completedCalls.length !== 1 || !completedCalls[0].id) {
+          return fail("LLM_PROVIDER_ROUNDTRIP_FAILED", "Gemini не вернул корректный идентификатор function call для второго шага.", 422);
+        }
+        const roundTripBody = {
+          model,
+          messages: [
+            { role: "system", content: "This is a provider integration test. The tool has already returned {\"ok\":true}. Reply with exactly OK." },
+            { role: "user", content: "Run the function-calling integration test." },
+            {
+              role: "assistant",
+              content: null,
+              tool_calls: completedCalls,
+              ...(assistant?.extra_content && typeof assistant.extra_content === "object"
+                ? { extra_content: assistant.extra_content }
+                : {})
+            },
+            { role: "tool", tool_call_id: completedCalls[0].id, content: "{\"ok\":true}" }
+          ],
+          tool_choice: "none"
+        };
+        roundTripBody[provider.maxTokensField || "max_tokens"] = 64;
+        const roundTripResponse = await fetchWithRetry(provider.chatUrl, {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify(roundTripBody),
+          redirect: "error"
+        }, { attempts: 2, timeoutMs: 30000 });
+        const roundTripRaw = await limitedText(roundTripResponse, 1024 * 1024);
+        let roundTrip = {};
+        try { roundTrip = roundTripRaw ? JSON.parse(roundTripRaw) : {}; } catch {}
+        const finalMessage = roundTrip?.choices?.[0]?.message;
+        const roundTripText = normalizeWorkersAiContent(finalMessage?.content);
+        if (!roundTripResponse.ok || !roundTripText || (Array.isArray(finalMessage?.tool_calls) && finalMessage.tool_calls.length)) {
+          const reason = String(roundTrip?.error?.message || roundTrip?.message || "second tool round-trip failed").slice(0, 240);
+          return fail("LLM_PROVIDER_ROUNDTRIP_FAILED", "Gemini не прошёл второй шаг агента с результатом инструмента. Проверь модель и поддержку thought_signature. " + (roundTripResponse.status ? "HTTP " + roundTripResponse.status + " · " : "") + reason, 422);
+        }
       }
 
       const encrypted = await encryptValue(this.env.FACTORY_VAULT_KEY, token);
