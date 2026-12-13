@@ -951,10 +951,18 @@ async function callExternalLlmPool(control, configs, messages, tools, preferredP
   let retryableError = null;
   for (const config of ordered) {
     try {
+      if (config.anonymous === true) {
+        const claim = await control.claimAutoFreeAiProvider(config.provider, config.model);
+        if (!claim.allowed) {
+          retryableError = makeAiProviderRetryError(claim.retryAt, String(config.provider) + " free anonymous rate limit");
+          continue;
+        }
+      }
       const result = await callExternalLlm(control, config, messages, tools);
       if (config.anonymous === true) {
         await control.recordAutoFreeAiResult(config.provider, true, config.model, null);
       } else {
+        if (config.autoFree === true) await control.recordKeyedFreeAiResult(config.provider, true, config.model, null);
         const stored = await getStoredLlmProviderConfigs(storage);
         const refreshed = stored.map(item => item.provider === config.provider ? config : item);
         if (!refreshed.some(item => item.provider === config.provider)) refreshed.unshift(config);
@@ -970,6 +978,20 @@ async function callExternalLlmPool(control, configs, messages, tools, preferredP
           redactTeamSecrets(String(error?.message || error)).slice(0, 220),
           status
         );
+      } else if (config.autoFree === true) {
+        await control.recordKeyedFreeAiResult(
+          config.provider, false, config.model,
+          redactTeamSecrets(String(error?.message || error)).slice(0, 220),
+          status
+        );
+        if ([401, 402, 403, 404].includes(status)) {
+          const stored = await getStoredLlmProviderConfigs(storage);
+          const reason = redactTeamSecrets(String(error?.message || error)).slice(0, 220);
+          const disabled = stored.map(item => item.provider === config.provider
+            ? { ...item, disabledAt: now(), disabledReason: reason }
+            : item);
+          await saveLlmProviderConfigs(storage, disabled, preferredProvider);
+        }
       } else if ([401, 402, 403, 404].includes(status)) {
         const stored = await getStoredLlmProviderConfigs(storage);
         const reason = redactTeamSecrets(String(error?.message || error)).slice(0, 220);
@@ -2588,6 +2610,41 @@ export class FactoryControl extends DurableObject {
       if (config) output.push({ ...config, model: item.model, autoFree: true, freeVerifiedAt: item.verifiedAt });
     }
     return output;
+  }
+
+  async claimAutoFreeAiProvider(providerId, model) {
+    if (!["kilo_anonymous", "ovh_anonymous"].includes(String(providerId))) return { allowed: false, retryAt: Date.now() + 60 * 1000 };
+    const cooldown = providerId === "ovh_anonymous" ? 30 * 1000 : 3 * 1000;
+    this.autoFreeProviderClaims = this.autoFreeProviderClaims || new Map();
+    const key = String(providerId) + ":" + String(model || "");
+    const memoryNext = Number(this.autoFreeProviderClaims.get(key) || 0);
+    const storedNext = Number(await this.ctx.storage.get("free-ai:next:" + key) || 0);
+    const nextAt = Math.max(memoryNext, storedNext);
+    if (Date.now() < nextAt) return { allowed: false, retryAt: nextAt };
+    const reservedUntil = Date.now() + cooldown;
+    this.autoFreeProviderClaims.set(key, reservedUntil);
+    await this.ctx.storage.put("free-ai:next:" + key, reservedUntil);
+    return { allowed: true, retryAt: reservedUntil };
+  }
+
+  async recordKeyedFreeAiResult(providerId, success, model, error = null, status = 0) {
+    const state = await this.ctx.storage.get("free-ai:discovery");
+    if (!state) return;
+    const list = Array.isArray(state.keyedFreeModels) ? state.keyedFreeModels : [];
+    state.keyedFreeModels = list.map(item => {
+      if (item.provider !== providerId || item.model !== model) return item;
+      if (success) return { ...item, disabledAt: null, nextRetryAt: null, lastError: null, lastSuccessAt: now() };
+      const retryMs = status === 429 ? 60 * 60 * 1000 : [500, 502, 503, 504].includes(status) ? 15 * 60 * 1000 : 6 * 60 * 60 * 1000;
+      return {
+        ...item,
+        disabledAt: status && ![429, 500, 502, 503, 504].includes(status) ? now() : item.disabledAt || null,
+        nextRetryAt: Date.now() + retryMs,
+        lastError: String(error || "Provider temporarily unavailable").slice(0, 220),
+        lastFailureAt: now()
+      };
+    });
+    state.updatedAt = now();
+    await this.ctx.storage.put("free-ai:discovery", state);
   }
 
   async recordAutoFreeAiResult(providerId, success, model, error = null, status = 0) {
