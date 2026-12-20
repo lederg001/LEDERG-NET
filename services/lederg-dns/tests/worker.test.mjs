@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../worker.mjs';
+import { readFileSync } from 'node:fs';
 
 const dnsPacket = Uint8Array.from([0x12,0x34,0x01,0x00,0x00,0x01,0x00,0x00,0x00,0x00,0x00,0x00,0x03,0x77,0x77,0x77,0x07,0x65,0x78,0x61,0x6d,0x70,0x6c,0x65,0x03,0x63,0x6f,0x6d,0x00,0x00,0x01,0x00,0x01]);
 
@@ -156,3 +157,12 @@ test('sends an upstream timeout signal and keeps DoH responses uncacheable', asy
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
 });
 
+
+
+test('landing page provides a real DoH connection test and fastest-node copy action', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /id="testNodes"/);
+  assert.match(html, /id="copyFastest"/);
+  assert.match(html, /application\\/dns-message/);
+  assert.match(html, /node-status/);
+});
