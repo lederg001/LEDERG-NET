@@ -136,25 +136,46 @@ function getUpstreams(env) {
   return filtered.length ? filtered : DEFAULT_UPSTREAMS;
 }
 
-async function fetchDnsAnswer(fetcher, upstream, packet, signal) {
-  const result = await fetcher(upstream, {
-    method: 'POST',
-    headers: {
-      accept: 'application/dns-message',
-      'content-type': 'application/dns-message',
-    },
-    body: packet,
-    redirect: 'error',
-    signal,
-  });
+function encodeBase64Url(packet) {
+  let binary = '';
+  for (const value of packet) binary += String.fromCharCode(value);
+  return btoa(binary).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+}
 
-  if (!result.ok) throw new Error('upstream HTTP error');
-  const contentType = (result.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+async function validateDnsAnswer(response, packet) {
+  if (!response.ok) throw new Error('upstream HTTP error');
+  const contentType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
   if (contentType !== 'application/dns-message') throw new Error('upstream returned an unexpected content type');
-
-  const body = new Uint8Array(await result.arrayBuffer());
+  const body = new Uint8Array(await response.arrayBuffer());
   if (!isValidDnsResponse(packet, body)) throw new Error('upstream returned an invalid DNS response');
   return body;
+}
+
+async function fetchDnsAnswer(fetcher, upstream, packet, signal) {
+  try {
+    const response = await fetcher(upstream, {
+      method: 'POST',
+      headers: {
+        accept: 'application/dns-message',
+        'content-type': 'application/dns-message',
+      },
+      body: packet,
+      redirect: 'error',
+      signal,
+    });
+    return await validateDnsAnswer(response, packet);
+  } catch (postError) {
+    if (signal.aborted) throw postError;
+    const url = new URL(upstream);
+    url.searchParams.set('dns', encodeBase64Url(packet));
+    const response = await fetcher(url.toString(), {
+      method: 'GET',
+      headers: { accept: 'application/dns-message' },
+      redirect: 'error',
+      signal,
+    });
+    return validateDnsAnswer(response, packet);
+  }
 }
 
 async function fetchFastestDnsAnswer(fetcher, upstreams, packet) {
