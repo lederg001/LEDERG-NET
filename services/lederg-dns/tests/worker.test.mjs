@@ -46,6 +46,24 @@ test('a faster secondary upstream wins and cancels the slower request', async ()
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), valid);
 });
 
+
+test('accepts a DNS upstream response that canonicalizes QNAME letter case', async () => {
+  const mixedCaseQuery = Uint8Array.from(dnsPacket);
+  mixedCaseQuery[13] = 0x57;
+  mixedCaseQuery[14] = 0x57;
+  mixedCaseQuery[15] = 0x57;
+  mixedCaseQuery[17] = 0x45;
+  const canonicalResponse = Uint8Array.from([...dnsPacket.slice(0, 2), 0x81, 0x80, ...dnsPacket.slice(4)]);
+  const response = await worker.fetch(new Request('https://doh.ledergdns.cc.cd/dns-query', {
+    method: 'POST', headers: { 'content-type': 'application/dns-message' }, body: mixedCaseQuery,
+  }), env(async () => new Response(canonicalResponse, {
+    headers: { 'content-type': 'application/dns-message' },
+  })), ctx());
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), canonicalResponse);
+});
+
 test('GET DoH decodes RFC 8484 dns parameter and returns DNS wire format', async () => {
   let received;
   const responsePacket = Uint8Array.from([...dnsPacket.slice(0, 2), 0x81, 0x80, ...dnsPacket.slice(4)]);
