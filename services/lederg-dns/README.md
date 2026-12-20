@@ -60,13 +60,10 @@ The animated globe is a representative visualization of Cloudflare network metro
 | dns3 | https://lederg-dns-node.ledergdns3.workers.dev/dns-query | https://lederg-dns-node.ledergdns3.workers.dev/health |
 | dns4 | https://lederg-dns-node.ledergdns4.workers.dev/dns-query | https://lederg-dns-node.ledergdns4.workers.dev/health |
 | dns5 | https://lederg-dns-node.ledergdns5.workers.dev/dns-query | https://lederg-dns-node.ledergdns5.workers.dev/health |
+| dns6 | https://lederg-dns-node.ledergneiro6.workers.dev/dns-query | https://lederg-dns-node.ledergneiro6.workers.dev/health |
 | dns7 | https://lederg-dns-node.ledergdns7.workers.dev/dns-query | https://lederg-dns-node.ledergdns7.workers.dev/health |
 | dns8 | https://lederg-dns-node.ledergdns8.workers.dev/dns-query | https://lederg-dns-node.ledergdns8.workers.dev/health |
 
-Account dns6 was not reachable through the connected Cloudflare integration and is not counted as deployed.
+All eight secondary account workers are deployed and enabled. Each is an independent endpoint using Cloudflare Public DNS with Google Public DNS fallback.
 
 The edge nodes are independent public endpoints and currently use the same two public DoH upstreams. They do not automatically share traffic or quotas with the main Worker. A client, health-check monitor, or future resolver directory can select among them.
-
-| dns6 | https://lederg-dns-node.ledergneiro6.workers.dev/dns-query | https://lederg-dns-node.ledergneiro6.workers.dev/health |
-
-All eight secondary account workers have now been deployed and enabled. Each is an independent endpoint and uses Cloudflare Public DNS with Google Public DNS fallback.
