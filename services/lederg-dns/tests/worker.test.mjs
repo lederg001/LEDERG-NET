@@ -44,7 +44,7 @@ test('POST DoH retries the next upstream after a network failure', async () => {
 test('rejects malformed or oversized DNS messages', async () => {
   const bad = await worker.fetch(new Request('https://doh.ledergdns.cc.cd/dns-query?dns=AA'), env(async () => { throw new Error('must not fetch'); }), ctx());
   assert.equal(bad.status, 400);
-  const large = new Uint8Array(4097);
+  const large = new Uint8Array(65536);
   const tooLarge = await worker.fetch(new Request('https://doh.ledergdns.cc.cd/dns-query', {
     method: 'POST', headers: { 'content-type': 'application/dns-message' }, body: large,
   }), env(async () => { throw new Error('must not fetch'); }), ctx());
