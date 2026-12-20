@@ -78,17 +78,20 @@ test('GET DoH decodes RFC 8484 dns parameter and returns DNS wire format', async
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), responsePacket);
 });
 
-test('POST DoH retries the next upstream after a network failure', async () => {
+test('POST DoH retries the same upstream with GET after a network failure', async () => {
   const calls = [];
   const responsePacket = Uint8Array.from([...dnsPacket.slice(0, 2), 0x81, 0x80, ...dnsPacket.slice(4)]);
   const response = await worker.fetch(new Request('https://doh.ledergdns.cc.cd/dns-query', {
     method: 'POST', headers: { 'content-type': 'application/dns-message' }, body: dnsPacket,
-  }), env(async (url) => {
-    calls.push(url);
+  }), env(async (url, init) => {
+    calls.push({ url, method: init.method, redirect: init.redirect });
     if (calls.length === 1) throw new Error('upstream unavailable');
     return new Response(responsePacket, { headers: { 'content-type': 'application/dns-message' } });
   }), ctx());
-  assert.deepEqual(calls, ['https://upstream-one.example/dns-query', 'https://upstream-two.example/dns-query']);
+  assert.deepEqual(calls, [
+    { url: 'https://upstream-one.example/dns-query', method: 'POST', redirect: 'manual' },
+    { url: 'https://upstream-one.example/dns-query', method: 'GET', redirect: 'manual' },
+  ]);
   assert.equal(response.status, 200);
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), responsePacket);
 });
