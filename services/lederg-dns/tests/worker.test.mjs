@@ -28,7 +28,7 @@ test('GET DoH decodes RFC 8484 dns parameter and returns DNS wire format', async
 
 test('POST DoH retries the next upstream after a network failure', async () => {
   const calls = [];
-  const responsePacket = Uint8Array.from([0x12,0x34,0x81,0x80,0x00,0x01,0x00,0x01,0x00,0x00,0x00,0x00]);
+  const responsePacket = Uint8Array.from([...dnsPacket.slice(0, 2), 0x81, 0x80, ...dnsPacket.slice(4)]);
   const response = await worker.fetch(new Request('https://doh.ledergdns.cc.cd/dns-query', {
     method: 'POST', headers: { 'content-type': 'application/dns-message' }, body: dnsPacket,
   }), env(async (url) => {
