@@ -122,7 +122,7 @@ function getUpstreams(env) {
   }
   if (!Array.isArray(configured) || configured.length === 0) configured = DEFAULT_UPSTREAMS;
 
-  return [...new Set(configured.filter((value) => {
+  const filtered = [...new Set(configured.filter((value) => {
     if (typeof value !== 'string') return false;
     try {
       const url = new URL(value);
@@ -131,6 +131,7 @@ function getUpstreams(env) {
       return false;
     }
   }))];
+  return filtered.length ? filtered : DEFAULT_UPSTREAMS;
 }
 
 async function fetchDnsAnswer(fetcher, upstream, packet) {
