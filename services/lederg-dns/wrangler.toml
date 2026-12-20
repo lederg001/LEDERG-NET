@@ -1,0 +1,4 @@
+name = "lederg-dns"
+main = "worker.mjs"
+compatibility_date = "2026-12-20"
+workers_dev = true
