@@ -100,7 +100,7 @@ const SITE_URL = 'https://raw.githubusercontent.com/lederg001/LEDERG-NET/main/se
 async function handleWebsite(request, env = {}, ctx = {}) {
   const url = new URL(request.url);
   if (url.pathname === '/' || url.pathname === '/index.html') {
-    const cacheKey = new Request('https://ledergdns.cc.cd/__site_cache/index.html');
+    const cacheKey = new Request('https://ledergdns.cc.cd/__site_cache/index-lederg-network-v2.html');
     const edgeCache = typeof caches !== 'undefined' ? caches.default : null;
     if (edgeCache) {
       const cached = await edgeCache.match(cacheKey);
