@@ -2,7 +2,7 @@ const DEFAULT_UPSTREAMS = [
   'https://cloudflare-dns.com/dns-query',
   'https://dns.google/dns-query',
 ];
-const MAX_DNS_MESSAGE_SIZE = 4096;
+const MAX_DNS_MESSAGE_SIZE = 65535;
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
