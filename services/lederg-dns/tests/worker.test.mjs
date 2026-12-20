@@ -239,3 +239,43 @@ test('node template uses a faster secondary upstream and cancels the slower requ
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test('falls back to RFC 8484 GET when an upstream rejects POST', async () => {
+  const calls = [];
+  const valid = Uint8Array.from([...dnsPacket.slice(0, 2), 0x81, 0x80, ...dnsPacket.slice(4)]);
+  const response = await worker.fetch(new Request('https://doh.ledergdns.cc.cd/dns-query', {
+    method: 'POST', headers: { 'content-type': 'application/dns-message' }, body: dnsPacket,
+  }), env(async (url, init) => {
+    calls.push({ url, method: init.method });
+    if (init.method === 'POST') return new Response('POST not supported', { status: 405 });
+    assert.match(url, /[?&]dns=/);
+    return new Response(valid, { headers: { 'content-type': 'application/dns-message' } });
+  }), ctx());
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(calls.map((item) => item.method), ['POST', 'GET']);
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), valid);
+});
+
+test('node template accepts a canonicalized case-insensitive DNS question', async () => {
+  const mixedCaseQuery = Uint8Array.from(dnsPacket);
+  mixedCaseQuery[13] = 0x57;
+  mixedCaseQuery[14] = 0x57;
+  mixedCaseQuery[15] = 0x57;
+  mixedCaseQuery[17] = 0x45;
+  const canonicalResponse = Uint8Array.from([...dnsPacket.slice(0, 2), 0x81, 0x80, ...dnsPacket.slice(4)]);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(canonicalResponse, {
+    headers: { 'content-type': 'application/dns-message' },
+  });
+  try {
+    const response = await nodeWorker.fetch(new Request('https://node.example/dns-query', {
+      method: 'POST', headers: { 'content-type': 'application/dns-message' }, body: mixedCaseQuery,
+    }), {}, ctx());
+    assert.equal(response.status, 200);
+    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), canonicalResponse);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
