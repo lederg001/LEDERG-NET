@@ -355,7 +355,7 @@ function adaptiveHedgeDelay(upstreams) {
     .map((upstream) => upstreamState(upstream))
     .filter((state) => Number.isFinite(state.ewmaMs) && state.cooldownUntil <= now)
     .map((state) => state.ewmaMs);
-  if (known.length === 0) return 120;
+  if (known.length === 0) return UPSTREAM_HEDGE_DELAY_MS;
   return Math.max(70, Math.min(180, Math.round(Math.min(...known) * 1.5)));
 }
 
