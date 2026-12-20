@@ -1,11 +1,13 @@
 const DEFAULT_UPSTREAMS = [
   'https://cloudflare-dns.com/dns-query',
   'https://dns.google/dns-query',
+  'https://dns10.quad9.net/dns-query',
 ];
 const NODE_ID = 'DNS_NODE';
 const MAX_DNS_MESSAGE_SIZE = 65535;
 const MAX_QUESTIONS = 4;
 const UPSTREAM_TIMEOUT_MS = 2500;
+const UPSTREAM_HEDGE_DELAY_MS = 180;
 
 function securityHeaders(extra = {}) {
   return {
@@ -99,28 +101,92 @@ function corsHeaders(extra = {}) {
   });
 }
 
-async function fetchDnsAnswer(upstream, packet) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort('upstream timeout'), UPSTREAM_TIMEOUT_MS);
-  try {
-    const result = await fetch(upstream, {
-      method: 'POST',
-      headers: { accept: 'application/dns-message', 'content-type': 'application/dns-message' },
-      body: packet,
-      redirect: 'error',
-      signal: controller.signal,
-    });
-    if (!result.ok) throw new Error('upstream HTTP error');
-    if ((result.headers.get('content-type') || '').split(';')[0].trim().toLowerCase() !== 'application/dns-message') {
-      throw new Error('unexpected upstream content type');
-    }
-    const body = new Uint8Array(await result.arrayBuffer());
-    if (!isValidDnsResponse(packet, body)) throw new Error('invalid upstream DNS response');
-    return body;
-  } finally {
-    clearTimeout(timeout);
+async function fetchDnsAnswer(upstream, packet, signal) {
+  const result = await fetch(upstream, {
+    method: 'POST',
+    headers: { accept: 'application/dns-message', 'content-type': 'application/dns-message' },
+    body: packet,
+    redirect: 'error',
+    signal,
+  });
+  if (!result.ok) throw new Error('upstream HTTP error');
+  if ((result.headers.get('content-type') || '').split(';')[0].trim().toLowerCase() !== 'application/dns-message') {
+    throw new Error('unexpected upstream content type');
   }
+  const body = new Uint8Array(await result.arrayBuffer());
+  if (!isValidDnsResponse(packet, body)) throw new Error('invalid upstream DNS response');
+  return body;
 }
+
+async function fetchFastestDnsAnswer(upstreams, packet) {
+  return new Promise((resolve, reject) => {
+    const attempts = [];
+    let nextIndex = 0;
+    let active = 0;
+    let settled = false;
+    let hedgeTimer = null;
+    let lastError = new Error('All DNS upstreams failed');
+
+    const clearAttempts = (winner) => {
+      if (hedgeTimer !== null) {
+        clearTimeout(hedgeTimer);
+        hedgeTimer = null;
+      }
+      for (const attempt of attempts) {
+        clearTimeout(attempt.timeout);
+        if (attempt.controller !== winner) attempt.controller.abort('another upstream answered first');
+      }
+    };
+
+    const maybeReject = () => {
+      if (!settled && active === 0 && nextIndex >= upstreams.length) {
+        settled = true;
+        clearAttempts(null);
+        reject(lastError);
+      }
+    };
+
+    const launch = () => {
+      if (settled || nextIndex >= upstreams.length) return;
+      if (hedgeTimer !== null) {
+        clearTimeout(hedgeTimer);
+        hedgeTimer = null;
+      }
+
+      const upstream = upstreams[nextIndex++];
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort('upstream timeout'), UPSTREAM_TIMEOUT_MS);
+      attempts.push({ controller, timeout });
+      active += 1;
+
+      fetchDnsAnswer(upstream, packet, controller.signal)
+        .then((body) => {
+          if (settled) return;
+          settled = true;
+          clearAttempts(controller);
+          resolve({ body, upstream });
+        })
+        .catch((error) => {
+          clearTimeout(timeout);
+          active -= 1;
+          lastError = error;
+          if (settled) return;
+          if (nextIndex < upstreams.length) launch();
+          else maybeReject();
+        });
+
+      if (nextIndex < upstreams.length) {
+        hedgeTimer = setTimeout(() => {
+          hedgeTimer = null;
+          launch();
+        }, UPSTREAM_HEDGE_DELAY_MS);
+      }
+    };
+
+    launch();
+  });
+}
+
 
 export default {
   async fetch(request) {
@@ -137,11 +203,13 @@ export default {
           city: typeof request.cf?.city === 'string' ? request.cf.city : null,
           country: typeof request.cf?.country === 'string' ? request.cf.country : null,
         },
-        upstreams: ['Primary Public Resolver', 'Secondary Public Resolver'],
+        upstreams: DEFAULT_UPSTREAMS.map((value) => new URL(value).hostname),
+        strategy: 'fastest-valid-response with staggered failover',
       }), {
         headers: securityHeaders({
           'content-type': 'application/json; charset=utf-8',
           'cache-control': 'no-store',
+          'access-control-allow-origin': '*',
         }),
       });
     }
@@ -184,20 +252,19 @@ export default {
     if (!isValidDnsQuery(packet)) {
       return new Response('Invalid DNS query message', { status: 400, headers: corsHeaders() });
     }
-    for (const upstream of DEFAULT_UPSTREAMS) {
-      try {
-        const answer = await fetchDnsAnswer(upstream, packet);
-        return new Response(answer, {
-          status: 200,
-          headers: corsHeaders({
-            'content-type': 'application/dns-message',
-            'cache-control': 'no-store',
-            'x-lederg-dns-node': NODE_ID,
-          }),
-        });
-      } catch {
-        lastFailure = true;
-      }
+    try {
+      const { body, upstream } = await fetchFastestDnsAnswer(DEFAULT_UPSTREAMS, packet);
+      return new Response(body, {
+        status: 200,
+        headers: corsHeaders({
+          'content-type': 'application/dns-message',
+          'cache-control': 'no-store',
+          'x-lederg-dns-node': NODE_ID,
+          'x-lederg-dns-upstream': new URL(upstream).hostname,
+        }),
+      });
+    } catch {
+      // All configured resolvers failed or returned invalid DNS data.
     }
 
     return new Response(JSON.stringify({
