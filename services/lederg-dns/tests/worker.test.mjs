@@ -7,10 +7,41 @@ const dnsPacket = Uint8Array.from([0x12,0x34,0x01,0x00,0x00,0x01,0x00,0x00,0x00,
 function base64url(bytes) {
   return Buffer.from(bytes).toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
-function env(fetchImpl) {
-  return { UPSTREAMS: ['https://upstream-one.example/dns-query', 'https://upstream-two.example/dns-query'], FETCH: fetchImpl };
+function env(fetchImpl, upstreams = ['https://upstream-one.example/dns-query', 'https://upstream-two.example/dns-query']) {
+  return { UPSTREAMS: upstreams, FETCH: fetchImpl };
 }
 function ctx() { return { waitUntil() {} }; }
+
+test('a faster secondary upstream wins and cancels the slower request', async () => {
+  const valid = Uint8Array.from([...dnsPacket.slice(0, 2), 0x81, 0x80, ...dnsPacket.slice(4)]);
+  const calls = [];
+  let primarySignal;
+  const response = await worker.fetch(new Request('https://doh.ledergdns.cc.cd/dns-query', {
+    method: 'POST', headers: { 'content-type': 'application/dns-message' }, body: dnsPacket,
+  }), env(async (url, init) => {
+    calls.push(url);
+    if (url.includes('upstream-one')) {
+      primarySignal = init.signal;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => resolve(new Response(valid, { headers: { 'content-type': 'application/dns-message' } })), 500);
+        init.signal.addEventListener('abort', () => {
+          clearTimeout(timer);
+          reject(new Error('slower request cancelled'));
+        }, { once: true });
+      });
+    }
+    return new Response(valid, { headers: { 'content-type': 'application/dns-message' } });
+  }), ctx());
+
+  assert.deepEqual(calls, [
+    'https://upstream-one.example/dns-query',
+    'https://upstream-two.example/dns-query',
+  ]);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('x-lederg-dns-upstream'), 'upstream-two.example');
+  assert.equal(primarySignal.aborted, true);
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), valid);
+});
 
 test('GET DoH decodes RFC 8484 dns parameter and returns DNS wire format', async () => {
   let received;
