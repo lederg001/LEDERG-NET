@@ -1,6 +1,6 @@
 # LEDERG DNS
 
-LEDERG DNS is a DNS-over-HTTPS service. The main endpoint implements RFC 8484 and serves the project landing page.
+LEDERG DNS is a DNS-over-HTTPS service. The main endpoint implements RFC 8484 and serves the complete landing page directly from the Cloudflare Worker. The HTML, logo and diagnostics code are embedded in the Worker deployment; GitHub is used as source control only, with no GitHub fetch at runtime.
 
 ## Public endpoints
 
