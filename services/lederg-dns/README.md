@@ -66,3 +66,7 @@ The animated globe is a representative visualization of Cloudflare network metro
 Account dns6 was not reachable through the connected Cloudflare integration and is not counted as deployed.
 
 The edge nodes are independent public endpoints and currently use the same two public DoH upstreams. They do not automatically share traffic or quotas with the main Worker. A client, health-check monitor, or future resolver directory can select among them.
+
+| dns6 | https://lederg-dns-node.ledergneiro6.workers.dev/dns-query | https://lederg-dns-node.ledergneiro6.workers.dev/health |
+
+All eight secondary account workers have now been deployed and enabled. Each is an independent endpoint and uses Cloudflare Public DNS with Google Public DNS fallback.
