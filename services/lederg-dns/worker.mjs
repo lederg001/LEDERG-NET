@@ -339,7 +339,7 @@ async function handleWebsite(request, env = {}) {
 
   if (url.pathname === '/health' || url.pathname === '/api/edge') {
     const cf = request.cf || env.TEST_CF || {};
-    return jsonResponse({
+    const health = {
       service: 'LEDERG DNS',
       status: 'online',
       protocol: 'DNS-over-HTTPS (RFC 8484)',
@@ -351,10 +351,37 @@ async function handleWebsite(request, env = {}) {
         country: typeof cf.country === 'string' ? cf.country : null,
         region: typeof cf.region === 'string' ? cf.region : null,
       },
-      upstreams: DEFAULT_UPSTREAMS.map((value) => new URL(value).hostname),
-      strategy: 'fastest-valid-response with staggered failover',
+      upstreams: getUpstreams(env).map((value) => new URL(value).hostname),
+      strategy: 'fastest-valid-response with POST-to-GET fallback',
       checkedAt: new Date().toISOString(),
-    });
+    };
+
+    if (url.searchParams.get('probe') === '1') {
+      const probePacket = Uint8Array.from([
+        0x4c, 0x44, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x07, 0x65, 0x78, 0x61, 0x6d, 0x70, 0x6c, 0x65, 0x03, 0x63, 0x6f, 0x6d, 0x00,
+        0x00, 0x01, 0x00, 0x01,
+      ]);
+      const fetcher = typeof env.FETCH === 'function' ? env.FETCH : fetch;
+      health.probe = await Promise.all(getUpstreams(env).map(async (upstream) => {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort('diagnostic timeout'), 5000);
+        try {
+          const body = await fetchDnsAnswer(fetcher, upstream, probePacket, controller.signal);
+          return { upstream: new URL(upstream).hostname, ok: true, responseBytes: body.byteLength };
+        } catch (error) {
+          return {
+            upstream: new URL(upstream).hostname,
+            ok: false,
+            error: String(error?.message || error).slice(0, 180),
+          };
+        } finally {
+          clearTimeout(timeout);
+        }
+      }));
+    }
+
+    return jsonResponse(health);
   }
 
   if (url.pathname === '/robots.txt') {
