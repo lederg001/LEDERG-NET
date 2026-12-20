@@ -299,12 +299,12 @@ function corsHeadersWithDns(extra) {
   });
 }
 
-const SITE_URL = 'https://raw.githubusercontent.com/lederg001/LEDERG-NET/main/services/lederg-dns/index.html?v=lederg-dns-avatar-20261220';
+const SITE_URL = 'https://raw.githubusercontent.com/lederg001/LEDERG-NET/main/services/lederg-dns/index.html?v=lederg-dns-adaptive-tester-20261220';
 
 async function handleWebsite(request, env = {}, ctx = {}) {
   const url = new URL(request.url);
   if (url.pathname === '/' || url.pathname === '/index.html') {
-    const cacheKey = new Request('https://ledergdns.cc.cd/__site_cache/index-lederg-network-avatar-v4.html');
+    const cacheKey = new Request('https://ledergdns.cc.cd/__site_cache/index-lederg-network-adaptive-v5.html');
     const edgeCache = typeof caches !== 'undefined' ? caches.default : null;
     if (edgeCache) {
       const cached = await edgeCache.match(cacheKey);
