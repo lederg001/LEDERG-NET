@@ -3,15 +3,26 @@ const DEFAULT_UPSTREAMS = [
   'https://dns.google/dns-query',
 ];
 const MAX_DNS_MESSAGE_SIZE = 65535;
+const MAX_QUESTIONS = 4;
+const UPSTREAM_TIMEOUT_MS = 2500;
+
+function securityHeaders(extra = {}) {
+  return {
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+    'strict-transport-security': 'max-age=31536000; includeSubDomains',
+    ...extra,
+  };
+}
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: {
+    headers: securityHeaders({
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
       'access-control-allow-origin': '*',
-    },
+    }),
   });
 }
 
@@ -29,104 +40,242 @@ function decodeBase64Url(value) {
 }
 
 function corsHeaders() {
-  return {
+  return securityHeaders({
     'access-control-allow-origin': '*',
     'access-control-allow-methods': 'GET, POST, OPTIONS',
     'access-control-allow-headers': 'content-type, accept',
     'access-control-max-age': '86400',
-  };
+  });
+}
+
+function readDnsName(packet, start) {
+  let offset = start;
+  let nextOffset = null;
+  let jumps = 0;
+  const labels = [];
+
+  while (offset < packet.length) {
+    const length = packet[offset];
+    if (length === 0) {
+      return { labels, nextOffset: nextOffset === null ? offset + 1 : nextOffset };
+    }
+
+    if ((length & 0xc0) === 0xc0) {
+      if (offset + 1 >= packet.length) return null;
+      const pointer = ((length & 0x3f) << 8) | packet[offset + 1];
+      if (pointer >= packet.length || ++jumps > 16) return null;
+      if (nextOffset === null) nextOffset = offset + 2;
+      offset = pointer;
+      continue;
+    }
+
+    if ((length & 0xc0) !== 0 || length > 63 || offset + 1 + length > packet.length) return null;
+    labels.push(Array.from(packet.subarray(offset + 1, offset + 1 + length)));
+    offset += length + 1;
+  }
+  return null;
+}
+
+function dnsQuestions(packet) {
+  if (packet.byteLength < 12) return null;
+  const count = (packet[4] << 8) | packet[5];
+  if (count < 1 || count > MAX_QUESTIONS) return null;
+
+  const questions = [];
+  let offset = 12;
+  for (let i = 0; i < count; i += 1) {
+    const name = readDnsName(packet, offset);
+    if (!name || name.nextOffset + 4 > packet.length) return null;
+    const type = (packet[name.nextOffset] << 8) | packet[name.nextOffset + 1];
+    const klass = (packet[name.nextOffset + 2] << 8) | packet[name.nextOffset + 3];
+    questions.push({ labels: name.labels, type, klass });
+    offset = name.nextOffset + 4;
+  }
+  return questions;
+}
+
+function isValidDnsQuery(packet) {
+  if (!(packet instanceof Uint8Array) || packet.byteLength < 12 || packet.byteLength > MAX_DNS_MESSAGE_SIZE) return false;
+  const flags = (packet[2] << 8) | packet[3];
+  const opcode = (flags >> 11) & 0x0f;
+  return (flags & 0x8000) === 0 && opcode === 0 && dnsQuestions(packet) !== null;
+}
+
+function isValidDnsResponse(query, response) {
+  if (!(response instanceof Uint8Array) || response.byteLength < 12 || response.byteLength > MAX_DNS_MESSAGE_SIZE) return false;
+  const queryFlags = (query[2] << 8) | query[3];
+  const responseFlags = (response[2] << 8) | response[3];
+  if ((response[2] & 0x80) === 0) return false;
+  if (query[0] !== response[0] || query[1] !== response[1]) return false;
+  if (((queryFlags >> 11) & 0x0f) !== ((responseFlags >> 11) & 0x0f)) return false;
+
+  const queryQuestions = dnsQuestions(query);
+  const responseQuestions = dnsQuestions(response);
+  if (!queryQuestions || !responseQuestions || queryQuestions.length !== responseQuestions.length) return false;
+  return JSON.stringify(queryQuestions) === JSON.stringify(responseQuestions);
+}
+
+function getUpstreams(env) {
+  let configured = env.UPSTREAMS;
+  if (typeof configured === 'string') {
+    configured = configured.split(',').map((value) => value.trim()).filter(Boolean);
+  }
+  if (!Array.isArray(configured) || configured.length === 0) configured = DEFAULT_UPSTREAMS;
+
+  return [...new Set(configured.filter((value) => {
+    if (typeof value !== 'string') return false;
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' && !url.username && !url.password;
+    } catch {
+      return false;
+    }
+  }))];
+}
+
+async function fetchDnsAnswer(fetcher, upstream, packet) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort('upstream timeout'), UPSTREAM_TIMEOUT_MS);
+  try {
+    const result = await fetcher(upstream, {
+      method: 'POST',
+      headers: {
+        accept: 'application/dns-message',
+        'content-type': 'application/dns-message',
+      },
+      body: packet,
+      redirect: 'error',
+      signal: controller.signal,
+    });
+
+    if (!result.ok) throw new Error('upstream HTTP error');
+    const contentType = (result.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (contentType !== 'application/dns-message') throw new Error('upstream returned an unexpected content type');
+
+    const body = new Uint8Array(await result.arrayBuffer());
+    if (!isValidDnsResponse(packet, body)) throw new Error('upstream returned an invalid DNS response');
+    return body;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 async function handleDnsQuery(request, env) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders() });
   if (request.method !== 'GET' && request.method !== 'POST') {
-    return new Response('Method not allowed', { status: 405, headers: { allow: 'GET, POST, OPTIONS' } });
+    return new Response('Method not allowed', {
+      status: 405,
+      headers: corsHeadersWithAllow(),
+    });
   }
+
   let packet;
   if (request.method === 'GET') {
-    packet = decodeBase64Url(new URL(request.url).searchParams.get('dns'));
-    if (!packet) return new Response('Invalid dns query parameter', { status: 400 });
+    const encoded = new URL(request.url).searchParams.get('dns');
+    if (!encoded || encoded.length > Math.ceil(MAX_DNS_MESSAGE_SIZE * 4 / 3) + 4) {
+      return new Response('Invalid dns query parameter', { status: 400, headers: corsHeaders() });
+    }
+    packet = decodeBase64Url(encoded);
   } else {
     const contentType = (request.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
     if (contentType !== 'application/dns-message') {
-      return new Response('Content-Type must be application/dns-message', { status: 415 });
+      return new Response('Content-Type must be application/dns-message', { status: 415, headers: corsHeaders() });
+    }
+    const contentLength = Number(request.headers.get('content-length') || 0);
+    if (contentLength > MAX_DNS_MESSAGE_SIZE) {
+      return new Response('DNS message is too large', { status: 413, headers: corsHeaders() });
     }
     packet = new Uint8Array(await request.arrayBuffer());
   }
-  if (packet.byteLength < 12) return new Response('DNS message is shorter than the DNS header', { status: 400 });
-  if (packet.byteLength > MAX_DNS_MESSAGE_SIZE) return new Response('DNS message is too large', { status: 413 });
 
-  const upstreams = Array.isArray(env.UPSTREAMS) && env.UPSTREAMS.length ? env.UPSTREAMS : DEFAULT_UPSTREAMS;
+  if (!packet || packet.byteLength < 12 || !isValidDnsQuery(packet)) {
+    return new Response('Invalid DNS query message', { status: 400, headers: corsHeaders() });
+  }
+  if (packet.byteLength > MAX_DNS_MESSAGE_SIZE) {
+    return new Response('DNS message is too large', { status: 413, headers: corsHeaders() });
+  }
+
+  const upstreams = getUpstreams(env);
   const fetcher = typeof env.FETCH === 'function' ? env.FETCH : fetch;
   let lastError;
   for (const upstream of upstreams) {
     try {
-      const result = await fetcher(upstream, {
-        method: 'POST',
-        headers: { accept: 'application/dns-message', 'content-type': 'application/dns-message' },
-        body: packet,
-      });
-      if (!result.ok) {
-        lastError = new Error('Upstream returned HTTP ' + result.status);
-        continue;
-      }
-      const body = await result.arrayBuffer();
-      if (body.byteLength < 12 || body.byteLength > MAX_DNS_MESSAGE_SIZE) {
-        lastError = new Error('Upstream returned an invalid DNS message size');
-        continue;
-      }
+      const body = await fetchDnsAnswer(fetcher, upstream, packet);
       return new Response(body, {
         status: 200,
-        headers: {
-          ...corsHeaders(),
+        headers: corsHeadersWithDns({
           'content-type': 'application/dns-message',
           'cache-control': 'no-store',
           'x-lederg-dns-node': env.NODE_ID || 'main-edge',
-        },
+        }),
       });
     } catch (error) {
       lastError = error;
     }
   }
+
   return jsonResponse({
-    error: 'All configured DNS upstreams are unavailable',
+    error: 'DNS service temporarily unavailable',
     node: env.NODE_ID || 'main-edge',
-    detail: lastError ? String(lastError.message || lastError) : 'unknown upstream error',
   }, 502);
 }
 
-const SITE_URL = 'https://raw.githubusercontent.com/lederg001/LEDERG-NET/main/services/lederg-dns/index.html?v=lederg-dns-network-brand-20261220';
+function corsHeadersWithAllow() {
+  return { ...corsHeaders(), allow: 'GET, POST, OPTIONS' };
+}
+
+function corsHeadersWithDns(extra) {
+  return securityHeaders({
+    ...corsHeaders(),
+    ...extra,
+  });
+}
+
+const SITE_URL = 'https://raw.githubusercontent.com/lederg001/LEDERG-NET/main/services/lederg-dns/index.html?v=lederg-dns-network-secure-20261220';
 
 async function handleWebsite(request, env = {}, ctx = {}) {
   const url = new URL(request.url);
   if (url.pathname === '/' || url.pathname === '/index.html') {
-    const cacheKey = new Request('https://ledergdns.cc.cd/__site_cache/index-lederg-network-v2.html');
+    const cacheKey = new Request('https://ledergdns.cc.cd/__site_cache/index-lederg-network-secure-v3.html');
     const edgeCache = typeof caches !== 'undefined' ? caches.default : null;
     if (edgeCache) {
       const cached = await edgeCache.match(cacheKey);
       if (cached) return cached;
     }
+
     const siteFetcher = typeof env.SITE_FETCH === 'function' ? env.SITE_FETCH : fetch;
     try {
-      const source = await siteFetcher(SITE_URL, { headers: { accept: 'text/html' }, cf: { cacheTtl: 120, cacheEverything: true } });
-      if (!source.ok) throw new Error('GitHub source returned HTTP ' + source.status);
+      const source = await siteFetcher(SITE_URL, {
+        headers: { accept: 'text/html' },
+        cf: { cacheTtl: 120, cacheEverything: true },
+      });
+      if (!source.ok) throw new Error('site source unavailable');
+
       const page = new Response(await source.text(), {
-        headers: {
+        headers: securityHeaders({
           'content-type': 'text/html; charset=utf-8',
           'cache-control': 'public, max-age=60',
-          'x-content-type-options': 'nosniff',
-          'referrer-policy': 'strict-origin-when-cross-origin',
-        },
+          'content-security-policy': "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self' https:; base-uri 'self'; frame-ancestors 'none'",
+          'x-frame-options': 'DENY',
+          'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+        }),
       });
-      if (edgeCache && ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(edgeCache.put(cacheKey, page.clone()));
+      if (edgeCache && ctx && typeof ctx.waitUntil === 'function') {
+        ctx.waitUntil(edgeCache.put(cacheKey, page.clone()));
+      }
       return page;
     } catch {
       return new Response('<!doctype html><title>LEDERG DNS</title><h1>LEDERG DNS</h1><p>Website assets are temporarily unavailable. The DNS service may still be online.</p>', {
         status: 503,
-        headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
+        headers: securityHeaders({
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'no-store',
+          'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+        }),
       });
     }
   }
+
   if (url.pathname === '/health' || url.pathname === '/api/edge') {
     const cf = request.cf || env.TEST_CF || {};
     return jsonResponse({
@@ -145,10 +294,13 @@ async function handleWebsite(request, env = {}, ctx = {}) {
       checkedAt: new Date().toISOString(),
     });
   }
+
   if (url.pathname === '/robots.txt') {
-    return new Response('User-agent: *\nAllow: /\n', { headers: { 'content-type': 'text/plain; charset=utf-8' } });
+    return new Response('User-agent: *\\nAllow: /\\n', {
+      headers: securityHeaders({ 'content-type': 'text/plain; charset=utf-8' }),
+    });
   }
-  return new Response('Not found', { status: 404 });
+  return new Response('Not found', { status: 404, headers: securityHeaders() });
 }
 
 export default {
