@@ -35,7 +35,7 @@ function readDnsName(packet, start) {
       continue;
     }
     if ((length & 0xc0) !== 0 || length > 63 || offset + 1 + length > packet.length) return null;
-    labels.push(Array.from(packet.subarray(offset + 1, offset + 1 + length)));
+    labels.push(Array.from(packet.subarray(offset + 1, offset + 1 + length), (value) => value >= 0x41 && value <= 0x5a ? value + 0x20 : value));
     offset += length + 1;
   }
   return null;
