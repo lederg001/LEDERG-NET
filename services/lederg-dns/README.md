@@ -13,11 +13,14 @@ LEDERG DNS is a DNS-over-HTTPS service. The main endpoint implements RFC 8484 an
 - Supports RFC 8484 GET (`dns` base64url parameter) and POST (`application/dns-message`).
 - Domain-category filtering is disabled.
 - Queries use three public DoH upstreams: Cloudflare DNS, Google Public DNS, and Quad9's no-threat-blocking endpoint.
-- The first resolver starts immediately; additional resolvers are staggered by 180 ms. If an attempt fails or returns invalid DNS data, the next resolver starts immediately. The first valid answer wins and outstanding attempts are aborted.
-- Each upstream attempt has a 2.5-second timeout. The response includes `x-lederg-dns-upstream` to identify the resolver that answered.
+- Upstream selection uses per-isolate exponentially weighted latency (EWMA). The first request uses configured resolver order; after a valid answer, the fastest healthy upstream is preferred for subsequent requests in that Worker isolate.
+- Requests use a hedged race: the first resolver starts immediately, and the next starts after an adaptive 70–180 ms delay (120 ms baseline). A failed resolver is tried again after the other candidates; repeated failures trigger an exponential cooldown up to 30 seconds. No resolver is permanently removed.
+- The first valid DNS response wins and outstanding attempts are aborted. Each upstream attempt has a 2.5-second timeout. The response includes `x-lederg-dns-upstream` to identify the resolver that answered.
+- A bounded, per-isolate positive-answer cache can answer repeat queries without contacting an upstream. It stores only validated NOERROR responses with answers and nonzero TTLs, uses the lowest resource-record TTL, decrements TTLs on cache hits, and rewrites the transaction ID for each client request.
+- The cache is limited to 128 entries, 2 MiB total and 30 seconds maximum lifetime. Truncated, negative, oversized, ECS-bearing and zero-TTL responses are not cached. Cache memory is local to an active Worker isolate; it is not shared across edge locations or nodes and is cleared when an isolate is recycled.
+- DNS answers still carry `Cache-Control: no-store`, so intermediary HTTP caches do not retain queries or responses. The in-memory resolver cache is separate from HTTP caching.
 - Responses are checked for DNS transaction ID, response flag, opcode, question count, and matching question contents before being returned.
-- DNS messages are not intentionally stored by the Worker; every response is marked `no-store`. Upstream resolver privacy policies also apply.
-- The initial implementation accepts DNS messages up to 65535 bytes and allows up to four questions per request.
+- DNS messages up to 65535 bytes and up to four questions per request remain accepted; only messages up to 4096 bytes are eligible for the local positive-answer cache. Upstream resolver privacy policies also apply.
 - This is a DoH gateway to public upstream resolvers, not yet an independent recursive resolver.
 
 ## Transport security
