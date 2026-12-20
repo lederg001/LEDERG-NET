@@ -318,3 +318,21 @@ test('health probe reports the result of each configured resolver independently'
   assert.ok(data.probe.every((item) => item.ok));
   assert.equal(attempted.length, 2);
 });
+
+
+test('health probe reports independent upstream results using valid DNS packets', async () => {
+  const calls = [];
+  const response = await worker.fetch(new Request('https://ledergdns.cc.cd/health?probe=1'), env(async (url, init) => {
+    calls.push(url);
+    const packet = new Uint8Array(init.body);
+    packet[2] |= 0x80;
+    packet[3] |= 0x80;
+    return new Response(packet, { headers: { 'content-type': 'application/dns-message' } });
+  }), ctx());
+  const data = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(data.probe.length, 2);
+  assert.ok(data.probe.every((item) => item.ok && item.responseBytes >= 12));
+  assert.equal(calls.length, 2);
+});
