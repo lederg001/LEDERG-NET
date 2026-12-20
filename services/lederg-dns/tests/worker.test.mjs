@@ -322,8 +322,10 @@ test('health probe reports the result of each configured resolver independently'
 
 test('health probe reports independent upstream results using valid DNS packets', async () => {
   const calls = [];
+  const redirects = [];
   const response = await worker.fetch(new Request('https://ledergdns.cc.cd/health?probe=1'), env(async (url, init) => {
     calls.push(url);
+    redirects.push(init.redirect);
     const packet = new Uint8Array(init.body);
     packet[2] |= 0x80;
     packet[3] |= 0x80;
@@ -335,4 +337,5 @@ test('health probe reports independent upstream results using valid DNS packets'
   assert.equal(data.probe.length, 2);
   assert.ok(data.probe.every((item) => item.ok && item.responseBytes >= 12));
   assert.equal(calls.length, 2);
+  assert.deepEqual(redirects, ['manual', 'manual']);
 });
