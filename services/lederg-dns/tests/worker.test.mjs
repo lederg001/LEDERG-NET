@@ -247,7 +247,7 @@ test('falls back to RFC 8484 GET when an upstream rejects POST', async () => {
   const response = await worker.fetch(new Request('https://doh.ledergdns.cc.cd/dns-query', {
     method: 'POST', headers: { 'content-type': 'application/dns-message' }, body: dnsPacket,
   }), env(async (url, init) => {
-    calls.push({ url, method: init.method });
+    calls.push({ url, method: init.method, redirect: init.redirect });
     if (init.method === 'POST') return new Response('POST not supported', { status: 405 });
     assert.match(url, /[?&]dns=/);
     return new Response(valid, { headers: { 'content-type': 'application/dns-message' } });
@@ -255,6 +255,7 @@ test('falls back to RFC 8484 GET when an upstream rejects POST', async () => {
 
   assert.equal(response.status, 200);
   assert.deepEqual(calls.map((item) => item.method), ['POST', 'GET']);
+  assert.deepEqual(calls.map((item) => item.redirect), ['manual', 'manual']);
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), valid);
 });
 
@@ -286,7 +287,7 @@ test('node template falls back to RFC 8484 GET when an upstream rejects POST', a
   const valid = Uint8Array.from([...dnsPacket.slice(0, 2), 0x81, 0x80, ...dnsPacket.slice(4)]);
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
-    calls.push({ url, method: init.method });
+    calls.push({ url, method: init.method, redirect: init.redirect });
     if (init.method === 'POST') return new Response('POST not supported', { status: 405 });
     assert.match(url, /[?&]dns=/);
     return new Response(valid, { headers: { 'content-type': 'application/dns-message' } });
@@ -297,6 +298,7 @@ test('node template falls back to RFC 8484 GET when an upstream rejects POST', a
     }), {}, ctx());
     assert.equal(response.status, 200);
     assert.deepEqual(calls.map((item) => item.method), ['POST', 'GET']);
+  assert.deepEqual(calls.map((item) => item.redirect), ['manual', 'manual']);
     assert.deepEqual(new Uint8Array(await response.arrayBuffer()), valid);
   } finally {
     globalThis.fetch = originalFetch;
