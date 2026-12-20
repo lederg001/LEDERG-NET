@@ -141,7 +141,7 @@ async function handleWebsite(request, env = {}, ctx = {}) {
         country: typeof cf.country === 'string' ? cf.country : null,
         region: typeof cf.region === 'string' ? cf.region : null,
       },
-      upstreams: ['Cloudflare DNS', 'Google Public DNS'],
+      upstreams: ['Primary Public Resolver', 'Secondary Public Resolver'],
       checkedAt: new Date().toISOString(),
     });
   }
