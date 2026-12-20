@@ -123,7 +123,7 @@ async function fetchDnsAnswer(upstream, packet, signal) {
       method: 'POST',
       headers: { accept: 'application/dns-message', 'content-type': 'application/dns-message' },
       body: packet,
-      redirect: 'error',
+      redirect: 'manual',
       signal,
     });
     return await validateDnsAnswer(response, packet);
@@ -134,7 +134,7 @@ async function fetchDnsAnswer(upstream, packet, signal) {
     const response = await fetch(url.toString(), {
       method: 'GET',
       headers: { accept: 'application/dns-message' },
-      redirect: 'error',
+      redirect: 'manual',
       signal,
     });
     return validateDnsAnswer(response, packet);
