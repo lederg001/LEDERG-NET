@@ -49,3 +49,20 @@ Custom domains are attached separately in Cloudflare Workers & Pages. The websit
 ## Transparency
 
 The animated globe is a representative visualization of Cloudflare network metros. LEDERG DNS is delivered by Cloudflare's edge network; LEDERG does not own those physical data centers. The health endpoint reports the actual Cloudflare colo handling that request when Cloudflare supplies that metadata.
+
+## Deployed edge endpoints
+
+| Account | DoH endpoint | Health |
+|---|---|---|
+| dns (main) | https://doh.ledergdns.cc.cd/dns-query | https://ledergdns.cc.cd/health |
+| dns1 | https://lederg-dns-node.lederg001.workers.dev/dns-query | https://lederg-dns-node.lederg001.workers.dev/health |
+| dns2 | https://lederg-dns-node.ledergdns2.workers.dev/dns-query | https://lederg-dns-node.ledergdns2.workers.dev/health |
+| dns3 | https://lederg-dns-node.ledergdns3.workers.dev/dns-query | https://lederg-dns-node.ledergdns3.workers.dev/health |
+| dns4 | https://lederg-dns-node.ledergdns4.workers.dev/dns-query | https://lederg-dns-node.ledergdns4.workers.dev/health |
+| dns5 | https://lederg-dns-node.ledergdns5.workers.dev/dns-query | https://lederg-dns-node.ledergdns5.workers.dev/health |
+| dns7 | https://lederg-dns-node.ledergdns7.workers.dev/dns-query | https://lederg-dns-node.ledergdns7.workers.dev/health |
+| dns8 | https://lederg-dns-node.ledergdns8.workers.dev/dns-query | https://lederg-dns-node.ledergdns8.workers.dev/health |
+
+Account dns6 was not reachable through the connected Cloudflare integration and is not counted as deployed.
+
+The edge nodes are independent public endpoints and currently use the same two public DoH upstreams. They do not automatically share traffic or quotas with the main Worker. A client, health-check monitor, or future resolver directory can select among them.
