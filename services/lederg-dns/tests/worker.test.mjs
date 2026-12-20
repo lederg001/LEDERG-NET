@@ -67,7 +67,7 @@ test('serves the LEDERG DNS landing page from the GitHub source', async () => {
 test('health endpoint reports the serving edge without exposing client IP', async () => {
   const response = await worker.fetch(new Request('https://ledergdns.cc.cd/health'), {
     ...env(async () => { throw new Error('not a DoH request'); }),
-    TEST_EDGE: { colo: 'ARN', city: 'Stockholm', country: 'SE' },
+    TEST_CF: { colo: 'ARN', city: 'Stockholm', country: 'SE' },
   }, ctx());
   const data = await response.json();
   assert.equal(response.status, 200);
