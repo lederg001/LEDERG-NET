@@ -54,20 +54,20 @@ test('rejects malformed or oversized DNS messages', async () => {
 test('serves the LEDERG DNS landing page from the GitHub source', async () => {
   const response = await worker.fetch(new Request('https://ledergdns.cc.cd/'), {
     ...env(async () => { throw new Error('not a DoH request'); }),
-    SITE_FETCH: async () => new Response('<html><title>LEDERG DNS</title><p>Cloudflare Edge</p><a href="/dns-query">DoH</a></html>'),
+    SITE_FETCH: async () => new Response('<html><title>LEDERG DNS</title><p>LEDERG DNS Network</p><a href="/dns-query">DoH</a></html>'),
   }, ctx());
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type'), /text\/html/);
   const html = await response.text();
   assert.match(html, /LEDERG DNS/);
-  assert.match(html, /Cloudflare Edge/);
+  assert.match(html, /LEDERG DNS Network/);
   assert.match(html, /dns-query/);
 });
 
 test('health endpoint reports the serving edge without exposing client IP', async () => {
   const response = await worker.fetch(new Request('https://ledergdns.cc.cd/health'), {
     ...env(async () => { throw new Error('not a DoH request'); }),
-    TEST_CF: { colo: 'ARN', city: 'Stockholm', country: 'SE' },
+    TEST_EDGE: { colo: 'ARN', city: 'Stockholm', country: 'SE' },
   }, ctx());
   const data = await response.json();
   assert.equal(response.status, 200);
