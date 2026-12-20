@@ -14,7 +14,7 @@ Global DNS-over-HTTPS service. The main Worker serves the landing page and the R
 - No domain-category filtering is enabled.
 - Uses Cloudflare Public DNS first and Google Public DNS as fallback.
 - DNS messages are not intentionally stored by the Worker. Upstream resolver privacy policies also apply.
-- The initial implementation limits DNS message bodies to 4096 bytes.
+- The initial implementation accepts DNS messages up to 65535 bytes.
 
 This is a DoH gateway to public upstream resolvers, not yet an independent recursive resolver.
 
