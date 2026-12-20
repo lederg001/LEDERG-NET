@@ -55,6 +55,10 @@ Requires Node.js 20+:
 node --test tests/worker.test.mjs
 ```
 
+## Client-side connection diagnostics
+
+The landing page can send a small, real RFC 8484 DNS query to each of the nine public endpoints, measure round-trip time from the visitor's current network, and copy the fastest responding endpoint. This is a per-client measurement, not a promise that an ISP path remains reachable indefinitely. All nine endpoints still use Cloudflare edge infrastructure.
+
 ## Deployed edge endpoints
 
 | Node | DoH endpoint | Health |
