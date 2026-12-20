@@ -24,8 +24,14 @@ function dnsAnswer(packet, ttl = 60) {
   ], packet.length);
   return answer;
 }
-function env(fetchImpl, upstreams = ['https://upstream-one.example/dns-query', 'https://upstream-two.example/dns-query']) {
-  return { UPSTREAMS: upstreams, FETCH: fetchImpl };
+let envRunId = 0;
+function env(fetchImpl, upstreams) {
+  const id = ++envRunId;
+  const selected = upstreams || [
+    `https://test-${id}-one.example/dns-query`,
+    `https://test-${id}-two.example/dns-query`,
+  ];
+  return { UPSTREAMS: selected, FETCH: fetchImpl };
 }
 function ctx() { return { waitUntil() {} }; }
 
@@ -48,7 +54,7 @@ test('a faster secondary upstream wins and cancels the slower request', async ()
       });
     }
     return new Response(valid, { headers: { 'content-type': 'application/dns-message' } });
-  }), ctx());
+  }, ['https://upstream-one.example/dns-query', 'https://upstream-two.example/dns-query']), ctx());
 
   assert.deepEqual(calls, [
     'https://upstream-one.example/dns-query',
@@ -84,8 +90,8 @@ test('GET DoH decodes RFC 8484 dns parameter and returns DNS wire format', async
   const response = await worker.fetch(new Request('https://doh.ledergdns.cc.cd/dns-query?dns=' + base64url(dnsPacket)), env(async (url, init) => {
     received = { url, body: new Uint8Array(init.body) };
     return new Response(responsePacket, { headers: { 'content-type': 'application/dns-message' } });
-  }), ctx());
-  assert.equal(received.url, 'https://upstream-one.example/dns-query');
+  }, ['https://get-one.example/dns-query']), ctx());
+  assert.equal(received.url, 'https://get-one.example/dns-query');
   assert.deepEqual(received.body, dnsPacket);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('content-type'), 'application/dns-message');
@@ -101,10 +107,12 @@ test('POST DoH retries the same upstream with GET after a network failure', asyn
     calls.push({ url, method: init.method, redirect: init.redirect });
     if (calls.length === 1) throw new Error('upstream unavailable');
     return new Response(responsePacket, { headers: { 'content-type': 'application/dns-message' } });
-  }), ctx());
-  assert.deepEqual(calls, [
-    { url: 'https://upstream-one.example/dns-query', method: 'POST', redirect: 'manual' },
-    { url: 'https://upstream-one.example/dns-query', method: 'GET', redirect: 'manual' },
+  }, ['https://post-one.example/dns-query']), ctx());
+  assert.equal(calls[0].url, 'https://post-one.example/dns-query');
+  assert.match(calls[1].url, /^https:\/\/post-one\.example\/dns-query\?dns=/);
+  assert.deepEqual(calls.map(({ method, redirect }) => ({ method, redirect })), [
+    { method: 'POST', redirect: 'manual' },
+    { method: 'GET', redirect: 'manual' },
   ]);
   assert.equal(response.status, 200);
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), responsePacket);
@@ -328,7 +336,10 @@ test('health probe reports the result of each configured resolver independently'
   const attempted = [];
   const response = await worker.fetch(new Request('https://ledergdns.cc.cd/health?probe=1'), env(async (url, init) => {
     attempted.push({ url, method: init.method });
-    return new Response(valid, { headers: { 'content-type': 'application/dns-message' } });
+    const answer = new Uint8Array(init.body);
+    answer[2] |= 0x80;
+    answer[3] |= 0x80;
+    return new Response(answer, { headers: { 'content-type': 'application/dns-message' } });
   }), ctx());
   const data = await response.json();
 
@@ -362,6 +373,7 @@ test('health probe reports independent upstream results using valid DNS packets'
 
 test('uses the isolate DNS cache for positive answers and rewrites the transaction ID', async () => {
   const queryA = Uint8Array.from(dnsPacket);
+  queryA[13] = 0x63; queryA[14] = 0x63; queryA[15] = 0x68;
   queryA[0] = 0xaa;
   queryA[1] = 0x55;
   const queryB = Uint8Array.from(queryA);
@@ -441,6 +453,7 @@ test('promotes the fastest successful upstream for the next independent query', 
 
 test('node template uses a positive DNS answer cache and rewrites transaction IDs', async () => {
   const queryA = Uint8Array.from(dnsPacket);
+  queryA[13] = 0x6e; queryA[14] = 0x64; queryA[15] = 0x63;
   queryA[0] = 0xcc;
   queryA[1] = 0x11;
   const queryB = Uint8Array.from(queryA);
