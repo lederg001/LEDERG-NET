@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../worker.mjs';
+import nodeWorker from '../node-worker.template.mjs';
+import { Script } from 'node:vm';
 import { readFileSync } from 'node:fs';
 
 const dnsPacket = Uint8Array.from([0x12,0x34,0x01,0x00,0x00,0x01,0x00,0x00,0x00,0x00,0x00,0x00,0x03,0x77,0x77,0x77,0x07,0x65,0x78,0x61,0x6d,0x70,0x6c,0x65,0x03,0x63,0x6f,0x6d,0x00,0x00,0x01,0x00,0x01]);
@@ -159,10 +161,59 @@ test('sends an upstream timeout signal and keeps DoH responses uncacheable', asy
 
 
 
-test('landing page provides a real DoH connection test and fastest-node copy action', () => {
+test('landing page provides a real DoH connection test and parses all inline scripts', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   assert.match(html, /id="testNodes"/);
   assert.match(html, /id="copyFastest"/);
   assert.match(html, /application\\/dns-message/);
   assert.match(html, /node-status/);
+  assert.equal(html.split('<a class="loc"').length - 1, 9);
+  const scripts = html.split('<script>').slice(1).map((part) => part.split('</script>')[0]);
+  assert.ok(scripts.length > 0);
+  for (const script of scripts) new Script(script, { filename: 'services/lederg-dns/index.html' });
+});
+
+test('node template health response supports browser diagnostics and lists three upstreams', async () => {
+  const response = await nodeWorker.fetch(new Request('https://node.example/health'), {}, ctx());
+  const data = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('access-control-allow-origin'), '*');
+  assert.equal(data.node, 'DNS_NODE');
+  assert.equal(data.upstreams.length, 3);
+});
+
+test('node template uses a faster secondary upstream and cancels the slower request', async () => {
+  const valid = Uint8Array.from([...dnsPacket.slice(0, 2), 0x81, 0x80, ...dnsPacket.slice(4)]);
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  let primarySignal;
+  globalThis.fetch = async (url, init) => {
+    calls.push(url);
+    if (url.includes('cloudflare-dns.com')) {
+      primarySignal = init.signal;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => resolve(new Response(valid, { headers: { 'content-type': 'application/dns-message' } })), 500);
+        init.signal.addEventListener('abort', () => {
+          clearTimeout(timer);
+          reject(new Error('slower request cancelled'));
+        }, { once: true });
+      });
+    }
+    return new Response(valid, { headers: { 'content-type': 'application/dns-message' } });
+  };
+  try {
+    const response = await nodeWorker.fetch(new Request('https://node.example/dns-query', {
+      method: 'POST', headers: { 'content-type': 'application/dns-message' }, body: dnsPacket,
+    }), {}, ctx());
+    assert.equal(response.status, 200);
+    assert.deepEqual(calls, [
+      'https://cloudflare-dns.com/dns-query',
+      'https://dns.google/dns-query',
+    ]);
+    assert.equal(response.headers.get('x-lederg-dns-upstream'), 'dns.google');
+    assert.equal(primarySignal.aborted, true);
+    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), valid);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
