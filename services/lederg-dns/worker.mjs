@@ -95,7 +95,7 @@ async function handleDnsQuery(request, env) {
   }, 502);
 }
 
-const SITE_URL = 'https://raw.githubusercontent.com/lederg001/LEDERG-NET/main/services/lederg-dns/index.html';
+const SITE_URL = 'https://raw.githubusercontent.com/lederg001/LEDERG-NET/main/services/lederg-dns/index.html?v=lederg-dns-network-brand-20261220';
 
 async function handleWebsite(request, env = {}, ctx = {}) {
   const url = new URL(request.url);
