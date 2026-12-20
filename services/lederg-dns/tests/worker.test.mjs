@@ -302,3 +302,19 @@ test('node template falls back to RFC 8484 GET when an upstream rejects POST', a
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test('health probe reports the result of each configured resolver independently', async () => {
+  const valid = Uint8Array.from([...dnsPacket.slice(0, 2), 0x81, 0x80, ...dnsPacket.slice(4)]);
+  const attempted = [];
+  const response = await worker.fetch(new Request('https://ledergdns.cc.cd/health?probe=1'), env(async (url, init) => {
+    attempted.push({ url, method: init.method });
+    return new Response(valid, { headers: { 'content-type': 'application/dns-message' } });
+  }), ctx());
+  const data = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(data.probe.length, 2);
+  assert.ok(data.probe.every((item) => item.ok));
+  assert.equal(attempted.length, 2);
+});
