@@ -175,11 +175,15 @@ export default {
       packet = new Uint8Array(await request.arrayBuffer());
     }
 
-    if (!packet || !isValidDnsQuery(packet)) {
+    if (!packet || packet.byteLength < 12) {
       return new Response('Invalid DNS query message', { status: 400, headers: corsHeaders() });
     }
-
-    let lastFailure = false;
+    if (packet.byteLength > MAX_DNS_MESSAGE_SIZE) {
+      return new Response('DNS message is too large', { status: 413, headers: corsHeaders() });
+    }
+    if (!isValidDnsQuery(packet)) {
+      return new Response('Invalid DNS query message', { status: 400, headers: corsHeaders() });
+    }
     for (const upstream of DEFAULT_UPSTREAMS) {
       try {
         const answer = await fetchDnsAnswer(upstream, packet);
