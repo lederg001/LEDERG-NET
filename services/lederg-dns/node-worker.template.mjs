@@ -101,21 +101,44 @@ function corsHeaders(extra = {}) {
   });
 }
 
-async function fetchDnsAnswer(upstream, packet, signal) {
-  const result = await fetch(upstream, {
-    method: 'POST',
-    headers: { accept: 'application/dns-message', 'content-type': 'application/dns-message' },
-    body: packet,
-    redirect: 'error',
-    signal,
-  });
-  if (!result.ok) throw new Error('upstream HTTP error');
-  if ((result.headers.get('content-type') || '').split(';')[0].trim().toLowerCase() !== 'application/dns-message') {
+function encodeBase64Url(packet) {
+  let binary = '';
+  for (const value of packet) binary += String.fromCharCode(value);
+  return btoa(binary).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+}
+
+async function validateDnsAnswer(response, packet) {
+  if (!response.ok) throw new Error('upstream HTTP error');
+  if ((response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase() !== 'application/dns-message') {
     throw new Error('unexpected upstream content type');
   }
-  const body = new Uint8Array(await result.arrayBuffer());
+  const body = new Uint8Array(await response.arrayBuffer());
   if (!isValidDnsResponse(packet, body)) throw new Error('invalid upstream DNS response');
   return body;
+}
+
+async function fetchDnsAnswer(upstream, packet, signal) {
+  try {
+    const response = await fetch(upstream, {
+      method: 'POST',
+      headers: { accept: 'application/dns-message', 'content-type': 'application/dns-message' },
+      body: packet,
+      redirect: 'error',
+      signal,
+    });
+    return await validateDnsAnswer(response, packet);
+  } catch (postError) {
+    if (signal.aborted) throw postError;
+    const url = new URL(upstream);
+    url.searchParams.set('dns', encodeBase64Url(packet));
+    const response = await fetch(url.toString(), {
+      method: 'GET',
+      headers: { accept: 'application/dns-message' },
+      redirect: 'error',
+      signal,
+    });
+    return validateDnsAnswer(response, packet);
+  }
 }
 
 async function fetchFastestDnsAnswer(upstreams, packet) {
