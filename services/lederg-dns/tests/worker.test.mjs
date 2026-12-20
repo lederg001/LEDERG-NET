@@ -20,7 +20,7 @@ test('a faster secondary upstream wins and cancels the slower request', async ()
   const calls = [];
   let primarySignal;
   const response = await worker.fetch(new Request('https://doh.ledergdns.cc.cd/dns-query', {
-  assert.ok(html.includes('application/dns-message'));
+    method: 'POST', headers: { 'content-type': 'application/dns-message' }, body: dnsPacket,
   }), env(async (url, init) => {
     calls.push(url);
     if (url.includes('upstream-one')) {
