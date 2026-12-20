@@ -12,8 +12,9 @@ LEDERG DNS is a DNS-over-HTTPS service. The main endpoint implements RFC 8484 an
 
 - Supports RFC 8484 GET (`dns` base64url parameter) and POST (`application/dns-message`).
 - Domain-category filtering is disabled.
-- Queries are sent to the primary public resolver first. The secondary resolver is used only if the primary times out, fails, or returns an invalid answer.
-- Each upstream attempt has a 2.5-second timeout.
+- Queries use three public DoH upstreams: Cloudflare DNS, Google Public DNS, and Quad9's no-threat-blocking endpoint.
+- The first resolver starts immediately; additional resolvers are staggered by 180 ms. If an attempt fails or returns invalid DNS data, the next resolver starts immediately. The first valid answer wins and outstanding attempts are aborted.
+- Each upstream attempt has a 2.5-second timeout. The response includes `x-lederg-dns-upstream` to identify the resolver that answered.
 - Responses are checked for DNS transaction ID, response flag, opcode, question count, and matching question contents before being returned.
 - DNS messages are not intentionally stored by the Worker; every response is marked `no-store`. Upstream resolver privacy policies also apply.
 - The initial implementation accepts DNS messages up to 65535 bytes and allows up to four questions per request.
@@ -42,7 +43,7 @@ Additional account Workers are independent public DoH endpoints. They are separa
 
 ## Regional availability
 
-A subset of Russian internet providers has been reported to throttle or interrupt traffic to certain large edge networks, including after a small per-connection transfer. Those restrictions apply outside the application and can affect TCP/TLS and QUIC/HTTP/3 alike. Changing DNS code, TLS ciphers, or the HTTP version cannot guarantee connectivity through an affected provider.
+A subset of Russian internet providers has been reported to throttle or interrupt traffic to certain large edge networks, including after a small per-connection transfer. Those restrictions apply outside the application. Cloudflare reports a roughly 16 KB per-connection transfer ceiling on affected ISPs; it is not a Worker configuration issue. Changing DNS code, TLS ciphers, or the HTTP version cannot guarantee connectivity through an affected provider. Sending random padding or unrelated files does not disguise the TLS endpoint and only consumes the connection budget.
 
 The currently deployed edge nodes share the same underlying edge infrastructure family. They provide account-level redundancy, but they are not provider-diverse regional failover. Reliable availability in Russia requires at least one independently hosted DoH endpoint on a separately reachable network, plus real tests from multiple Russian ISPs before advertising it as available.
 
@@ -68,7 +69,7 @@ node --test tests/worker.test.mjs
 | DNS7 | https://lederg-dns-node.ledergdns7.workers.dev/dns-query | https://lederg-dns-node.ledergdns7.workers.dev/health |
 | DNS8 | https://lederg-dns-node.ledergdns8.workers.dev/dns-query | https://lederg-dns-node.ledergdns8.workers.dev/health |
 
-The edge nodes are independent public endpoints and currently use the same two public DoH upstreams. They do not automatically share traffic or quotas with the main Worker. A client, health-check monitor, or future resolver directory can select among them.
+The edge nodes are separate public endpoints in different Cloudflare accounts. They do not automatically share traffic or quotas with the main Worker, and they still use Cloudflare's edge network. Each node uses the same three-upstream race for resolver-side failover. A client can select among the endpoints, but account separation does not create independent physical networks.
 
 ## Transparency
 
