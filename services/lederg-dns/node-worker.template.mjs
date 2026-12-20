@@ -7,7 +7,7 @@ const NODE_ID = 'DNS_NODE';
 const MAX_DNS_MESSAGE_SIZE = 65535;
 const MAX_QUESTIONS = 4;
 const UPSTREAM_TIMEOUT_MS = 2500;
-const UPSTREAM_HEDGE_DELAY_MS = 180;
+const UPSTREAM_HEDGE_DELAY_MS = 120;
 
 function securityHeaders(extra = {}) {
   return {
@@ -107,6 +107,224 @@ function encodeBase64Url(packet) {
   return btoa(binary).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
 
+const DNS_CACHE_MAX_ENTRIES = 128;
+const DNS_CACHE_MAX_BYTES = 2 * 1024 * 1024;
+const DNS_CACHE_MAX_TTL_SECONDS = 30;
+const dnsAnswerCache = new Map();
+let dnsAnswerCacheBytes = 0;
+const upstreamPerformance = new Map();
+
+function parseDnsCacheLayout(packet) {
+  if (!(packet instanceof Uint8Array) || packet.byteLength < 12 || packet.byteLength > 4096) return null;
+  const questionCount = (packet[4] << 8) | packet[5];
+  if (questionCount < 1 || questionCount > MAX_QUESTIONS) return null;
+
+  const sectionCounts = [
+    (packet[6] << 8) | packet[7],
+    (packet[8] << 8) | packet[9],
+    (packet[10] << 8) | packet[11],
+  ];
+  let offset = 12;
+  for (let i = 0; i < questionCount; i += 1) {
+    const name = readDnsName(packet, offset);
+    if (!name || name.nextOffset + 4 > packet.byteLength) return null;
+    offset = name.nextOffset + 4;
+  }
+
+  const ttlOffsets = [];
+  let minTtl = Infinity;
+  let hasEcs = false;
+  let extendedRcode = 0;
+
+  for (const count of sectionCounts) {
+    for (let i = 0; i < count; i += 1) {
+      const name = readDnsName(packet, offset);
+      if (!name) return null;
+      const fixed = name.nextOffset;
+      if (fixed + 10 > packet.byteLength) return null;
+
+      const type = (packet[fixed] << 8) | packet[fixed + 1];
+      const ttlOffset = fixed + 4;
+      const ttl = (
+        packet[ttlOffset] * 0x1000000 +
+        (packet[ttlOffset + 1] << 16) +
+        (packet[ttlOffset + 2] << 8) +
+        packet[ttlOffset + 3]
+      ) >>> 0;
+      const dataLength = (packet[fixed + 8] << 8) | packet[fixed + 9];
+      const dataStart = fixed + 10;
+      const dataEnd = dataStart + dataLength;
+      if (dataEnd > packet.byteLength) return null;
+
+      if (type === 41) {
+        extendedRcode = packet[ttlOffset];
+        let optionOffset = dataStart;
+        while (optionOffset < dataEnd) {
+          if (optionOffset + 4 > dataEnd) return null;
+          const optionCode = (packet[optionOffset] << 8) | packet[optionOffset + 1];
+          const optionLength = (packet[optionOffset + 2] << 8) | packet[optionOffset + 3];
+          optionOffset += 4;
+          if (optionOffset + optionLength > dataEnd) return null;
+          if (optionCode === 8) hasEcs = true;
+          optionOffset += optionLength;
+        }
+      } else {
+        ttlOffsets.push({ offset: ttlOffset, ttl });
+        if (ttl < minTtl) minTtl = ttl;
+      }
+      offset = dataEnd;
+    }
+  }
+
+  if (offset !== packet.byteLength) return null;
+  return { ttlOffsets, minTtl, hasEcs, extendedRcode };
+}
+
+function dnsCacheKey(query) {
+  const normalized = query.slice();
+  normalized[0] = 0;
+  normalized[1] = 0;
+  return encodeBase64Url(normalized);
+}
+
+function removeDnsCacheEntry(key) {
+  const existing = dnsAnswerCache.get(key);
+  if (!existing) return;
+  dnsAnswerCache.delete(key);
+  dnsAnswerCacheBytes = Math.max(0, dnsAnswerCacheBytes - existing.body.byteLength);
+}
+
+function getCachedDnsAnswer(query) {
+  const key = dnsCacheKey(query);
+  const entry = dnsAnswerCache.get(key);
+  if (!entry) return null;
+
+  const now = Date.now();
+  if (now >= entry.expiresAt) {
+    removeDnsCacheEntry(key);
+    return null;
+  }
+
+  dnsAnswerCache.delete(key);
+  dnsAnswerCache.set(key, entry);
+  const answer = entry.body.slice();
+  answer[0] = query[0];
+  answer[1] = query[1];
+
+  const elapsedSeconds = Math.floor(Math.max(0, now - entry.storedAt) / 1000);
+  for (const item of entry.ttlOffsets) {
+    const remaining = Math.max(0, item.ttl - elapsedSeconds);
+    answer[item.offset] = (remaining >>> 24) & 0xff;
+    answer[item.offset + 1] = (remaining >>> 16) & 0xff;
+    answer[item.offset + 2] = (remaining >>> 8) & 0xff;
+    answer[item.offset + 3] = remaining & 0xff;
+  }
+  return answer;
+}
+
+function cacheDnsAnswer(query, response) {
+  if (!(response instanceof Uint8Array) || response.byteLength > 4096) return false;
+  const flags = (response[2] << 8) | response[3];
+  const answerCount = (response[6] << 8) | response[7];
+  if ((flags & 0x8000) === 0 || (flags & 0x0200) !== 0 || (flags & 0x000f) !== 0 || answerCount === 0) {
+    return false;
+  }
+
+  const queryLayout = parseDnsCacheLayout(query);
+  const responseLayout = parseDnsCacheLayout(response);
+  if (!queryLayout || !responseLayout || queryLayout.hasEcs || responseLayout.hasEcs || responseLayout.extendedRcode !== 0) {
+    return false;
+  }
+  if (queryLayout.ttlOffsets.length !== 0 || !Number.isFinite(responseLayout.minTtl) || responseLayout.minTtl <= 0 ||
+      responseLayout.ttlOffsets.length === 0) {
+    return false;
+  }
+
+  const ttlSeconds = Math.min(responseLayout.minTtl, DNS_CACHE_MAX_TTL_SECONDS);
+  const now = Date.now();
+  const body = response.slice();
+  body[0] = 0;
+  body[1] = 0;
+  const key = dnsCacheKey(query);
+  removeDnsCacheEntry(key);
+
+  while (dnsAnswerCache.size >= DNS_CACHE_MAX_ENTRIES ||
+         dnsAnswerCacheBytes + body.byteLength > DNS_CACHE_MAX_BYTES) {
+    const oldestKey = dnsAnswerCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    removeDnsCacheEntry(oldestKey);
+  }
+
+  if (body.byteLength > DNS_CACHE_MAX_BYTES) return false;
+  dnsAnswerCache.set(key, {
+    body,
+    storedAt: now,
+    expiresAt: now + ttlSeconds * 1000,
+    ttlOffsets: responseLayout.ttlOffsets,
+  });
+  dnsAnswerCacheBytes += body.byteLength;
+  return true;
+}
+
+function upstreamState(upstream) {
+  let state = upstreamPerformance.get(upstream);
+  if (!state) {
+    state = { ewmaMs: null, failures: 0, cooldownUntil: 0, successes: 0 };
+    upstreamPerformance.set(upstream, state);
+  }
+  return state;
+}
+
+function rankUpstreams(upstreams) {
+  const now = Date.now();
+  return upstreams
+    .map((upstream, index) => ({ upstream, index, state: upstreamState(upstream) }))
+    .sort((a, b) => {
+      const aCooling = a.state.cooldownUntil > now;
+      const bCooling = b.state.cooldownUntil > now;
+      if (aCooling !== bCooling) return aCooling ? 1 : -1;
+      const aMeasured = Number.isFinite(a.state.ewmaMs);
+      const bMeasured = Number.isFinite(b.state.ewmaMs);
+      if (aMeasured !== bMeasured) return aMeasured ? -1 : 1;
+      if (aMeasured && bMeasured) {
+        const aScore = a.state.ewmaMs + a.state.failures * 500;
+        const bScore = b.state.ewmaMs + b.state.failures * 500;
+        if (aScore !== bScore) return aScore - bScore;
+      }
+      return a.index - b.index;
+    })
+    .map((item) => item.upstream);
+}
+
+function noteUpstreamSuccess(upstream, elapsedMs) {
+  const state = upstreamState(upstream);
+  const sample = Math.max(1, elapsedMs);
+  state.ewmaMs = state.ewmaMs === null ? sample : (state.ewmaMs * 0.7) + (sample * 0.3);
+  state.failures = 0;
+  state.cooldownUntil = 0;
+  state.successes += 1;
+}
+
+function noteUpstreamFailure(upstream) {
+  const state = upstreamState(upstream);
+  state.failures = Math.min(8, state.failures + 1);
+  if (state.failures >= 2) {
+    const backoffMs = Math.min(30000, 1000 * (2 ** (state.failures - 2)));
+    state.cooldownUntil = Date.now() + backoffMs;
+  }
+}
+
+function adaptiveHedgeDelay(upstreams) {
+  const now = Date.now();
+  const known = upstreams
+    .map((upstream) => upstreamState(upstream))
+    .filter((state) => Number.isFinite(state.ewmaMs) && state.cooldownUntil <= now)
+    .map((state) => state.ewmaMs);
+  if (known.length === 0) return UPSTREAM_HEDGE_DELAY_MS;
+  return Math.max(70, Math.min(180, Math.round(Math.min(...known) * 1.5)));
+}
+
+
 async function validateDnsAnswer(response, packet) {
   if (!response.ok) throw new Error('upstream HTTP error');
   if ((response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase() !== 'application/dns-message') {
@@ -142,6 +360,8 @@ async function fetchDnsAnswer(upstream, packet, signal) {
 }
 
 async function fetchFastestDnsAnswer(upstreams, packet) {
+  const orderedUpstreams = rankUpstreams(upstreams);
+  const hedgeDelayMs = adaptiveHedgeDelay(orderedUpstreams);
   return new Promise((resolve, reject) => {
     const attempts = [];
     let nextIndex = 0;
@@ -162,7 +382,7 @@ async function fetchFastestDnsAnswer(upstreams, packet) {
     };
 
     const maybeReject = () => {
-      if (!settled && active === 0 && nextIndex >= upstreams.length) {
+      if (!settled && active === 0 && nextIndex >= orderedUpstreams.length) {
         settled = true;
         clearAttempts(null);
         reject(lastError);
@@ -170,21 +390,23 @@ async function fetchFastestDnsAnswer(upstreams, packet) {
     };
 
     const launch = () => {
-      if (settled || nextIndex >= upstreams.length) return;
+      if (settled || nextIndex >= orderedUpstreams.length) return;
       if (hedgeTimer !== null) {
         clearTimeout(hedgeTimer);
         hedgeTimer = null;
       }
 
-      const upstream = upstreams[nextIndex++];
+      const upstream = orderedUpstreams[nextIndex++];
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort('upstream timeout'), UPSTREAM_TIMEOUT_MS);
+      const startedAt = Date.now();
       attempts.push({ controller, timeout });
       active += 1;
 
       fetchDnsAnswer(upstream, packet, controller.signal)
         .then((body) => {
           if (settled) return;
+          noteUpstreamSuccess(upstream, Date.now() - startedAt);
           settled = true;
           clearAttempts(controller);
           resolve({ body, upstream });
@@ -194,15 +416,16 @@ async function fetchFastestDnsAnswer(upstreams, packet) {
           active -= 1;
           lastError = error;
           if (settled) return;
-          if (nextIndex < upstreams.length) launch();
+          noteUpstreamFailure(upstream);
+          if (nextIndex < orderedUpstreams.length) launch();
           else maybeReject();
         });
 
-      if (nextIndex < upstreams.length) {
+      if (nextIndex < orderedUpstreams.length) {
         hedgeTimer = setTimeout(() => {
           hedgeTimer = null;
           launch();
-        }, UPSTREAM_HEDGE_DELAY_MS);
+        }, hedgeDelayMs);
       }
     };
 
@@ -227,7 +450,7 @@ export default {
           country: typeof request.cf?.country === 'string' ? request.cf.country : null,
         },
         upstreams: DEFAULT_UPSTREAMS.map((value) => new URL(value).hostname),
-        strategy: 'fastest-valid-response with staggered failover',
+        strategy: 'adaptive EWMA upstream selection + hedged failover + TTL-safe isolate cache',
       }), {
         headers: securityHeaders({
           'content-type': 'application/json; charset=utf-8',
@@ -275,8 +498,23 @@ export default {
     if (!isValidDnsQuery(packet)) {
       return new Response('Invalid DNS query message', { status: 400, headers: corsHeaders() });
     }
+    const cachedAnswer = getCachedDnsAnswer(packet);
+    if (cachedAnswer) {
+      return new Response(cachedAnswer, {
+        status: 200,
+        headers: corsHeaders({
+          'content-type': 'application/dns-message',
+          'cache-control': 'no-store',
+          'x-lederg-dns-node': NODE_ID,
+          'x-lederg-dns-upstream': 'isolate-cache',
+          'x-lederg-dns-cache': 'HIT',
+        }),
+      });
+    }
+
     try {
       const { body, upstream } = await fetchFastestDnsAnswer(DEFAULT_UPSTREAMS, packet);
+      cacheDnsAnswer(packet, body);
       return new Response(body, {
         status: 200,
         headers: corsHeaders({
@@ -284,6 +522,7 @@ export default {
           'cache-control': 'no-store',
           'x-lederg-dns-node': NODE_ID,
           'x-lederg-dns-upstream': new URL(upstream).hostname,
+          'x-lederg-dns-cache': 'MISS',
         }),
       });
     } catch {
