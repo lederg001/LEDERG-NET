@@ -76,3 +76,52 @@ test('health endpoint reports the serving edge without exposing client IP', asyn
   assert.equal(data.edge.colo, 'ARN');
   assert.equal('clientIp' in data, false);
 });
+
+test('rejects a DNS response packet sent as a query', async () => {
+  const responsePacket = Uint8Array.from([...dnsPacket.slice(0, 2), 0x81, 0x80, ...dnsPacket.slice(4)]);
+  const badQuery = await worker.fetch(new Request('https://doh.ledergdns.cc.cd/dns-query', {
+    method: 'POST', headers: { 'content-type': 'application/dns-message' }, body: responsePacket,
+  }), env(async () => { throw new Error('must not fetch'); }), ctx());
+  assert.equal(badQuery.status, 400);
+});
+
+test('rejects an upstream answer with a mismatched transaction ID and tries fallback', async () => {
+  const valid = Uint8Array.from([...dnsPacket.slice(0, 2), 0x81, 0x80, ...dnsPacket.slice(4)]);
+  const mismatched = Uint8Array.from([...valid]);
+  mismatched[1] = mismatched[1] ^ 0xff;
+  const calls = [];
+  const response = await worker.fetch(new Request('https://doh.ledergdns.cc/dns-query', {
+    method: 'POST', headers: { 'content-type': 'application/dns-message' }, body: dnsPacket,
+  }), env(async (url) => {
+    calls.push(url);
+    return new Response(calls.length === 1 ? mismatched : valid, { headers: { 'content-type': 'application/dns-message' } });
+  }), ctx());
+  assert.equal(calls.length, 2);
+  assert.equal(response.status, 200);
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), valid);
+});
+
+test('rejects an upstream packet that is not marked as a DNS response', async () => {
+  const notAResponse = Uint8Array.from(dnsPacket);
+  const response = await worker.fetch(new Request('https://doh.ledergdns.cc/dns-query', {
+    method: 'POST', headers: { 'content-type': 'application/dns-message' }, body: dnsPacket,
+  }), env(async () => new Response(notAResponse, { headers: { 'content-type': 'application/dns-message' } })), ctx());
+  assert.equal(response.status, 502);
+});
+
+test('sends an upstream timeout signal and keeps DoH responses uncacheable', async () => {
+  let signal;
+  const responsePacket = Uint8Array.from([...dnsPacket.slice(0, 2), 0x81, 0x80, ...dnsPacket.slice(4)]);
+  const response = await worker.fetch(new Request('https://doh.ledergdns.cc/dns-query', {
+    method: 'POST', headers: { 'content-type': 'application/dns-message' }, body: dnsPacket,
+  }), env(async (_url, init) => {
+    signal = init.signal;
+    return new Response(responsePacket, { headers: { 'content-type': 'application/dns-message' } });
+  }), ctx());
+  assert.equal(response.status, 200);
+  assert.ok(signal instanceof AbortSignal);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.equal(response.headers.get('strict-transport-security'), 'max-age=31536000; includeSubDomains');
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+});
+
