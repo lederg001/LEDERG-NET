@@ -279,3 +279,26 @@ test('node template accepts a canonicalized case-insensitive DNS question', asyn
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test('node template falls back to RFC 8484 GET when an upstream rejects POST', async () => {
+  const calls = [];
+  const valid = Uint8Array.from([...dnsPacket.slice(0, 2), 0x81, 0x80, ...dnsPacket.slice(4)]);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, method: init.method });
+    if (init.method === 'POST') return new Response('POST not supported', { status: 405 });
+    assert.match(url, /[?&]dns=/);
+    return new Response(valid, { headers: { 'content-type': 'application/dns-message' } });
+  };
+  try {
+    const response = await nodeWorker.fetch(new Request('https://node.example/dns-query', {
+      method: 'POST', headers: { 'content-type': 'application/dns-message' }, body: dnsPacket,
+    }), {}, ctx());
+    assert.equal(response.status, 200);
+    assert.deepEqual(calls.map((item) => item.method), ['POST', 'GET']);
+    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), valid);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
