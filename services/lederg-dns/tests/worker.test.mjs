@@ -165,7 +165,7 @@ test('landing page provides a real DoH connection test and parses all inline scr
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   assert.match(html, /id="testNodes"/);
   assert.match(html, /id="copyFastest"/);
-  assert.match(html, /application\\/dns-message/);
+  assert.ok(html.includes('application/dns-message'));
   assert.match(html, /node-status/);
   assert.equal(html.split('<a class="loc"').length - 1, 9);
   const scripts = html.split('<script>').slice(1).map((part) => part.split('</script>')[0]);
