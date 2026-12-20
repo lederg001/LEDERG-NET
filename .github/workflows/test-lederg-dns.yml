@@ -1,0 +1,28 @@
+name: LEDERG DNS tests
+
+on:
+  push:
+    paths:
+      - "services/lederg-dns/**"
+      - ".github/workflows/test-lederg-dns.yml"
+  pull_request:
+    paths:
+      - "services/lederg-dns/**"
+      - ".github/workflows/test-lederg-dns.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Run DoH tests
+        working-directory: services/lederg-dns
+        run: node --test tests/worker.test.mjs
