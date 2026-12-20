@@ -13,7 +13,7 @@ const cors={'access-control-allow-origin':'*','access-control-allow-methods':'GE
 export default {
   async fetch(request) {
     const url=new URL(request.url);
-    if(url.pathname==='/health') return new Response(JSON.stringify({service:'LEDERG DNS',node:NODE_ID,status:'online',edge:{colo:request.cf?.colo||'unknown',city:request.cf?.city||null,country:request.cf?.country||null},upstreams:['Cloudflare DNS','Google Public DNS']}),{headers:{'content-type':'application/json','cache-control':'no-store'}});
+    if(url.pathname==='/health') return new Response(JSON.stringify({service:'LEDERG DNS',node:NODE_ID,status:'online',edge:{colo:request.cf?.colo||'unknown',city:request.cf?.city||null,country:request.cf?.country||null},upstreams:['Primary Public Resolver','Secondary Public Resolver']}),{headers:{'content-type':'application/json','cache-control':'no-store'}});
     if(url.pathname!=='/dns-query') return new Response('LEDERG DNS node '+NODE_ID+' · use /dns-query or /health');
     if(request.method==='OPTIONS') return new Response(null,{status:204,headers:cors});
     if(request.method!=='GET'&&request.method!=='POST') return new Response('Method not allowed',{status:405,headers:{allow:'GET, POST, OPTIONS'}});
