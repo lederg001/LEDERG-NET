@@ -104,7 +104,7 @@ function corsHeaders(extra = {}) {
 function encodeBase64Url(packet) {
   let binary = '';
   for (const value of packet) binary += String.fromCharCode(value);
-  return btoa(binary).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  return btoa(binary).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
 
 async function validateDnsAnswer(response, packet) {
